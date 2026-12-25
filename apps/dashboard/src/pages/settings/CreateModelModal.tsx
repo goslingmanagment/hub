@@ -1,9 +1,8 @@
 import { useState } from "react";
 import type { CreateModelBody } from "@agency_hub_core/contracts";
 import { useAdminCreateModel } from "@/api/adminPages";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { Field } from "@/components/shared/Field";
 import { toast } from "sonner";
+import { Button, Field, Modal, TextInput } from "@agency_hub_core/ui";
 import { isConflict, toastWriteError } from "@agency_hub_core/ui/settingsFeedback";
 
 const CYRILLIC: Readonly<Record<string, string>> = {
@@ -14,7 +13,7 @@ const CYRILLIC: Readonly<Record<string, string>> = {
 
 /** A short name proposed from the model's name: Latin, lower case, words
  *  joined by a dash ("Мия Вип" → "mia-vip"). The owner may type another. */
-export function slugFromName(name: string): string {
+function slugFromName(name: string): string {
   return [...name.trim().toLowerCase()]
     .map((char) => CYRILLIC[char] ?? char)
     .join("")
@@ -49,47 +48,45 @@ export function CreateModelModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <ModalShell title="Новая модель" onClose={onClose} size="short">
-      <div className="space-y-4">
-        <Field label="Имя модели">
-          <input
+    <Modal
+      title="Новая модель"
+      onClose={onClose}
+      actions={(
+        <>
+          <Button disabled={createModel.isPending} onClick={onClose}>Отмена</Button>
+          <Button variant="primary" loading={createModel.isPending} disabled={!slug.trim() || !name.trim()} onClick={() => void handleSubmit()}>
+            {createModel.isPending ? "Добавляем…" : "Добавить модель"}
+          </Button>
+        </>
+      )}
+    >
+      <Field label="Имя модели">
+        {(control) => (
+          <TextInput
+            {...control}
             value={name}
             onChange={(event) => { setName(event.target.value); setConflict(false); }}
             placeholder="например, Мия"
             autoComplete="off"
-            className="input"
           />
-        </Field>
-        <Field
-          label="Короткое имя"
-          hint="Внутреннее имя модели в Hub. Подставляется из имени, менять не обязательно."
-          error={conflict ? "Модель с таким коротким именем уже есть." : undefined}
-        >
-          <input
+        )}
+      </Field>
+      <Field
+        label="Короткое имя"
+        hint="Внутреннее имя модели в Hub. Подставляется из имени, менять не обязательно."
+        error={conflict && "Модель с таким коротким именем уже есть."}
+      >
+        {(control) => (
+          <TextInput
+            {...control}
             value={slug}
-            aria-invalid={conflict}
             onChange={(event) => { setTypedSlug(event.target.value); setConflict(false); }}
             placeholder="mia"
             autoComplete="off"
             spellCheck={false}
-            className="input"
           />
-        </Field>
-      </div>
-
-      <div className="dialog-actions">
-        <button type="button" onClick={onClose} disabled={createModel.isPending} className="btn">
-          Отмена
-        </button>
-        <button
-          type="button"
-          disabled={createModel.isPending || !slug.trim() || !name.trim()}
-          onClick={handleSubmit}
-          className="btn btn-primary"
-        >
-          {createModel.isPending ? "Добавляем…" : "Добавить модель"}
-        </button>
-      </div>
-    </ModalShell>
+        )}
+      </Field>
+    </Modal>
   );
 }

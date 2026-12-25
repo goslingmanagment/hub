@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { requestOfapiVaultListsWalk, useOfapiVaultLists } from "@/api/ofapiMedia";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Badge, Button, Notice, SearchInput } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 
@@ -51,31 +50,30 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
   ].filter(Boolean).join("\n");
 
   return (
-    <section className="card" aria-labelledby="vault-lists-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="vault-lists-title">
+      <div className="ui-card__head">
         <div className="min-w-0">
-          <h2 id="vault-lists-title" className="card-title">Альбомы</h2>
-          <p className="card-description" title={captionHint || undefined}>
+          <h2 id="vault-lists-title" className="ui-card__title">Альбомы</h2>
+          <p className="ui-card__desc" title={captionHint || undefined}>
             {caption}
-            {failedLast && !refreshing && walk?.completedAt ? <span className="badge badge-warning ml-2">не до конца</span> : null}
+            {failedLast && !refreshing && walk?.completedAt ? <Badge tone="warning" className="ml-2">не до конца</Badge> : null}
           </p>
         </div>
-        <FindField label="Альбом или ID" value={name} onChange={setName} />
+        <SearchInput placeholder="Альбом или ID" value={name} onChange={setName} />
         {owner && writeOff === null && (
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="sm"
             title="Только списки альбомов: до 12 запросов, до 12 кредитов"
             disabled={busy || refreshing || !pageId}
             onClick={() => void refresh()}
           >
             {refreshing ? "Обновляется…" : "Обновить альбомы"}
-          </button>
+          </Button>
         )}
       </div>
-      {error && <div className="px-6 pt-4"><Notice tone="danger" role="alert">{error}</Notice></div>}
+      {error && <Notice tone="danger" role="alert" className="mx-6 mt-4">{error}</Notice>}
       <div className="max-h-96 overflow-auto">
-        <table className="data-table">
+        <table className="ui-table">
           <thead>
             <tr>
               <th>Альбом</th>
@@ -84,7 +82,7 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
           </thead>
           <tbody>
             {data && albums.length === 0 && (
-              <tr><td colSpan={2} className="muted">{walk?.completedAt ? "Альбомов нет" : !owner || writeOff ? "Список альбомов не получен" : "Нажмите «Обновить альбомы»"}</td></tr>
+              <tr><td colSpan={2} className="ui-table__muted">{walk?.completedAt ? "Альбомов нет" : !owner || writeOff ? "Список альбомов не получен" : "Нажмите «Обновить альбомы»"}</td></tr>
             )}
             {albums.length > 0 && !filtered.length && <tr><td colSpan={2}>Совпадений нет.</td></tr>}
             {filtered.map((album) => (
@@ -92,7 +90,7 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
                 <td title={`ID ${album.listRef} · видели ${formatDateTime(album.lastSeenAt)}`}>
                   <span className="text-ink">{album.name || "Без названия"}</span>
                   {album.missingSince && (
-                    <span className="badge ml-2" title={`Нет в полном обходе с ${formatDateTime(album.missingSince)}`}>пропал</span>
+                    <Badge className="ml-2" title={`Нет в полном обходе с ${formatDateTime(album.missingSince)}`}>пропал</Badge>
                   )}
                 </td>
                 <td className="text-right tabular-nums">{album.mediaCount ?? "—"}</td>

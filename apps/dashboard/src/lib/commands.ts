@@ -16,7 +16,7 @@ export { groupCommands, searchCommands } from "@agency_hub_core/ui/palette";
 /** An entry either opens a screen (a fan's card with its way back) or switches the theme. */
 export type Command = PlaceCommand<FanProfileNavigationState>;
 
-export interface CommandPage {
+interface CommandPage {
   label: string;
   platform: string;
   modelName: string;
@@ -92,7 +92,7 @@ export function buildCommands({ role, pages, settings = [] }: {
   return [...commands, ...themeCommands()];
 }
 
-export interface CommandFan {
+interface CommandFan {
   fan: { platform: string; platformUserId: string; username: string | null; displayName: string | null };
   pages: readonly { pageLabel: string }[];
 }

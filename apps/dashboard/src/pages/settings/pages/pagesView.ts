@@ -2,7 +2,6 @@ import type { AdminUser, AssignedPage, ModelListItem } from "@agency_hub_core/co
 import { ruPlural } from "@agency_hub_core/look/plural";
 import type { PageWorker } from "./PageRow.js";
 
-
 export function pagesCount(count: number): string {
   return count === 0 ? "Страниц нет" : `${count}\u00a0${ruPlural(count, "страница", "страницы", "страниц")}`;
 }

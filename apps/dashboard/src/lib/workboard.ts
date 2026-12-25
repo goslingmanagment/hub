@@ -101,7 +101,7 @@ function positiveId(value: string | null | undefined): number | null {
  * «Фаны» and «Рассылки» (products package M) are Workboard's screens now: the console's `/fans…` lands on the same
  * path in Workboard, `/content/mass-messages` on «Что продаёт → Рассылки», with the query and the anchor.
  */
-export function movedToWorkboard(url: string): string | null {
+function movedToWorkboard(url: string): string | null {
   const parsed = new URL(url, "https://hub.invalid");
   const pathname = decodedPath(parsed.pathname).replace(/\/+$/, "") || "/";
   const tail = `${parsed.search}${parsed.hash}`;

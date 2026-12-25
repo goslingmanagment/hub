@@ -1,9 +1,6 @@
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
-import { Drawer } from "@agency_hub_core/ui/console/Drawer";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Button, Disclosure, Drawer, EmptyState, KeyValue, LinkButton, StatusBadge, StatusDot } from "@agency_hub_core/ui";
 import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
 import { deliveryReason, deliveryWord, failureKindLabel, failureWords } from "@/lib/failures";
 import { buildPageRoute } from "@/lib/navigation";
@@ -12,6 +9,11 @@ import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 
 function when(at: string | null): string | null {
   return at === null ? null : `${formatDateTime(at, { yearUnlessCurrent: true })}, ${formatAgo(at)}`;
+}
+
+/** An open failure's dot. A notice of the platform is only to be read. */
+export function FailureDot({ item, off }: { item: NotificationsIncidentItem; off: boolean }) {
+  return <StatusDot tone={off ? "off" : item.kind === "ofapi_platform_notice" ? "warning" : "danger"} />;
 }
 
 /** One failure on the right, `?failure=<id>`: what happened in full, where it is repaired, the server's words under «Подробнее». */
@@ -27,11 +29,8 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
 }) {
   if (item === null) {
     return (
-      <Drawer title="Сбой" onClose={onDismiss}>
-        <StatusPanel
-          title={`Сбоя №${id} нет в этом списке`}
-          action={<button type="button" className="btn btn-sm" onClick={onShowAll}>Показать все</button>}
-        />
+      <Drawer open title="Сбой" onClose={onDismiss}>
+        <EmptyState title={`Сбоя №${id} нет в этом списке`} action={<Button size="sm" onClick={onShowAll}>Показать все</Button>} />
       </Drawer>
     );
   }
@@ -39,12 +38,12 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
   const open = item.status === "open";
   const delivery = deliveryWord(item);
   return (
-    <Drawer title={failureKindLabel(item.kind)} onClose={onDismiss}>
+    <Drawer open title={failureKindLabel(item.kind)} onClose={onDismiss}>
       <div className="space-y-6">
-        <p className="sys-drawer-lead">
+        <p className="flex flex-wrap items-center gap-2">
           {open
-            ? <span className={`status-dot ${off ? "status-dot-off" : item.kind === "ofapi_platform_notice" ? "status-dot-warn" : "status-dot-error"}`} aria-hidden="true" />
-            : <span className="badge badge-off">{FAILURE_CLOSED.word}</span>}
+            ? <FailureDot item={item} off={off} />
+            : <StatusBadge status={FAILURE_CLOSED} />}
           <span>{item.pageLabel ?? "Вся система"}</span>
           <span className="text-ink-2">· открыт {formatDateTime(item.openedAt, { yearUnlessCurrent: true })}</span>
           {item.resolvedAt && <span className="text-ink-2">· закрыт {formatDateTime(item.resolvedAt, { yearUnlessCurrent: true })}</span>}
@@ -59,12 +58,12 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
             <p className="sys-label">Что делать</p>
             <p>{off ? "Ничего: пока API выключен, чинить нечего." : words.todo}</p>
           </div>
-          {words.fix && !off && <Link to={words.fix.to} className="btn btn-sm">{words.fix.label}</Link>}
+          {words.fix && !off && <LinkButton size="sm" to={words.fix.to}>{words.fix.label}</LinkButton>}
         </div>
 
         <KeyValue
-          rows={[
-            { label: "Страница", value: item.pageLabel ? <Link className="link" to={buildPageRoute(item.pageLabel)}>{item.pageLabel}</Link> : "Вся система" },
+          items={[
+            { label: "Страница", value: item.pageLabel ? <Link className="ui-link" to={buildPageRoute(item.pageLabel)}>{item.pageLabel}</Link> : "Вся система" },
             { label: "Поток", value: item.stream ? syncStreamLabel(item.stream) : null },
             { label: "Открыт", value: when(item.openedAt) },
             { label: "Последний раз", value: when(item.lastSeenAt) },
@@ -72,18 +71,18 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
             {
               label: "Telegram",
               value: (
-                <span className="block">
+                <>
                   {delivery.text}
-                  <span className="cell-second">{deliveryReason(item)} <Link className="link" to="/settings/notifications">Настройки оповещений</Link></span>
-                </span>
+                  <span className="cell-second">{deliveryReason(item)} <Link className="ui-link" to="/settings/notifications">Настройки оповещений</Link></span>
+                </>
               ),
             },
           ]}
         />
 
-        <Disclosure label="Подробнее">
+        <Disclosure summary="Подробнее">
           <KeyValue
-            rows={[
+            items={[
               { label: "Сервер написал", value: item.errorSummary ? <span lang="en">{item.errorSummary}</span> : null },
               { label: "Код ошибки", value: item.errorCode ? <code className="sys-code">{item.errorCode}</code> : null },
               { label: "Ключ сбоя", value: <code className="sys-code">{item.incidentKey}</code> },
@@ -94,9 +93,7 @@ export function FailureDrawer({ id, item, off, closing, onCloseFailure, onShowAl
           />
         </Disclosure>
 
-        {open && (
-          <button type="button" className="btn" disabled={closing} onClick={() => onCloseFailure(item)}>Закрыть сбой</button>
-        )}
+        {open && <Button disabled={closing} onClick={() => onCloseFailure(item)}>Закрыть сбой</Button>}
       </div>
     </Drawer>
   );

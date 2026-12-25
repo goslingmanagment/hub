@@ -1,6 +1,5 @@
-import { useMemo, useState } from "react";
-import type { AdminPersonCreateBody } from "@agency_hub_core/contracts";
-import { PERSON_CODE_PATTERN } from "@agency_hub_core/contracts";
+import { useId, useState } from "react";
+import { PERSON_CODE_PATTERN, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import { Button, Checkbox, Disclosure, Field, Modal, Notice, Segmented, Spinner, TextInput } from "@agency_hub_core/ui";
 import { moscowToday } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
@@ -8,18 +7,17 @@ import { INVITE_DEFAULT_DAYS, INVITE_MAX_DAYS, daysToHours, findByLogin, isValid
 import { EMPTY_SLOT, SlotFields, WorkingPagesPicker, fixMills, shareBasisPoints, slotBody, slotEmpty, slotProblem, type SlotDraft } from "@agency_hub_core/ui/people/forms";
 import { refusal, type CreatedPerson, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { codeFromName } from "@agency_hub_core/ui/people/words";
-import { useAccessPages, useAccessUsers } from "./data";
+import { useAccessPages, useAccessUsers, type AdminPage } from "./data";
 import type { RevealedLink } from "./LinkReveal";
 import type { useCreatePerson } from "./registry";
 
 /**
  * «Пригласить» (the owner's): a person of the registry in ONE call
  * (`adminPersonCreate`) — the record, the working pages in order, the slot
- * from a day, the pay terms if given, and for a chatter or a team lead the
- * login with its invite link, all or nothing. The link is shown once, with the
- * ready message, by the same window as «Доступ → Пригласить» had
- * (access/LinkReveal.tsx). The login may open the working pages; more pages
- * are opened later on the card («Доступ и входы»).
+ * from a day, the pay terms if given, and for who signs in the login with its
+ * invite link, all or nothing. The link is shown once, with the ready message
+ * (./LinkReveal.tsx). The login may open the working pages; more pages are
+ * opened later on the card («Доступ к страницам»).
  *
  * The mutation is the screen's, not this window's: TanStack drops a callback
  * whose observer is gone, and that would lose the only copy of the link.
@@ -41,6 +39,11 @@ function signsIn(role: InviteRole): role is "chatter" | "team_lead" | "content_m
 
 const HANDLE = /^@?[A-Za-z0-9_]{3,64}$/;
 
+/** The models of these pages, each once. */
+function modelsOf(pages: readonly AdminPage[]) {
+  return [...new Map(pages.map((page) => [page.modelSlug, page.modelName]))].map(([slug, modelName]) => ({ slug, modelName }));
+}
+
 export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
   people: readonly RegistryPerson[];
   create: ReturnType<typeof useCreatePerson>;
@@ -50,6 +53,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
   /** A person without a login was added. */
   onAdded: (created: CreatedPerson) => void;
 }) {
+  const form = useId();
   const pages = useAccessPages();
   const users = useAccessUsers();
   const [name, setName] = useState("");
@@ -57,7 +61,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
   const [role, setRole] = useState<InviteRole>("chatter");
   const [handle, setHandle] = useState("");
   const [working, setWorking] = useState<string[]>([]);
-  // «Ведёт команды» (products package W): a team lead invited as the lead of these models' teams, in one step.
+  // «Ведёт команды»: a team lead invited as the lead of these models' teams, in one step.
   const [leads, setLeads] = useState<string[]>([]);
   const [slot, setSlot] = useState<SlotDraft>(EMPTY_SLOT);
   const [from, setFrom] = useState(moscowToday());
@@ -72,18 +76,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
   const withLogin = signsIn(role);
   const pending = create.isPending;
 
-  const models = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const page of pages.data ?? []) if (working.includes(page.label) && !seen.has(page.modelSlug)) seen.set(page.modelSlug, page.modelName);
-    return [...seen].map(([slug, modelName]) => ({ slug, modelName }));
-  }, [pages.data, working]);
-
-  // Every model of the pages the owner reaches: the teams a team lead may lead.
-  const allModels = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const page of pages.data ?? []) if (!seen.has(page.modelSlug)) seen.set(page.modelSlug, page.modelName);
-    return [...seen].map(([slug, modelName]) => ({ slug, modelName })).sort((a, b) => a.modelName.localeCompare(b.modelName, "ru"));
-  }, [pages.data]);
+  const models = modelsOf((pages.data ?? []).filter((page) => working.includes(page.label)));
 
   const codeTaken = people.find((person) => person.code === code) ?? null;
   const loginTaken = withLogin ? findByLogin(users.data ?? [], login.trim()) : null;
@@ -123,7 +116,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
       ...(slotEmpty(slot) ? {} : { schedule: { from, slot: slotBody(slot) } }),
       ...(payTerms.length > 0 ? { payTerms } : {}),
       ...(role === "team_lead" && leads.length > 0 ? { leadModelSlugs: leads } : {}),
-      ...(withLogin ? { invite: { username: login.trim(), role: signsIn(role) ? role : "chatter" as const, pageLabels: working, expiresInHours: daysToHours(days) } } : {}),
+      ...(withLogin ? { invite: { username: login.trim(), role, pageLabels: working, expiresInHours: daysToHours(days) } } : {}),
     };
     create.mutate(body, {
       onSuccess: (created) => {
@@ -163,14 +156,16 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
         <>
           {working.length > 0 && <span className="access-invite__picked">{working.length} {ruPlural(working.length, "страница", "страницы", "страниц")}</span>}
           <Button disabled={pending} onClick={close}>Отмена</Button>
-          <Button variant="primary" disabled={tried && !ready} loading={pending} onClick={submit}>
+          <Button type="submit" form={form} variant="primary" disabled={tried && !ready} loading={pending}>
             {pending ? "Создаём…" : withLogin ? "Создать приглашение" : "Добавить в команду"}
           </Button>
         </>
       )}
     >
       <form
+        id={form}
         className="access-invite"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -196,8 +191,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
           <p className="ui-field__hint">
             {role === "content_manager"
               ? "Получит вход в ContentOps: план, приёмку и библиотеку моделей своих страниц. Ссылку на пароль вы отправите сами."
-              : withLogin
-              ? "Получит вход в расширение и Workboard: ссылку на пароль вы отправите сами."
+              : withLogin ? "Получит вход в расширение и Workboard: ссылку на пароль вы отправите сами."
               : "Без входа в Hub: человек в реестре, со страницами и графиком, но расширение ему не нужно."}
           </p>
         </div>
@@ -206,7 +200,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
           <fieldset disabled={pending} className="access-invite__pages">
             <legend className="ui-field__label">Ведёт команды</legend>
             <p className="ui-field__hint registry-form__lead">Команды моделей, которые он ведёт с первого дня: его «Сегодня» сразу назовёт их.</p>
-            {allModels.map((model) => (
+            {modelsOf(pages.data ?? []).sort((a, b) => a.modelName.localeCompare(b.modelName, "ru")).map((model) => (
               <Checkbox
                 key={model.slug}
                 label={model.modelName}

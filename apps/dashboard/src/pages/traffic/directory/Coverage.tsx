@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { formatDayRange } from "@agency_hub_core/look/format";
+import { IconButton } from "@agency_hub_core/ui";
 import { METRIC, type Report } from "./report";
 
 function ranges(indices: number[], report: Report) {
@@ -54,10 +55,10 @@ function MissingDays({ report, close }: { report: Report; close: () => void }) {
     });
   }
   return (
-    <section className="card tr-coverage" id="tr-coverage">
+    <section className="ui-card tr-coverage" id="tr-coverage">
       <div className="tr-section-line">
         <h3>Где не хватает данных</h3>
-        <button type="button" className="tr-go" aria-label="Закрыть сведения о пропусках" onClick={close}><X size={15} /></button>
+        <IconButton size="sm" icon={X} label="Закрыть сведения о пропусках" onClick={close} />
       </div>
       {Array.from(issues).map(([label, indices]) =>
         <div className="tr-section-line" key={label}>

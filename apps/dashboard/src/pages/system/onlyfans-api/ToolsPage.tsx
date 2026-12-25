@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ofapiCollectionQueryOptions } from "@/api/ofapiCollection";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Card } from "@agency_hub_core/ui";
 import { freshOf, useOfapi } from "../shared.js";
 import { KeyScopeCard } from "./KeyScopeCard.js";
 import { OfapiBannedWords } from "./OfapiBannedWords.js";
@@ -19,25 +20,19 @@ export function ToolsPage() {
       <PageHeader fresh={freshOf(collection, [], ofapi.status === "off")} />
       <OfapiOffBar ofapi={ofapi} />
       <DisclosureCard title="События и восстановление" description="История доставок и повтор пропущенных.">
-        <div className="card-body"><OfapiWebhookRecovery blocked={ofapi.block} /></div>
+        <div className="ui-card__body"><OfapiWebhookRecovery blocked={ofapi.block} /></div>
       </DisclosureCard>
       <DisclosureCard title="Права ключа" description="Что разрешено текущему ключу.">
-        <div className="card-body"><KeyScopeCard blocked={ofapi.block} /></div>
+        <div className="ui-card__body"><KeyScopeCard blocked={ofapi.block} /></div>
       </DisclosureCard>
-      <section className="card" aria-labelledby="ofapi-banned-words-heading">
-        <div className="card-header">
-          <div className="min-w-0">
-            <h2 id="ofapi-banned-words-heading" className="card-title">Словарь запрещённых слов</h2>
-            <p className="card-description sys-measure">
-              Подсказки для редактора сообщений: текст не меняется сам. Hub ищет буквальные совпадения, сложные правила проверяет
-              OnlyFans API при отправке.
-            </p>
-          </div>
-        </div>
-        <div className="card-body"><OfapiBannedWords blocked={ofapi.block} /></div>
-      </section>
+      <Card
+        title="Словарь запрещённых слов"
+        description="Подсказки для редактора сообщений: текст не меняется сам. Hub ищет буквальные совпадения, сложные правила проверяет OnlyFans API при отправке."
+      >
+        <OfapiBannedWords blocked={ofapi.block} />
+      </Card>
       <DisclosureCard title="Сохранённые ответы и участники списков" description="Что Hub уже получил от OnlyFans API, только чтение из базы Hub.">
-        <div className="card-body"><OfapiStoredReads pages={pages} /></div>
+        <div className="ui-card__body"><OfapiStoredReads pages={pages} /></div>
       </DisclosureCard>
     </div>
   );

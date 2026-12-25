@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
  * read once and one short animation runs on the compositor. A press in the middle goes on from where the mark is.
  */
 
-const TIMING: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(.2, .8, .2, 1)" };
+const TIMING = { duration: 200, easing: "cubic-bezier(.2, .8, .2, 1)" } satisfies KeyframeAnimationOptions;
 const PICKED = '[aria-pressed="true"], [aria-current="page"]';
 
 const calm = () => typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;

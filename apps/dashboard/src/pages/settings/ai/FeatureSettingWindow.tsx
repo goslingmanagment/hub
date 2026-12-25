@@ -3,18 +3,16 @@ import type { ConfigItem } from "@agency_hub_core/contracts";
 import { AI_SETTINGS_EFFORTS, AI_SETTINGS_MODELS, AI_SETTINGS_WINDOW_MAX, type AiSettingsFeature } from "@agency_hub_core/shared";
 import { toast } from "sonner";
 import { useUpdateConfig } from "@/api/adminConfig";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { Field } from "@/components/shared/Field";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { Button, Field, Modal, Notice, Select, TextInput } from "@agency_hub_core/ui";
 import { CONFIG_COPY_RU } from "../configCopyRu.js";
-import { captureConfigSnapshot, configSnapshotChanged, type ConfigSnapshot } from "../ConfigurationEditors.js";
+import { captureConfigSnapshot, configSnapshotChanged } from "../ConfigurationEditors.js";
 import { errorStatus, isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 import { featureSettingPatch, parseTuning, type TuningKind } from "./featureSettingPatch.js";
 import { FEATURE_BUTTONS, FOLLOWS_REPLY, tuningFeatureName, valueWord } from "./tuningView.js";
 
 const KIND_NOUN: Readonly<Record<TuningKind, string>> = { model: "Модель", effort: "Усилие", window: "Окно" };
 const KIND_VERB: Readonly<Record<TuningKind, string>> = { model: "Изменить модель", effort: "Изменить усилие", window: "Изменить окно" };
+const WINDOW_MAX = AI_SETTINGS_WINDOW_MAX.toLocaleString("ru-RU");
 
 /**
  * One value of one feature: the model, the effort or the window. The window keeps
@@ -31,7 +29,7 @@ export function FeatureSettingWindow({ kind, feature, item, followers, onClose }
   onClose: () => void;
 }) {
   const update = useUpdateConfig();
-  const [snapshot] = useState<ConfigSnapshot>(() => captureConfigSnapshot(item));
+  const [snapshot] = useState(() => captureConfigSnapshot(item));
   const opened = parseTuning(kind, snapshot.value) ?? {};
   const own = opened[feature];
   const follows = FOLLOWS_REPLY.has(feature) && kind !== "window";
@@ -80,8 +78,22 @@ export function FeatureSettingWindow({ kind, feature, item, followers, onClose }
 
   if (step === "confirm") {
     return (
-      <ModalShell title={`${KIND_VERB[kind]}: ${name}?`} onClose={close} size="confirm">
-        <dl className="confirm-facts">
+      // A key of its own: a new window, so the focus moves to «Назад» and a second Enter does not send.
+      <Modal
+        key="confirm"
+        title={`${KIND_VERB[kind]}: ${name}?`}
+        onClose={close}
+        size="confirm"
+        actions={conflict || failure ? (
+          <Button onClick={close} data-autofocus>Закрыть</Button>
+        ) : (
+          <>
+            <Button disabled={update.isPending} onClick={() => setStep("pick")} data-autofocus>Назад</Button>
+            <Button variant="primary" loading={update.isPending} onClick={send}>{update.isPending ? "Сохраняем…" : KIND_VERB[kind]}</Button>
+          </>
+        )}
+      >
+        <dl className="ui-confirm-facts">
           <dt>Было → стало</dt>
           <dd>{shown(own)} → {shown(next)}</dd>
           <dt>Цена</dt>
@@ -95,62 +107,55 @@ export function FeatureSettingWindow({ kind, feature, item, followers, onClose }
         </dl>
         {conflict && <Notice tone="warning" role="alert">Пока вы выбирали, настройку изменили. Закройте окно и проверьте новое значение.</Notice>}
         {failure && <Notice tone="danger" role="alert">{failure}</Notice>}
-        <div className="dialog-actions">
-          {conflict || failure ? (
-            <button type="button" className="btn" onClick={close} data-autofocus>Закрыть</button>
-          ) : (
-            <>
-              <button type="button" className="btn" disabled={update.isPending} onClick={() => setStep("pick")}>Назад</button>
-              <button type="button" className="btn btn-primary" disabled={update.isPending} onClick={send}>
-                {update.isPending && <Spinner />}
-                {update.isPending ? "Сохраняем…" : KIND_VERB[kind]}
-              </button>
-            </>
-          )}
-        </div>
-      </ModalShell>
+      </Modal>
     );
   }
 
   return (
-    <ModalShell title={`${KIND_NOUN[kind]}: ${name}`} onClose={close} size="confirm">
-      <div className="space-y-4">
-        {kind === "window" ? (
-          <Field
-            label="Сколько последних сообщений читает функция"
-            hint={`От 1 до ${AI_SETTINGS_WINDOW_MAX.toLocaleString("ru-RU")}. Пусто: как просит расширение.`}
-            error={windowValid ? undefined : `Нужно целое число от 1 до ${AI_SETTINGS_WINDOW_MAX.toLocaleString("ru-RU")}.`}
-          >
-            <input
+    <Modal
+      title={`${KIND_NOUN[kind]}: ${name}`}
+      onClose={close}
+      size="confirm"
+      actions={(
+        <>
+          <Button onClick={close}>Отмена</Button>
+          <Button variant="primary" disabled={!changed || !windowValid} onClick={() => { update.reset(); setStep("confirm"); }}>Дальше</Button>
+        </>
+      )}
+    >
+      {kind === "window" ? (
+        <Field
+          label="Сколько последних сообщений читает функция"
+          hint={`От 1 до ${WINDOW_MAX}. Пусто: как просит расширение.`}
+          error={windowValid ? undefined : `Нужно целое число от 1 до ${WINDOW_MAX}.`}
+        >
+          {(control) => (
+            <TextInput
+              {...control}
+              className="tabular-nums"
               type="number"
               inputMode="numeric"
               min={1}
               max={AI_SETTINGS_WINDOW_MAX}
-              className="input tabular-nums"
               value={choice}
-              aria-invalid={!windowValid}
-              placeholder="Как просит расширение"
+              placeholder={defaultWord}
               onChange={(event) => setChoice(event.target.value)}
             />
-          </Field>
-        ) : (
-          <Field label={KIND_NOUN[kind]}>
-            <select className="select" value={choice} onChange={(event) => setChoice(event.target.value)}>
+          )}
+        </Field>
+      ) : (
+        <Field label={KIND_NOUN[kind]}>
+          {(control) => (
+            <Select {...control} value={choice} onChange={(event) => setChoice(event.target.value)}>
               <option value="">{defaultWord}</option>
               {(kind === "model" ? AI_SETTINGS_MODELS : AI_SETTINGS_EFFORTS).map((value) => (
                 <option key={value} value={value}>{valueWord(kind, value)}</option>
               ))}
-            </select>
-          </Field>
-        )}
-        <p className="settings-second">Сейчас: {shown(own)}</p>
-      </div>
-      <div className="dialog-actions">
-        <button type="button" className="btn" onClick={close}>Отмена</button>
-        <button type="button" className="btn btn-primary" disabled={!changed || !windowValid} onClick={() => { update.reset(); setStep("confirm"); }}>
-          Дальше
-        </button>
-      </div>
-    </ModalShell>
+            </Select>
+          )}
+        </Field>
+      )}
+      <p className="text-14 text-ink-2">Сейчас: {shown(own)}</p>
+    </Modal>
   );
 }

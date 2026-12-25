@@ -1,6 +1,6 @@
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
 
-import type { PageStatus } from "../sync/SyncPageParts.js";
+import type { PageStatus } from "../sync/syncBlockDisplay.js";
 import {
   engineBlockLabel,
   engineBlockOrder,
@@ -137,7 +137,7 @@ function lowerFirst(text: string): string {
 
 // ── «Подробнее» ───────────────────────────────────────────────────────
 
-export interface EngineDevCommand {
+interface EngineDevCommand {
   label: string;
   command: string;
 }

@@ -1,7 +1,7 @@
 import { KeyRound, LogOut, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { platformWord } from "@agency_hub_core/look";
-import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Modal, Money, Notice, PageLabels, SkeletonText, TextInput, toast } from "@agency_hub_core/ui";
+import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Field, Modal, Money, Notice, PageLabels, SkeletonText, TextInput, toast } from "@agency_hub_core/ui";
 import {
   LINK_KIND_LABEL,
   REVOCATION_LABEL,
@@ -35,7 +35,6 @@ import {
 import { LinkReveal, type RevealedLink } from "./LinkReveal";
 import { usePageAccess } from "./pageAccess";
 import { whenWords } from "@agency_hub_core/ui/people/when";
-import "./access.css";
 
 /**
  * One login's access: on the card's «Входы и устройства» the sign-in links, devices, the AI limit and ending the access
@@ -43,15 +42,6 @@ import "./access.css";
  * приглашение», a disabled person «Восстановить доступ», the owner cannot be switched off; deleting the account sits at
  * the very bottom, folded, behind typing the login. The owner's only: Hub refuses everyone else.
  */
-
-export interface PersonAccessProps {
-  userId: number;
-  /** Which tab of the card: the login's sign-in and devices, or its pages. */
-  part: "logins" | "pages";
-  onChanged?: () => void;
-  /** After the account is deleted: leave wherever the panel was. */
-  onDeleted?: () => void;
-}
 
 type Asking =
   | { kind: "revokeAllDevices" | "terminateAccess" | "deactivate" | "cancelInvite" | "reactivate" }
@@ -63,31 +53,33 @@ type Asking =
 const WORKS: ReadonlySet<string> = new Set(["chatter", "team_lead", "content_manager"]);
 
 function Block({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
-  return <Card title={title} actions={aside}><div className="access-block__body">{children}</div></Card>;
+  return <Card title={title} actions={aside}><div className="flex flex-col gap-3">{children}</div></Card>;
 }
 
-export function PersonAccess({ userId, part, onChanged, onDeleted }: PersonAccessProps) {
+export function PersonAccess({ userId, part, onChanged }: {
+  userId: number;
+  /** Which tab of the card: the login's sign-in and devices, or its pages. */
+  part: "logins" | "pages";
+  /** The login or its pages changed, or the account is deleted. */
+  onChanged: () => void;
+}) {
   const { meId } = useViewer();
   const users = useAccessUsers();
   const user = users.data?.find((one) => one.id === userId && !one.deletedAt) ?? null;
   if (!users.data) {
     return users.isError
       ? <ErrorState onRetry={() => void users.refetch()} retrying={users.isFetching} />
-      : <div className="access-panel"><SkeletonText lines={6} /></div>;
+      : <SkeletonText lines={6} />;
   }
   if (!user) {
     return <EmptyState title="Сотрудник больше недоступен">Этот аккаунт удалён или больше не доступен.</EmptyState>;
   }
-  return <PersonAccessBody key={user.id} user={user} part={part} meId={meId} onChanged={onChanged} onDeleted={onDeleted} />;
+  return part === "pages"
+    ? <PagesBlock key={user.id} user={user} onChanged={onChanged} />
+    : <LoginBlocks key={user.id} user={user} meId={meId} onChanged={onChanged} />;
 }
 
-function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
-  user: AdminUser;
-  part: "logins" | "pages";
-  meId: number | null;
-  onChanged: (() => void) | undefined;
-  onDeleted: (() => void) | undefined;
-}) {
+function LoginBlocks({ user, meId, onChanged }: { user: AdminUser; meId: number | null; onChanged: () => void }) {
   const status = teamStatus(user);
   const owner = user.role === "owner";
   const canDelete = !owner && meId !== null && meId !== user.id;
@@ -95,9 +87,6 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
   const createLink = useCreateLink();
   const [revealed, setRevealed] = useState<RevealedLink | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const pageAccess = usePageAccess(onChanged);
-
-  const ask = (next: Asking) => setAsking(next);
 
   // The state first, its one way on under the words.
   const notice = status === "disabled" && user.disabledAt ? (
@@ -105,7 +94,7 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
       tone="off"
       title={`Доступ отключён ${whenWords(user.disabledAt)}`}
       actionPlacement="below"
-      action={<Button variant="primary" size="sm" icon={RotateCcw} onClick={() => ask({ kind: "reactivate" })}>Восстановить доступ</Button>}
+      action={<Button variant="primary" size="sm" icon={RotateCcw} onClick={() => setAsking({ kind: "reactivate" })}>Восстановить доступ</Button>}
     >
       Логин и история сохранены: восстановите доступ, если возвращается тот же человек.
     </Notice>
@@ -116,8 +105,8 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
       actionPlacement="below"
       action={(
         <>
-          <Button size="sm" onClick={() => ask({ kind: "newLink", linkKind: "invite" })}>Отправить заново</Button>
-          <Button size="sm" variant="ghost" onClick={() => ask({ kind: "cancelInvite" })}>Отменить приглашение</Button>
+          <Button size="sm" onClick={() => setAsking({ kind: "newLink", linkKind: "invite" })}>Отправить заново</Button>
+          <Button size="sm" variant="ghost" onClick={() => setAsking({ kind: "cancelInvite" })}>Отменить приглашение</Button>
         </>
       )}
     >
@@ -125,30 +114,24 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
     </Notice>
   ) : null;
 
-  const links = <LinksBlock user={user} onAsk={ask} />;
-  // Nothing to show for someone who never signed in or is switched off: their devices and AI limit stay out of the way.
-  const devices = status === "invited" ? null : <DevicesBlock user={user} onAsk={ask} />;
-  const limit = status === "active" ? <AiLimitBlock userId={user.id} /> : null;
-  const end = <EndBlock user={user} canDelete={canDelete} busy={createLink.isPending} onAsk={ask} />;
+  const end = <EndBlock user={user} canDelete={canDelete} busy={createLink.isPending} onAsk={setAsking} />;
   // On the tab, a short «Аккаунт» (only «Удалить навсегда» left: invited, disabled) fills a column's foot instead of a
   // full-width card for one fold; the active person's «Закрыть доступ» stays across, under everything.
-  const shortEnd = status !== "active" && user.role !== "owner";
-
-  if (part === "pages") {
-    return (
-      <div className="access-panel">
-        <PagesBlock user={user} pageAccess={pageAccess} />
-        {pageAccess.dialog}
-      </div>
-    );
-  }
+  const shortEnd = status !== "active" && !owner;
 
   return (
-    <div className="access-panel">
+    <div className="flex flex-col gap-6">
       {notice}
-      <div className="access-panel__grid">
-        <div className="access-panel__col">{links}{limit}{shortEnd && status === "disabled" && end}</div>
-        <div className="access-panel__col">{devices}{shortEnd && status !== "disabled" && end}</div>
+      <div className="people-grid">
+        <div className="flex flex-col gap-6">
+          <LinksBlock user={user} onAsk={setAsking} />
+          {status === "active" && <AiLimitBlock userId={user.id} />}
+          {shortEnd && status === "disabled" && end}
+        </div>
+        <div className="flex flex-col gap-6">
+          {status !== "invited" && <DevicesBlock user={user} onAsk={setAsking} />}
+          {shortEnd && status === "invited" && end}
+        </div>
       </div>
       {!shortEnd && end}
 
@@ -163,7 +146,6 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
             setRevealed(link);
           }}
           onChanged={onChanged}
-          onDeleted={onDeleted}
         />
       )}
       {revealed && (
@@ -182,8 +164,9 @@ function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
 
 // ── pages ────────────────────────────────────────────────────────────────────
 
-function PagesBlock({ user, pageAccess }: { user: AdminUser; pageAccess: ReturnType<typeof usePageAccess> }) {
+function PagesBlock({ user, onChanged }: { user: AdminUser; onChanged: () => void }) {
   const all = useAccessPages();
+  const pageAccess = usePageAccess(onChanged);
   const assigned = new Set(user.assignedPages.map((page) => page.label));
   const count = user.assignedPages.length;
   const title = <>Страницы <span className="access-count">{count}</span></>;
@@ -199,7 +182,7 @@ function PagesBlock({ user, pageAccess }: { user: AdminUser; pageAccess: ReturnT
     return (
       <Block title="Сохранённые страницы">
         <p className="access-text">После восстановления доступа сотрудник снова сможет работать с этими страницами.</p>
-        {count === 0 ? <p className="access-hint">Страниц пока нет.</p> : <PageLabels labels={user.assignedPages.map((page) => page.label)} max={6} className="access-pages-line" />}
+        {count === 0 ? <p className="access-hint">Страниц пока нет.</p> : <PageLabels labels={user.assignedPages.map((page) => page.label)} max={6} className="text-15" />}
       </Block>
     );
   }
@@ -212,23 +195,23 @@ function PagesBlock({ user, pageAccess }: { user: AdminUser; pageAccess: ReturnT
   }
   return (
     <Block title={title}>
-      <div className="access-pages">
+      <div className="grid gap-4">
         {pagesByModel(all.data).map((model) => {
           const picked = model.pages.filter((page) => assigned.has(page.label)).length;
           const busy = model.pages.some((page) => pageAccess.busy(user.id, page.label));
           return (
-            <div key={model.modelSlug} className="access-pages__model">
+            <div key={model.modelSlug} className="grid gap-2.5">
               {model.pages.length > 1 ? (
                 <Checkbox
-                  className="access-pages__name"
+                  className="flex font-semibold"
                   label={<span className="access-words">{model.modelName}<span className="access-hint">вся модель</span></span>}
                   checked={picked === model.pages.length}
                   indeterminate={picked > 0}
                   disabled={busy}
                   onChange={() => pageAccess.toggleModel(user, model, assigned)}
                 />
-              ) : <span className="access-pages__name access-pages__name--single">{model.modelName}</span>}
-              <div className="access-pages__list">
+              ) : <span className="pl-7 text-15 font-semibold">{model.modelName}</span>}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(184px,1fr))] gap-x-4 gap-y-2.5 pl-7">
                 {model.pages.map((page) => (
                   <Checkbox
                     key={page.label}
@@ -243,6 +226,7 @@ function PagesBlock({ user, pageAccess }: { user: AdminUser; pageAccess: ReturnT
           );
         })}
       </div>
+      {pageAccess.dialog}
     </Block>
   );
 }
@@ -255,11 +239,12 @@ function LinksBlock({ user, onAsk }: { user: AdminUser; onAsk: (asking: Asking) 
   const disabled = status === "disabled";
   const active = (links.data ?? []).filter((link) => link.state === "active");
   const history = (links.data ?? []).filter((link) => link.state !== "active");
-  const reset = status === "active" && WORKS.has(user.role) ? { kind: "password_reset" as const, label: "Сбросить пароль ссылкой" } : null;
   return (
     <Block
       title="Вход по ссылке"
-      aside={!disabled && reset ? <Button size="sm" icon={KeyRound} onClick={() => onAsk({ kind: "newLink", linkKind: reset.kind })}>{reset.label}</Button> : undefined}
+      aside={status === "active" && WORKS.has(user.role)
+        ? <Button size="sm" icon={KeyRound} onClick={() => onAsk({ kind: "newLink", linkKind: "password_reset" })}>Сбросить пароль ссылкой</Button>
+        : undefined}
     >
       {links.isError && <Notice tone="warning">{links.data ? "История ссылок не обновилась" : "История ссылок недоступна"}</Notice>}
       {links.isLoading && !links.data && <SkeletonText lines={2} />}
@@ -276,7 +261,7 @@ function LinksBlock({ user, onAsk }: { user: AdminUser; onAsk: (asking: Asking) 
                 {LINK_KIND_LABEL[link.kind]}
                 <span className="access-hint">{linkStateLabel(link, whenWords)} · создана {whenWords(link.createdAt)}</span>
               </span>
-              {/* An invite's link too, as the console had it: the link stops working, the person stays invited («Отправить заново» makes a new one). */}
+              {/* An invite's link too: it stops working, the person stays invited («Отправить заново» makes a new one). */}
               {!disabled && <Button size="sm" variant="ghost" onClick={() => onAsk({ kind: "link", link })}>Отозвать ссылку</Button>}
             </li>
           ))}
@@ -372,51 +357,41 @@ function AiLimitBlock({ userId }: { userId: number }) {
 function EndBlock({ user, canDelete, busy, onAsk }: { user: AdminUser; canDelete: boolean; busy: boolean; onAsk: (asking: Asking) => void }) {
   const status = teamStatus(user);
   const owner = user.role === "owner";
-  const disabled = status === "disabled";
-  const others = [
-    status === "active" && {
-      key: "revokeAll",
-      text: "Расширение и приложение на всех устройствах попросят войти заново. Консоль и пароль не затрагиваются.",
-      label: REVOCATION_LABEL.allDevices,
-      kind: "revokeAllDevices" as const,
-    },
-    status === "active" && !owner && {
-      key: "terminate",
-      text: "Завершатся входы на всех устройствах, в консоли и все ссылки. Пароль продолжит работать.",
-      label: REVOCATION_LABEL.allAccess,
-      kind: "terminateAccess" as const,
-    },
-  ].filter((row) => row !== false);
+  const active = status === "active";
   // An invite or a switched-off person keeps only «Удалить навсегда» here: without it, no block at all.
-  if (!owner && status !== "active" && !canDelete) return null;
+  if (!owner && !active && !canDelete) return null;
   return (
-    <Block title={disabled || status === "invited" ? "Аккаунт" : "Закрыть доступ"}>
+    <Block title={active ? "Закрыть доступ" : "Аккаунт"}>
       {owner && (
         <p className="access-text">
           Владельца нельзя деактивировать и нельзя завершить все его входы: иначе консоль осталась бы без хозяина. Пароль владелец меняет сам.
         </p>
       )}
       {/* An invite is called off in its notice above (З3): here only the account itself. */}
-      {!owner && status === "active" && (
+      {!owner && active && (
         <div className="access-end">
           <p className="access-text">Все входы и ссылки перестанут работать. Логин, история, роль и страницы сохранятся, доступ можно будет восстановить.</p>
           <Button variant="danger-outline" onClick={() => onAsk({ kind: "deactivate" })}>Отключить доступ</Button>
         </div>
       )}
-      {others.length > 0 && (
+      {active && (
         <Disclosure summary="Другие способы завершить доступ">
           <ul className="access-list">
-            {others.map((row) => (
-              <li key={row.key} className="access-list__row">
-                <span className="access-list__main access-list__main--text">{row.text}</span>
-                <Button size="sm" onClick={() => onAsk({ kind: row.kind })}>{row.label}</Button>
+            <li className="access-list__row">
+              <span className="access-list__main access-list__main--text">Расширение и приложение на всех устройствах попросят войти заново. Консоль и пароль не затрагиваются.</span>
+              <Button size="sm" onClick={() => onAsk({ kind: "revokeAllDevices" })}>{REVOCATION_LABEL.allDevices}</Button>
+            </li>
+            {!owner && (
+              <li className="access-list__row">
+                <span className="access-list__main access-list__main--text">Завершатся входы на всех устройствах, в консоли и все ссылки. Пароль продолжит работать.</span>
+                <Button size="sm" onClick={() => onAsk({ kind: "terminateAccess" })}>{REVOCATION_LABEL.allAccess}</Button>
               </li>
-            ))}
+            )}
           </ul>
         </Disclosure>
       )}
       {canDelete && (
-        <Disclosure summary="Удалить аккаунт навсегда" className="access-delete">
+        <Disclosure summary="Удалить аккаунт навсегда" className="mt-1">
           <div className="access-end">
             <p className="access-text">Необратимо, логин освободится. История работы сохранится за прежним сотрудником. Обычно достаточно отключить доступ.</p>
             <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => onAsk({ kind: "delete" })}>Удалить аккаунт…</Button>
@@ -429,27 +404,24 @@ function EndBlock({ user, canDelete, busy, onAsk }: { user: AdminUser; canDelete
 
 // ── the questions ────────────────────────────────────────────────────────────
 
-/** The console's failures, word for word (PersonPage.tsx:425-431, :174-178, :248-256). */
 const FAILURE = {
   revokeAllDevices: "Не удалось отозвать устройства: Hub вернул ошибку.",
   terminateAccess: "Не удалось завершить входы: Hub вернул ошибку.",
   deactivate: "Не удалось отключить доступ: Hub вернул ошибку.",
   cancelInvite: "Не удалось отключить доступ: Hub вернул ошибку.",
   reactivate: "Не удалось восстановить доступ: Hub вернул ошибку.",
-  delete: "Не удалось подтвердить удаление. Проверьте состояние сотрудника в списке.",
   device: "Не удалось завершить вход: Hub вернул ошибку.",
   link: "Не удалось отозвать ссылку: Hub вернул ошибку.",
   newLink: "Не удалось создать ссылку: Hub вернул ошибку.",
 } as const;
 
-function Question({ asking, user, createLink, onClose, onLink, onChanged, onDeleted }: {
+function Question({ asking, user, createLink, onClose, onLink, onChanged }: {
   asking: Asking;
   user: AdminUser;
   createLink: ReturnType<typeof useCreateLink>;
   onClose: () => void;
   onLink: (link: RevealedLink) => void;
-  onChanged: (() => void) | undefined;
-  onDeleted: (() => void) | undefined;
+  onChanged: () => void;
 }) {
   const name = user.username;
   const revokeAllDevices = useRevokeAllDevices(user.id);
@@ -461,7 +433,7 @@ function Question({ asking, user, createLink, onClose, onLink, onChanged, onDele
   const [problem, setProblem] = useState<string | null>(null);
 
   if (asking.kind === "delete") {
-    return <DeleteQuestion user={user} onClose={onClose} onDeleted={() => { onChanged?.(); onDeleted?.(); }} />;
+    return <DeleteQuestion user={user} onClose={onClose} onDeleted={onChanged} />;
   }
 
   const spec = (() => {
@@ -500,7 +472,7 @@ function Question({ asking, user, createLink, onClose, onLink, onChanged, onDele
           run: async () => {
             await deactivate.mutateAsync();
             toast.success(asking.kind === "cancelInvite" ? `Приглашение ${name} отменено` : `Доступ ${name} отключён`);
-            onChanged?.();
+            onChanged();
           },
         };
       case "reactivate":
@@ -513,7 +485,7 @@ function Question({ asking, user, createLink, onClose, onLink, onChanged, onDele
           run: async () => {
             await reactivate.mutateAsync();
             toast.success(`${name} снова в команде`);
-            onChanged?.();
+            onChanged();
           },
         };
       case "device":
@@ -588,17 +560,11 @@ function Question({ asking, user, createLink, onClose, onLink, onChanged, onDele
   );
 }
 
-/**
- * Deleting an account: the owner's stop list. The console's question and
- * words, and one more step — the login typed by hand — so a slip of the hand
- * cannot do it.
- */
+/** Deleting an account asks for the login typed by hand, so a slip cannot do it. */
 function DeleteQuestion({ user, onClose, onDeleted }: { user: AdminUser; onClose: () => void; onDeleted: () => void }) {
   const remove = useDeleteUser(user.id);
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
   const matches = typed.trim() === user.username;
   const close = () => {
     if (!remove.isPending) onClose();
@@ -634,10 +600,9 @@ function DeleteQuestion({ user, onClose, onDeleted }: { user: AdminUser; onClose
         Все его входы, ссылки и доступ к страницам будут отозваны, аккаунт удалится без возможности восстановления. Логин освободится: новый
         сотрудник с этим логином получит отдельный аккаунт, а история работы и финансовые записи останутся за прежним сотрудником.
       </p>
-      <div className="ui-field">
-        <label className="ui-field__label" htmlFor="access-delete-login">Чтобы подтвердить, введите логин <b>{user.username}</b></label>
-        <TextInput ref={input} id="access-delete-login" value={typed} autoComplete="off" spellCheck={false} disabled={remove.isPending} onChange={(event) => setTyped(event.target.value)} />
-      </div>
+      <Field label={<>Чтобы подтвердить, введите логин <b>{user.username}</b></>}>
+        {(control) => <TextInput {...control} data-autofocus value={typed} autoComplete="off" spellCheck={false} disabled={remove.isPending} onChange={(event) => setTyped(event.target.value)} />}
+      </Field>
       {problem && <Notice tone="danger" role="alert">{problem}</Notice>}
     </Modal>
   );

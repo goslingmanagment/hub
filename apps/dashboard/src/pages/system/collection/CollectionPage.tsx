@@ -4,20 +4,16 @@ import { Link, useNavigate } from "react-router";
 import { useSyncEnginePages, useSyncOverview } from "@/api/adminSync";
 import { useListState } from "@/components/layout/ListHistory";
 import { usePageFilter } from "@/components/layout/usePageFilter";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Button, Card, Disclosure, EmptyState, ErrorState, LinkButton, Menu, Notice, QueryNotice, Skeleton, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
+import { StatGridSkeleton } from "@/components/ui/StatGrid";
 import { Initials } from "@/components/ui/Initials";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
+import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
+import { platformWord } from "@agency_hub_core/look/words";
 import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { COLLECTION_STATUS, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import { useEngineStatusOf } from "@/pages/settings/engine/useEngineStatusOf";
-import { freshOf, MomentCell, OfapiOffBanner, OfapiUnknownNotice, platformName, useOfapi } from "../shared.js";
+import { freshOf, MomentCell, OfapiOffBanner, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { collectionRow, sortRows, type CollectionRow } from "./collectionRows.js";
 import { FanslyPauseCard } from "./FanslyPauseCard.js";
 
@@ -26,10 +22,6 @@ const NEEDS_ACTION: ReadonlySet<string> = new Set([
   COLLECTION_STATUS.attention.word,
   COLLECTION_STATUS.delayed.word,
 ]);
-
-function collectionRoute(pageLabel: string): string {
-  return `/system/collection/${encodeURIComponent(pageLabel)}`;
-}
 
 function is(word: StatusWord | null, other: StatusWord): boolean {
   return word !== null && word.word === other.word;
@@ -71,7 +63,7 @@ function CollectionFilters({ rows, ofapiOn, enginesFailed, cut, onChange }: {
     </button>
   );
   return (
-    <div className="card hub-cuts" role="group" aria-label="Состояние сбора">
+    <div className="ui-card hub-cuts" role="group" aria-label="Состояние сбора">
       {button("all", "Все страницы", rows.length, pending ? `Без статуса · ${pending}` : "Все площадки", Layers)}
       {button("action", "Нужно действие", enginesFailed ? "—" : action.length, enginesFailed ? "Hub не ответил" : labels(action) || "Нет известных сбоев", CircleAlert)}
       {button("working", "Работают", enginesFailed ? "—" : `${working.length} из ${counted.length}`, ofapiOn ? "Fansly и OnlyFans" : "Fansly", Activity)}
@@ -92,14 +84,14 @@ function RowActions({ row }: { row: CollectionRow }) {
   return (
     <div className="sys-actions-inner">
       {row.login && row.page.platform === "fansly" && (
-        <Link to={buildPageSectionRoute(label, "browser-login")} className="btn btn-sm">Войти в Fansly</Link>
+        <LinkButton size="sm" to={buildPageSectionRoute(label, "browser-login")}>Войти в Fansly</LinkButton>
       )}
-      <RowMenu
+      <Menu
         label={`Ещё: ${label}`}
         items={telegram
           ? [{ label: "Открыть на Главной", onSelect: () => navigate(buildPageRoute(label)) }]
           : [
-            { label: "Сбор данных страницы", onSelect: () => navigate(collectionRoute(label)) },
+            { label: "Сбор данных страницы", onSelect: () => navigate(buildPageCollectionRoute(label)) },
             { label: "Открыть на Главной", onSelect: () => navigate(buildPageRoute(label)) },
             { label: "Сбои страницы", onSelect: () => navigate(`/system/failures?page=${encodeURIComponent(label)}`) },
             { label: "Заявки на историю страницы", onSelect: () => navigate(`/system/history-requests?page=${encodeURIComponent(label)}`) },
@@ -112,8 +104,8 @@ function RowActions({ row }: { row: CollectionRow }) {
 function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
   const navigate = useNavigate();
   return (
-    <div className="table-wrap">
-      <table className="data-table sys-collection">
+    <div className="ui-table-wrap">
+      <table className="ui-table sys-collection">
         <thead>
           <tr>
             <th>Страница</th>
@@ -132,31 +124,30 @@ function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
               <tr
                 key={page.pageId}
                 className={telegram ? undefined : "sys-click-row"}
-                data-collection-page={page.pageLabel}
                 onClick={(event) => {
-                  if (!telegram && isPlainRowClick(event)) navigate(collectionRoute(page.pageLabel));
+                  if (!telegram && isPlainRowClick(event)) navigate(buildPageCollectionRoute(page.pageLabel));
                 }}
               >
                 <td>
                   <span className="hub-person">
                     <Initials name={page.modelName || page.pageLabel} />
                     <span>
-                      <Link to={telegram ? buildPageRoute(page.pageLabel) : collectionRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
+                      <Link to={telegram ? buildPageRoute(page.pageLabel) : buildPageCollectionRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
                       <small className="hub-meta">
                         {owner}
-                        <span className="sys-platform-inline"> · {platformName(page.platform)}</span>
+                        <span className="sys-platform-inline"> · {platformWord(page.platform)}</span>
                       </small>
                     </span>
                   </span>
                 </td>
-                <td className="sys-col-platform text-ink-2">{platformName(page.platform)}</td>
+                <td className="sys-col-platform text-ink-2">{platformWord(page.platform)}</td>
                 <td className="status-col">
                   {row.word === null ? (
-                    <span className="skeleton" style={{ width: 96 }} aria-hidden="true" />
+                    <Skeleton width={96} />
                   ) : telegram ? (
                     <StatusBadge status={row.word} bare />
                   ) : (
-                    <Link to={collectionRoute(page.pageLabel)} className="sys-badge-link"><StatusBadge status={row.word} bare /></Link>
+                    <Link to={buildPageCollectionRoute(page.pageLabel)} className="sys-badge-link"><StatusBadge status={row.word} bare /></Link>
                   )}
                   {row.second && <span className="cell-second sys-clamp">{row.second}</span>}
                 </td>
@@ -189,28 +180,27 @@ export function CollectionPage() {
   const pageLabel = filter.page;
   const rows = pageLabel ? allRows.filter((row) => row.page.pageLabel === pageLabel) : allRows.filter((row) => matches(row, cut));
   const othersNeedAction = pageLabel
-    ? allRows.filter((row) => row.page.pageLabel !== pageLabel && row.word !== null && NEEDS_ACTION.has(row.word.word)).length
+    ? allRows.filter((row) => row.page.pageLabel !== pageLabel && matches(row, "action")).length
     : 0;
-  const stale = overview.isError && overview.data !== undefined;
 
   return (
     <div className="space-y-6 sys-screen">
       <PageHeader fresh={freshOf(overview, [engines])} />
 
-      {overview.isLoading && !overview.data ? (
+      {!overview.data ? (
         <>
-          {!pageLabel && <StatCardSkeleton count={4} />}
-          <div className="card"><TableSkeleton rows={9} columns={5} /></div>
+          {overview.isLoading && !pageLabel && <StatGridSkeleton />}
+          <Card padding="none">
+            {overview.isLoading ? <TableSkeleton rows={9} columns={5} /> : <ErrorState onRetry={overview.refetch} />}
+          </Card>
         </>
-      ) : !overview.data ? (
-        <div className="card"><NoAnswerPanel retry={overview.refetch} /></div>
       ) : (
         <>
           {pageLabel ? (
             <p className="table-toolbar-note">
               Показана только {pageLabel}.
               {othersNeedAction > 0 && <> Нужно действие ещё на {othersNeedAction} {othersNeedAction === 1 ? "странице" : "страницах"}.</>}{" "}
-              <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
+              <button type="button" className="ui-link" onClick={() => filter.select(null)}>Показать все страницы</button>
             </p>
           ) : allRows.length > 0 && (
             <CollectionFilters cut={cut} onChange={setCut} rows={allRows} ofapiOn={ofapi.status === "on"} enginesFailed={engines.isError && !engines.data} />
@@ -220,47 +210,38 @@ export function CollectionPage() {
             <OfapiOffBanner>Страницы OnlyFans через него не собираются. Деньги и переписка приходят из ленты ChatSpace.</OfapiOffBanner>
           )}
           <OfapiUnknownNotice ofapi={ofapi} />
-          {stale && (
-            <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void overview.refetch()}>Повторить</button>}>
-              {staleDataText(overview.dataUpdatedAt)}
-            </Notice>
-          )}
-
+          <QueryNotice error={overview.isError} stale retry={overview.refetch} at={overview.dataUpdatedAt} />
           {engines.isError && !engines.data && (
-            <Notice tone="warning" action={<button type="button" className="btn btn-sm" onClick={() => void engines.refetch()}>Повторить</button>}>
+            <Notice tone="warning" action={<Button size="sm" onClick={() => void engines.refetch()}>Повторить</Button>}>
               Статусы сбора Fansly недоступны. Список проблем может быть неполным.
             </Notice>
           )}
-          <section className="card" aria-labelledby="collection-pages-title">
-            <div className="card-header">
-              <h2 id="collection-pages-title" className="card-title">
-                {pageLabel || cut === "all" ? "Страницы" : cut === "action" ? "Нужно действие" : cut === "working" ? "Сбор работает" : "Сбор отключён или не нужен"}
-              </h2>
-              {!pageLabel && cut !== "all" && <button type="button" className="hub-drill" onClick={() => setCut("all")}>Все страницы</button>}
-            </div>
+          <Card
+            padding="none"
+            title={pageLabel || cut === "all" ? "Страницы" : cut === "action" ? "Нужно действие" : cut === "working" ? "Сбор работает" : "Сбор отключён или не нужен"}
+            actions={!pageLabel && cut !== "all" ? <button type="button" className="hub-drill" onClick={() => setCut("all")}>Все страницы</button> : undefined}
+          >
             {allRows.length === 0 ? (
-              <StatusPanel
-                title="Страниц пока нет"
-                description="Сбор страницы начинается с её подключения."
-                action={<Link to="/settings/pages/connect" className="btn btn-sm">Подключить страницу Fansly</Link>}
-              />
+              <EmptyState title="Страниц пока нет" action={<LinkButton size="sm" to="/settings/pages/connect">Подключить страницу Fansly</LinkButton>}>
+                Сбор страницы начинается с её подключения.
+              </EmptyState>
             ) : !pageLabel && rows.length === 0 ? (
-              <StatusPanel title="Нет страниц с таким статусом" />
+              <EmptyState title="Нет страниц с таким статусом" />
             ) : rows.length === 0 ? (
-              <StatusPanel
+              <EmptyState
                 title={`Для ${pageLabel} данных сбора нет`}
-                action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Показать все страницы</button>}
+                action={<Button size="sm" onClick={() => filter.select(null)}>Показать все страницы</Button>}
               />
             ) : (
               <PagesTable rows={rows} />
             )}
-          </section>
+          </Card>
         </>
       )}
 
       <FanslyPauseCard filteredPage={pageLabel} />
 
-      <Disclosure label="Как это считается">
+      <Disclosure>
         <p>
           Работает: Hub читает страницу, и ничто его не держит. Отстаёт: часть данных приходит позже обычного. Не читается: страницу
           никто не читает, например молчит сервер сбора или нет прокси. Нужен вход: Fansly вышел из аккаунта, без входа новых данных нет.

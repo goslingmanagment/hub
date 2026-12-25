@@ -2,11 +2,10 @@ import { useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { CircleCheck, CircleHelp, Search, X } from "lucide-react";
 import { WAITING_GROUPS, WAITING_PRODUCTS } from "@agency_hub_core/contracts";
-import { ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { Button, EmptyState, ErrorState, IconButton, Notice, SearchInput, Select, Skeleton } from "@agency_hub_core/ui";
 import { groupOfAnchor, uncheckedWords } from "@agency_hub_core/ui/waiting/kinds";
 import { useNotificationIncidents } from "@/api/adminNotifications";
 import { useOwnerInbox } from "@/api/ownerInbox";
-import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useListState } from "@/components/layout/ListHistory";
 import { usePageFilter } from "@/components/layout/usePageFilter";
@@ -44,7 +43,8 @@ export function WaitingPage() {
   const focus = selected === "risk" || selected === "decision" ? selected : null;
   const [query, setQuery] = useListState<string>("query", "");
   const [searchOpen, setSearchOpen] = useListState<boolean>("searchOpen", false);
-  const filters = useRef<HTMLDivElement>(null);
+  const searching = searchOpen || Boolean(query);
+  const searchField = useRef<HTMLInputElement>(null);
   const [searchView, setSearchView] = useListState<InboxView>("searchView", "all");
   const { list, totals, now, items: open, unchecked, incomplete, unknown, pending } = useOwnerInbox();
   const signals = useNotificationIncidents({ status: "open", limit: 200 }, open.some(({ matter }) => matter?.kind === "incident.open"));
@@ -111,11 +111,10 @@ export function WaitingPage() {
       <PageHeader fresh={list.dataUpdatedAt ? {
         at: list.dataUpdatedAt, onRefresh: refresh, refreshing: list.isFetching || totals.isFetching || signals.isFetching || proposals.isFetching,
       } : undefined} />
-      <div className="queue-bar" ref={filters} data-search={searchOpen || Boolean(query)}>
-        <select className="select queue-mobile-view" aria-label="Раздел очереди" value={view}
-          onChange={(event) => go(event.target.value as InboxView)}>
+      <div className="queue-bar" data-search={searching}>
+        <Select className="queue-mobile-view" aria-label="Раздел очереди" value={view} onChange={(event) => go(event.target.value as InboxView)}>
           {INBOX_VIEWS.map((tab) => <option key={tab} value={tab}>{VIEW_NAMES[tab]} {tabCount(tab)}</option>)}
-        </select>
+        </Select>
         <div className="queue-views" role="group" aria-label="Раздел очереди">
           {INBOX_VIEWS.map((tab) => (
             <button type="button" key={tab} aria-pressed={tab === view} onClick={() => go(tab)}>
@@ -125,49 +124,63 @@ export function WaitingPage() {
           ))}
         </div>
         <div className="queue-tools">
-          <select className="select" aria-label="Продукт" value={product?.id ?? ""}
-            onChange={(event) => go(view, event.target.value ? `#product-${event.target.value}` : "")}>
+          <Select
+            aria-label="Продукт"
+            value={product?.id ?? ""}
+            onChange={(event) => go(view, event.target.value ? `#product-${event.target.value}` : "")}
+          >
             <option value="">Все продукты</option>
             {WAITING_PRODUCTS.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-          </select>
-          <button type="button" className="btn queue-mobile-search" aria-expanded={searchOpen || Boolean(query)}
-            aria-label={searchOpen || query ? "Закрыть поиск" : "Искать во всех разделах"}
+          </Select>
+          <IconButton
+            variant="secondary"
+            className="queue-mobile-search"
+            icon={searching ? X : Search}
+            label={searching ? "Закрыть поиск" : "Искать во всех разделах"}
+            aria-expanded={searching}
             onClick={() => {
-              if (searchOpen || query) { setSearchOpen(false); setQuery(""); }
-              else { setSearchOpen(true); requestAnimationFrame(() => filters.current?.querySelector("input")?.focus()); }
-            }}>
-            {searchOpen || query ? <X size={17} /> : <Search size={17} />}
-          </button>
-          <FindField label="Поиск в очереди" value={query} onChange={(text) => { setQuery(text); setSearchView("all"); }} />
+              if (searching) { setSearchOpen(false); setQuery(""); }
+              else { setSearchOpen(true); requestAnimationFrame(() => searchField.current?.focus()); }
+            }}
+          />
+          <SearchInput
+            ref={searchField}
+            placeholder="Поиск в очереди"
+            value={query}
+            onChange={(text) => { setQuery(text); setSearchView("all"); }}
+          />
         </div>
       </div>
       {(only || elsewhere > 0) && (
         <div className="queue-chips">
           {only && <button type="button" onClick={() => go(view, "")}>{only.title}<X size={14} /></button>}
-          {elsewhere > 0 && <button type="button" className="link" onClick={() => {
+          {elsewhere > 0 && <button type="button" className="ui-link" onClick={() => {
             const next = new URLSearchParams(window.location.search);
             next.set("page", "all");
             navigate({ search: next.toString(), hash: window.location.hash });
           }}>Ещё {elsewhere} на других страницах</button>}
         </div>
       )}
-      {warnings.length > 0 && <div className="queue-warning" role="status">
-        <CircleHelp size={17} /> <span>{warnings.join(" ")}</span>
-        <button type="button" className="link" onClick={refresh}>Повторить</button>
-      </div>}
+      {warnings.length > 0 && (
+        <Notice tone="warning" role="status" action={<Button size="sm" onClick={refresh}>Повторить</Button>}>{warnings.join(" ")}</Notice>
+      )}
       {list.isLoading || (signals.isLoading && (view === "review" || view === "notice")) || (!totals.data && totals.isLoading && !visible.length) ? (
-        <div className="card queue-skeleton" aria-busy>
+        <div className="ui-card grid gap-5 p-6" aria-busy>
           {[0, 1, 2].map((key) => <Skeleton key={key} width="62%" height={26} />)}
         </div>
       ) : list.isError && !list.data ? (
         <ErrorState onRetry={refresh} retrying={list.isFetching} />
       ) : visible.length === 0 ? (
-        <div className="card queue-empty" role="status">
-          {scopedView ? <Search size={22} /> : unknown ? <CircleHelp size={22} /> : <CircleCheck size={23} />}
-          <h2>{scopedView ? "Ничего не найдено" : unknown ? "Нет задач в полученных данных"
-            : view === "important" ? "Сейчас от вас ничего не требуется" : "В этом разделе пока пусто"}</h2>
-          {scopedView ? <button type="button" className="link" onClick={reset}>Сбросить фильтры</button>
-            : byView("review") > 0 && view !== "review" && <button type="button" className="link" onClick={() => go("review")}>На контроле · {byView("review")}</button>}
+        <div className="ui-card" role="status">
+          <EmptyState
+            icon={scopedView ? Search : unknown ? CircleHelp : CircleCheck}
+            title={scopedView ? "Ничего не найдено" : unknown ? "Нет задач в полученных данных"
+              : view === "important" ? "Сейчас от вас ничего не требуется" : "В этом разделе пока пусто"}
+            action={scopedView ? <button type="button" className="ui-link" onClick={reset}>Сбросить фильтры</button>
+              : byView("review") > 0 && view !== "review"
+                ? <button type="button" className="ui-link" onClick={() => go("review")}>На контроле · {byView("review")}</button>
+                : undefined}
+          />
         </div>
       ) : INBOX_SECTIONS.map((section) => (
         <InboxSection key={section} section={section} items={visible.filter((item) => item.section === section)}

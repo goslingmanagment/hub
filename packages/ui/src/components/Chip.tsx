@@ -18,7 +18,7 @@ export interface ChipProps {
   /** Extra end content (a chevron). */
   end?: ReactNode;
   title?: string;
-  className?: string;
+  className?: string | undefined;
   "aria-haspopup"?: "menu" | "dialog" | "listbox";
   "aria-expanded"?: boolean;
 }

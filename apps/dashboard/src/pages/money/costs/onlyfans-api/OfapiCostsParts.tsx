@@ -1,7 +1,8 @@
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { OfapiCreditsLedgerResponse } from "@agency_hub_core/contracts";
+import { Badge, cx, EmptyState } from "@agency_hub_core/ui";
 import {
   CHART_ANIMATION,
   CHART_MARGIN,
@@ -16,7 +17,7 @@ import {
 } from "@agency_hub_core/ui/console/charts/ChartKit";
 import { evenTickIndices, linearTicks } from "@agency_hub_core/ui/chartScale";
 import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
-import { credits, creditsToUsd, creditsWord, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
+import { credits, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 
@@ -48,12 +49,8 @@ const LEDGER_SOURCE_LABELS: Readonly<Record<string, string>> = {
   refill: "Рост баланса",
   adjustment: "Корректировка",
 };
-export const sourceLabel = (source: string) => LEDGER_SOURCE_LABELS[source] ?? source;
 
-export { credits, creditsToUsd, creditsWord, fmtCredits, operationLabel };
 export const daysWord = (value: number) => ruPlural(value, "день", "дня", "дней");
-/** A UTC day of the hub's ledger, written as a day: «4 нояб.». */
-export const humanDay = (day: string) => formatBusinessDateShort(day);
 
 /** A page's revenue ÷ the estimated cost of its credits; null without a price. */
 export function computeRoi(revenueMills: number, amount: number, microUsdPerCredit: number): number | null {
@@ -83,7 +80,7 @@ export function BudgetMeter({ spentToday, dailyCeiling, state, retryAt, ofapi }:
   const on = ofapi === "on";
   const paused = state !== "ok";
   const pct = dailyCeiling > 0 ? Math.max(0, Math.min(100, Math.round((spentToday / dailyCeiling) * 100))) : 0;
-  const bar = !on ? "ofc-bar-off" : paused ? "ofc-bar-danger" : pct >= 80 ? "ofc-bar-warning" : "ofc-bar-on";
+  const tone = !on ? "bg-ink-3" : paused ? "bg-bad" : pct >= 80 ? "bg-warn" : "bg-accent";
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
@@ -91,17 +88,17 @@ export function BudgetMeter({ spentToday, dailyCeiling, state, retryAt, ofapi }:
         <span className="tabular-nums text-ink-2">{fmtCredits(spentToday)} из {credits(dailyCeiling)}</span>
       </div>
       <div
-        className="ofc-bar"
+        className="mt-2 h-1.5 overflow-hidden rounded-sm bg-hover"
         role="progressbar"
         aria-valuenow={pct}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label={`Дневной лимит кредитов: ${spentToday} из ${dailyCeiling}`}
       >
-        <div className={bar} style={{ width: `${pct}%` }} />
+        <div className={cx("h-full", tone)} style={{ width: `${pct}%` }} />
       </div>
       {paused && on && (
-        <p className="ofc-note ai-warn">
+        <p className="mt-1.5 text-13 text-warn-text">
           {state === "floor_blocked"
             ? "На паузе: баланс ниже порога автостопа."
             : `На паузе: дневной лимит исчерпан. Продолжит ${retryAt ? `в ${formatDateTime(retryAt)}` : "после сброса лимита"}.`}
@@ -132,14 +129,14 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
   const startedLate = firstReadingDay != null && days.length > 0 && firstReadingDay > (days[0] ?? "");
 
   return (
-    <section className="card" aria-labelledby="ofc-balance-title">
-      <div className="card-header">
-        <h2 id="ofc-balance-title" className="card-title">Баланс</h2>
+    <section className="ui-card" aria-labelledby="ofc-balance-title">
+      <div className="ui-card__head">
+        <h2 id="ofc-balance-title" className="ui-card__title">Баланс</h2>
         <span className="text-14 text-ink-2">{window}</span>
       </div>
-      <div className="card-body">
+      <div className="ui-card__body">
         {!hasReadings ? (
-          <div className="empty"><p className="empty-text">Показаний баланса пока нет: график начнётся с первой проверки баланса.</p></div>
+          <EmptyState compact title="Показаний баланса пока нет: график начнётся с первой проверки баланса." />
         ) : (
           <ResponsiveContainer width="100%" height={260} onResize={onResize}>
             <LineChart data={data} margin={CHART_MARGIN}>
@@ -178,10 +175,10 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
           </ResponsiveContainer>
         )}
         {(refillCount > 0 || startedLate) && (
-          <p className="ofc-note">
+          <p className="text-13 text-ink-2">
             {refillCount > 0 && `${refillCount} ${ruPlural(refillCount, "увеличение", "увеличения", "увеличений")} баланса по сверке за период, +${credits(refillTotal)}`}
             {refillCount > 0 && startedLate && ", "}
-            {startedLate && firstReadingDay && `показания с ${humanDay(firstReadingDay)}`}
+            {startedLate && firstReadingDay && `показания с ${formatBusinessDateShort(firstReadingDay)}`}
           </p>
         )}
       </div>
@@ -210,7 +207,7 @@ export function LedgerRow({ row, showHttp, ofapi }: { row: OfapiCreditsLedgerRes
   const explanation = row.estimated ? ESTIMATE_EXPLANATIONS[row.source] : null;
   const failed = row.httpStatus !== null && row.httpStatus >= 400;
   return (
-    <Fragment>
+    <>
       <tr>
         <td className="ofc-chevron">
           <button
@@ -225,15 +222,15 @@ export function LedgerRow({ row, showHttp, ofapi }: { row: OfapiCreditsLedgerRes
           </button>
         </td>
         <td className="md:whitespace-nowrap tabular-nums">{formatDateTime(row.occurredAt)}</td>
-        <td className="muted">{sourceLabel(row.source)}</td>
+        <td className="ui-table__muted">{LEDGER_SOURCE_LABELS[row.source] ?? row.source}</td>
         <td>
           {row.operation ? <span title={row.operation}>{operationLabel(row.operation)}</span> : "—"}
-          {failed && !showHttp && <span className={`badge ${ofapi === "on" ? "badge-danger" : ""} ml-2`}>ошибка {row.httpStatus}</span>}
+          {failed && !showHttp && <Badge className="ml-2" tone={ofapi === "on" ? "danger" : "neutral"}>ошибка {row.httpStatus}</Badge>}
         </td>
-        <td className="muted">{row.pageLabel ?? "—"}</td>
-        <td data-field="Кредиты" className={`num${row.credits < 0 && ofapi === "on" ? " delta-up" : ""}`} title={explanation ?? undefined}>{ledgerAmount(row)}</td>
-        <td data-field="Баланс после" className="num muted">{row.balanceAfter !== null ? fmtCredits(row.balanceAfter) : "—"}</td>
-        {showHttp && <td data-field="HTTP" className="num muted">{row.httpStatus ?? "—"}</td>}
+        <td className="ui-table__muted">{row.pageLabel ?? "—"}</td>
+        <td data-field="Кредиты" className="ui-table__num" title={explanation ?? undefined}>{ledgerAmount(row)}</td>
+        <td data-field="Баланс после" className="ui-table__num ui-table__muted">{row.balanceAfter !== null ? fmtCredits(row.balanceAfter) : "—"}</td>
+        {showHttp && <td data-field="HTTP" className="ui-table__num ui-table__muted">{row.httpStatus ?? "—"}</td>}
       </tr>
       {expanded && (
         <tr id={detailId} className="row-detail">
@@ -249,6 +246,6 @@ export function LedgerRow({ row, showHttp, ofapi }: { row: OfapiCreditsLedgerRes
           </td>
         </tr>
       )}
-    </Fragment>
+    </>
   );
 }

@@ -23,13 +23,13 @@ export function isOfapiOffFailure(item: Pick<NotificationsIncidentItem, "kind" |
   return item.incidentKey.includes(":ofapi_");
 }
 
-export type FailureKind = NotificationsIncidentItem["kind"];
+type FailureKind = NotificationsIncidentItem["kind"];
 
 /**
  * The name of a failure by its kind (design/ia.md §5.2): the one dictionary in packages/look (the list «Ждут вас»
  * names failures from it too); here only the check that every kind of the contract has its name.
  */
-export const FAILURE_KIND_LABELS = INCIDENT_KIND_WORDS satisfies Record<FailureKind, string>;
+const FAILURE_KIND_LABELS = INCIDENT_KIND_WORDS satisfies Record<FailureKind, string>;
 
 export function failureKindLabel(kind: string): string {
   return (FAILURE_KIND_LABELS as Record<string, string>)[kind] ?? "Сбой";
@@ -53,12 +53,12 @@ export const FAILURE_KIND_GROUPS: ReadonlyArray<{ label: string; kinds: readonly
 ];
 
 /** Where a failure is repaired: a link, never a write. */
-export interface FailureFix {
+interface FailureFix {
   label: string;
   to: string;
 }
 
-export interface FailureWords {
+interface FailureWords {
   title: string;
   /** «Что случилось». */
   what: string;
@@ -69,7 +69,7 @@ export interface FailureWords {
 }
 
 /** `kind:<page|global>:<tail>`: the tail tells cases of one kind apart. */
-export function failureKeyTail(incidentKey: string): string {
+function failureKeyTail(incidentKey: string): string {
   return incidentKey.split(":").slice(2).join(":");
 }
 
@@ -291,7 +291,7 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
   return says("Hub заметил проблему.", PASS_ON, null);
 }
 
-export interface DeliveryWord {
+interface DeliveryWord {
   text: string;
   /** `quiet`: grey; `warning`: a bare warning badge; plain otherwise. */
   look: "plain" | "quiet" | "warning";

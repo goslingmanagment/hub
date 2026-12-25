@@ -10,7 +10,7 @@ import { ruPlural } from "@agency_hub_core/look/plural";
 // them, adds the three classes up and turns instants into ages and spans.
 
 export type EnginePageStatus = AgentSyncPageStatus;
-export type EngineWorkClass = keyof EnginePageStatus["queue"];
+type EngineWorkClass = keyof EnginePageStatus["queue"];
 export type EngineHistoryRequest = AgentHistoryRequest;
 /** One thing that stops keys of a page from sending now (the server's
  *  `engineStops`: the owner's pauses and the engine's hold evaluator). */
@@ -263,7 +263,7 @@ export type EngineReadingState =
   | "idle"
   | "never_read";
 
-export interface EngineReadingFacts {
+interface EngineReadingFacts {
   mode: "handover" | "live";
   /** A sync host runs the page. */
   ownerRunning: boolean;
@@ -317,7 +317,7 @@ export const READING_STATE_WORDS: Record<EngineReadingState, { text: string; det
 /** How a state reads at a glance: `ok` — it is read; `quiet` — there is
  *  nothing to read, or the owner paused it; `warn` — it sends nothing, or less
  *  than it should, and nobody chose that. */
-export type EngineReadingTone = "ok" | "quiet" | "warn";
+type EngineReadingTone = "ok" | "quiet" | "warn";
 
 export function engineReadingTone(state: EngineReadingState): EngineReadingTone {
   if (state === "reading") return "ok";

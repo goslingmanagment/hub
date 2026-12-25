@@ -7,16 +7,9 @@ import type {
 } from "@agency_hub_core/contracts";
 import { useAdminAiReconciliation, useAdminAiReconciliationImport, useAdminAiReconciliationKey } from "@/api/adminAiAccounts";
 import { KernelApiError } from "@/api/sdk";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Badge, Button, Checkbox, Confirm, cx, Disclosure, EmptyState, ErrorState, Field, Notice, QueryNotice, Segmented, Select, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAiUsd, formatCount, formatDateTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { ANTHROPIC_RECONCILIATION_STATUS } from "@agency_hub_core/ui/statusWords";
@@ -80,18 +73,16 @@ function KeyOwnerControl({ orgId, apiKeyId, accountId, candidates, onChanged }: 
   return (
     <span className="inline-flex items-center gap-2 md:whitespace-nowrap">
       {candidates.length === 1 ? (
-        <label className="inline-flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={accountId === candidates[0]!.id}
-            disabled={update.isPending}
-            onChange={(event) => save(event.target.checked ? candidates[0]!.id : null)}
-          />
-          Ключ Hub
-        </label>
+        <Checkbox
+          className="text-14"
+          label="Ключ Hub"
+          checked={accountId === candidates[0]!.id}
+          disabled={update.isPending}
+          onChange={(checked) => save(checked ? candidates[0]!.id : null)}
+        />
       ) : (
-        <select
-          className="select w-auto"
+        <Select
+          className="w-auto"
           aria-label={`Чей ключ ${apiKeyId}`}
           value={accountId ?? ""}
           disabled={update.isPending}
@@ -99,9 +90,9 @@ function KeyOwnerControl({ orgId, apiKeyId, accountId, candidates, onChanged }: 
         >
           <option value="">не Hub</option>
           {candidates.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
-        </select>
+        </Select>
       )}
-      {update.isError && <span className="ai-warn text-14">Не сохранилось: {errorText(update.error)}</span>}
+      {update.isError && <span className="text-14 text-warn-text">Не сохранилось: {errorText(update.error)}</span>}
     </span>
   );
 }
@@ -138,40 +129,41 @@ function CsvUpload({ data }: { data: Data }) {
   const [result, setResult] = useState<AdminAiReconciliationImportResponse | null>(null);
   const [failure, setFailure] = useState<{ refused: boolean; text: string } | null>(null);
   const account = accounts.find((candidate) => candidate.id === accountId) ?? null;
+  const locked = upload.isPending || !account;
+  const pendingOrg = pending && data.orgs.find((org) => org.accountIds.includes(pending.account.id));
   if (accounts.length === 0) return null;
-
-  const orgOf = (target: Account) => data.orgs.find((org) => org.accountIds.includes(target.id)) ?? null;
 
   return (
     <DisclosureCard title="Загрузить CSV" meta="Anthropic Cost" defaultOpen={!data.configured}>
-      <div className="card-body space-y-4">
-        <p className="card-description">
+      <div className="ui-card__body space-y-4">
+        <p className="ui-card__desc">
           Нужен CSV со страницы Cost в консоли Anthropic. Дни из файла заменят данные этой организации за те же даты.
           Hub автоматически учитывает ключ «hub». Остальные ключи можно отметить вручную.
         </p>
         <div className="tx-filters">
-          <label className="tx-field">
-            <span className="field-label">Счёт, чей это файл</span>
-            <select
-              className="select"
-              value={accountId ?? ""}
-              onChange={(event) => {
-                setAccountId(event.target.value === "" ? null : Number(event.target.value));
-                setResult(null);
-                setFailure(null);
-              }}
-            >
-              <option value="">Выберите счёт</option>
-              {accounts.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
-            </select>
-          </label>
-          <label className={`btn${upload.isPending || !account ? " is-disabled" : ""}`} aria-disabled={upload.isPending || !account}>
+          <Field label="Счёт, чей это файл">
+            {(control) => (
+              <Select
+                {...control}
+                value={accountId ?? ""}
+                onChange={(event) => {
+                  setAccountId(event.target.value === "" ? null : Number(event.target.value));
+                  setResult(null);
+                  setFailure(null);
+                }}
+              >
+                <option value="">Выберите счёт</option>
+                {accounts.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
+              </Select>
+            )}
+          </Field>
+          <label className={cx("ui-btn", locked && "pointer-events-none opacity-45")} aria-disabled={locked}>
             {upload.isPending ? "Загружаем…" : "Выбрать файл"}
             <input
               type="file"
               accept=".csv,text/csv"
               className="sr-only"
-              disabled={upload.isPending || !account}
+              disabled={locked}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
@@ -185,8 +177,12 @@ function CsvUpload({ data }: { data: Data }) {
           </label>
         </div>
         {failure && (
-          <Notice tone="warning" role="alert" detail={failure.refused ? <Disclosure label="Подробнее"><p>{failure.text}</p></Disclosure> : undefined}>
-            {failure.refused ? "Файл не принят. Прежние данные на месте." : "Не удалось загрузить: Hub не ответил. Исход неизвестен, проверьте дни в таблице."}
+          <Notice
+            tone="warning"
+            role="alert"
+            title={failure.refused ? "Файл не принят. Прежние данные на месте." : "Не удалось загрузить: Hub не ответил. Исход неизвестен, проверьте дни в таблице."}
+          >
+            {failure.refused ? <Disclosure summary="Подробнее"><p>{failure.text}</p></Disclosure> : undefined}
           </Notice>
         )}
         {result && (
@@ -195,16 +191,16 @@ function CsvUpload({ data }: { data: Data }) {
               Загружен «{result.fileName ?? "CSV"}» для {result.label}: {shortDay(result.periodFrom)} – {shortDay(result.periodTo)}, {daysWord(result.days)}, всего {formatAiUsd(result.microUsd)}.
             </Notice>
             <div className="ai-cut">
-              <table className="data-table hub-records data-table-dense" aria-label="Ключи из файла">
+              <table className="ui-table ui-table--dense hub-records" aria-label="Ключи из файла">
                 <thead>
-                  <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="num">В файле</th><th scope="col">Чей ключ</th></tr>
+                  <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="ui-table__num">В файле</th><th scope="col">Чей ключ</th></tr>
                 </thead>
                 <tbody>
                   {result.keys.map((key) => (
                     <tr key={key.apiKeyId ?? "console"}>
                       <td className="md:font-medium">{key.name ?? "—"}</td>
-                      <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId ?? "консоль"}</td>
-                      <td data-field="В файле" className="num">{formatAiUsd(key.microUsd)}</td>
+                      <td data-field="Номер" data-cell="wide" className="ui-table__muted">{key.apiKeyId ?? "консоль"}</td>
+                      <td data-field="В файле" className="ui-table__num">{formatAiUsd(key.microUsd)}</td>
                       <td data-field="Чей ключ">
                         {key.apiKeyId === null ? <span className="text-ink-2">не Hub</span> : (
                           <KeyOwnerControl
@@ -224,42 +220,38 @@ function CsvUpload({ data }: { data: Data }) {
                 </tbody>
               </table>
             </div>
-            <Disclosure label="Подробнее"><p>Организация {result.orgId}.</p></Disclosure>
+            <Disclosure summary="Подробнее"><p>Организация {result.orgId}.</p></Disclosure>
           </div>
         )}
       </div>
-      {pending && (() => {
-        const org = orgOf(pending.account);
-        return (
-          <ConfirmModal
-            title={`Загрузить CSV для счёта ${pending.account.label}?`}
-            message="Дни из файла заменят прежние данные этой организации Anthropic."
-            facts={[
-              { label: "Файл", value: pending.fileName },
-              { label: "Куда", value: org?.orgName ? `${pending.account.label}, организация ${org.orgName}` : pending.account.label },
-              { label: "Сейчас там", value: org?.source ? sourceText(org) : "Данных Anthropic нет" },
-              { label: "Отменить", value: "Нельзя: прежние дни заменятся. Вернуть их можно, загрузив прежний файл" },
-            ]}
-            confirmLabel={`Загрузить в ${pending.account.label}`}
-            pendingLabel="Загружаем…"
-            tone="primary"
-            initialFocus="cancel"
-            isPending={upload.isPending}
-            onConfirm={() => {
-              // The same request as before, its account fixed when the file was chosen.
-              upload.mutate(
-                { accountId: pending.account.id, fileName: pending.fileName, csv: pending.csv },
-                {
-                  onSuccess: (answer) => setResult(answer),
-                  onError: (cause) => setFailure({ refused: cause instanceof KernelApiError && (cause.status ?? 0) >= 400 && (cause.status ?? 0) < 500, text: errorText(cause) }),
-                  onSettled: () => setPending(null),
-                },
-              );
-            }}
-            onClose={() => setPending(null)}
-          />
-        );
-      })()}
+      {pending && (
+        <Confirm
+          title={`Загрузить CSV для счёта ${pending.account.label}?`}
+          message="Дни из файла заменят прежние данные этой организации Anthropic."
+          facts={[
+            { label: "Файл", value: pending.fileName },
+            { label: "Куда", value: pendingOrg?.orgName ? `${pending.account.label}, организация ${pendingOrg.orgName}` : pending.account.label },
+            { label: "Сейчас там", value: pendingOrg?.source ? sourceText(pendingOrg) : "Данных Anthropic нет" },
+            { label: "Отменить", value: "Нельзя: прежние дни заменятся. Вернуть их можно, загрузив прежний файл" },
+          ]}
+          confirmLabel={`Загрузить в ${pending.account.label}`}
+          pendingLabel="Загружаем…"
+          tone="primary"
+          isPending={upload.isPending}
+          onConfirm={() => {
+            // The account was fixed when the file was chosen.
+            upload.mutate(
+              { accountId: pending.account.id, fileName: pending.fileName, csv: pending.csv },
+              {
+                onSuccess: (answer) => setResult(answer),
+                onError: (cause) => setFailure({ refused: cause instanceof KernelApiError && (cause.status ?? 0) >= 400 && (cause.status ?? 0) < 500, text: errorText(cause) }),
+                onSettled: () => setPending(null),
+              },
+            );
+          }}
+          onClose={() => setPending(null)}
+        />
+      )}
     </DisclosureCard>
   );
 }
@@ -273,16 +265,16 @@ function ModelBreakdown({ row }: { row: AdminAiReconciliationRow }) {
   return (
     <div className="row-detail-body rc-models">
       <div className="row-detail-table">
-        <table className="data-table hub-records data-table-dense" aria-label={`По моделям, ${row.label}`}>
+        <table className="ui-table ui-table--dense hub-records" aria-label={`По моделям, ${row.label}`}>
           <thead>
             <tr>
               <th scope="col">Модель и источник</th>
-              <th scope="col" className="num">Запросы</th>
-              <th scope="col" className="num">Вход</th>
-              <th scope="col" className="num">Кэш, чтение</th>
-              <th scope="col" className="num">Кэш, запись</th>
-              <th scope="col" className="num">Выход</th>
-              <th scope="col" className="num">$</th>
+              <th scope="col" className="ui-table__num">Запросы</th>
+              <th scope="col" className="ui-table__num">Вход</th>
+              <th scope="col" className="ui-table__num">Кэш, чтение</th>
+              <th scope="col" className="ui-table__num">Кэш, запись</th>
+              <th scope="col" className="ui-table__num">Выход</th>
+              <th scope="col" className="ui-table__num">$</th>
             </tr>
           </thead>
           <tbody>
@@ -294,16 +286,16 @@ function ModelBreakdown({ row }: { row: AdminAiReconciliationRow }) {
                       {index === 0 && <div className="font-medium">{model.model || "прочее (поиск, код)"}</div>}
                       <div className="ai-sub" title={index === 1 && row.providerTokensEstimated ? "Токены оценены по долларам из CSV и ценам Hub: в файле их нет" : undefined}>{source}</div>
                     </td>
-                    <td data-field="Запросы" className="num">
+                    <td data-field="Запросы" className="ui-table__num">
                       {index === 0
                         ? side ? formatCount((side as NonNullable<typeof model.hub>).requests) : "—"
                         : model.provider?.webSearchRequests ? `поиск ${formatCount(model.provider.webSearchRequests)}` : ""}
                     </td>
-                    <td data-field="Вход" className="num">{side ? formatCount(side.inputTokens) : "—"}</td>
-                    <td data-field="Кэш, чтение" className="num">{side ? formatCount(side.cacheReadTokens) : "—"}</td>
-                    <td data-field="Кэш, запись" className="num">{side ? formatCount(side.cacheWriteTokens) : "—"}{write1h(side)}</td>
-                    <td data-field="Выход" className="num">{side ? formatCount(side.outputTokens) : "—"}</td>
-                    <td data-field="Траты" className="num">{side ? formatAiUsd(side.costMicroUsd) : "—"}</td>
+                    <td data-field="Вход" className="ui-table__num">{side ? formatCount(side.inputTokens) : "—"}</td>
+                    <td data-field="Кэш, чтение" className="ui-table__num">{side ? formatCount(side.cacheReadTokens) : "—"}</td>
+                    <td data-field="Кэш, запись" className="ui-table__num">{side ? formatCount(side.cacheWriteTokens) : "—"}{write1h(side)}</td>
+                    <td data-field="Выход" className="ui-table__num">{side ? formatCount(side.outputTokens) : "—"}</td>
+                    <td data-field="Траты" className="ui-table__num">{side ? formatAiUsd(side.costMicroUsd) : "—"}</td>
                   </tr>
                 ))}
               </Fragment>
@@ -336,35 +328,36 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
   ]);
   const shownDays = allDays.filter((day) => filter === "all" || (filter === "diff" ? diff : gaps).has(day));
   return (
-    <section className="card" aria-labelledby="rc-days-title">
-      <div className="card-header">
-        <h2 id="rc-days-title" className="card-title">Сверка по дням</h2>
-        <Segmented label="Дни" value={filter} onChange={setFilter} options={[
-          { value: "all", label: "Все", count: allDays.length },
-          { value: "diff", label: "Расхождения", count: diff.size },
-          { value: "gaps", label: "Пропуски", title: "Нет данных или привязки ключей", count: gaps.size },
-        ]} />
+    <section className="ui-card" aria-labelledby="rc-days-title">
+      <div className="ui-card__head">
+        <h2 id="rc-days-title" className="ui-card__title">Сверка по дням</h2>
+        <Segmented
+          label="Дни"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "Все", count: allDays.length },
+            { value: "diff", label: "Расхождения", count: diff.size },
+            { value: "gaps", label: "Пропуски", title: "Нет данных или привязки ключей", count: gaps.size },
+          ]}
+        />
       </div>
       {shownDays.length === 0 ? (
-        <div className="card-body">
-          <div className="empty">
-            <p className="empty-title">
-              {filter === "all" ? `За ${daysWord(days)} трат нет`
-                : filter === "diff" ? "Дней с расхождениями нет" : "Дней с пропусками нет"}
-            </p>
-          </div>
-        </div>
+        <EmptyState
+          compact
+          title={filter === "all" ? `За ${daysWord(days)} трат нет` : filter === "diff" ? "Дней с расхождениями нет" : "Дней с пропусками нет"}
+        />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table hub-records" aria-label="Сверка по дням">
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-records" aria-label="Сверка по дням">
             <thead>
               <tr>
                 <th scope="col">День</th>
                 <th scope="col">Счёт</th>
-                <th scope="col" className="num">Hub</th>
-                <th scope="col" className="num">Anthropic</th>
-                <th scope="col" className="num">Разница</th>
-                <th scope="col" className="num">%</th>
+                <th scope="col" className="ui-table__num">Hub</th>
+                <th scope="col" className="ui-table__num">Anthropic</th>
+                <th scope="col" className="ui-table__num">Разница</th>
+                <th scope="col" className="ui-table__num">%</th>
                 <th scope="col">Статус</th>
                 <th scope="col"><span className="sr-only">По моделям</span></th>
               </tr>
@@ -379,7 +372,6 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     {rows.map((row, index) => {
                       const key = `${row.day}|${row.accountId}`;
                       const word = ANTHROPIC_RECONCILIATION_STATUS[row.status];
-                      const mismatch = row.status === "mismatch";
                       return (
                         <Fragment key={key}>
                           <tr className={index === 0 ? "rc-day-first" : undefined}>
@@ -387,24 +379,24 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                             <td data-cell="wide">
                               <span className="font-medium">{row.label}</span>
                               {row.split && (
-                                <span className="ai-sub-inline ml-2" title="В организации в этот день тратили несколько ключей: счёт Anthropic поделён между ними по токенам, оценённым ценами Hub">доля счёта</span>
+                                <span className="ml-2 text-ink-3" title="В организации в этот день тратили несколько ключей: счёт Anthropic поделён между ними по токенам, оценённым ценами Hub">доля счёта</span>
                               )}
-                              {row.unmappedMicroUsd !== 0 && <div className="ai-sub ai-warn">и ещё ? {formatAiUsd(row.unmappedMicroUsd)} ключа без решения</div>}
+                              {row.unmappedMicroUsd !== 0 && <div className="ai-sub text-warn-text">и ещё ? {formatAiUsd(row.unmappedMicroUsd)} ключа без решения</div>}
                             </td>
-                            <td data-field="Hub" className="num">{formatAiUsd(row.hubMicroUsd)}</td>
-                            <td data-field="Anthropic" className="num" title={row.source === "csv" ? "из CSV консоли" : row.source === "admin_api" ? "из отчёта Anthropic" : undefined}>
+                            <td data-field="Hub" className="ui-table__num">{formatAiUsd(row.hubMicroUsd)}</td>
+                            <td data-field="Anthropic" className="ui-table__num" title={row.source === "csv" ? "из CSV консоли" : row.source === "admin_api" ? "из отчёта Anthropic" : undefined}>
                               {row.providerMicroUsd === null ? "—" : formatAiUsd(row.providerMicroUsd)}
                             </td>
-                            <td data-field="Разница" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffMicroUsd === null ? "—" : signedUsd(row.diffMicroUsd)}</td>
-                            <td data-field="Разница, %" className={`num${mismatch ? " ai-warn" : ""}`}>{row.diffPct === null ? "—" : percent(row.diffPct)}</td>
+                            <td data-field="Разница" className="ui-table__num">{row.diffMicroUsd === null ? "—" : signedUsd(row.diffMicroUsd)}</td>
+                            <td data-field="Разница, %" className="ui-table__num">{row.diffPct === null ? "—" : percent(row.diffPct)}</td>
                             <td data-cell="wide" className="status-col md:whitespace-nowrap">
                               {word && <StatusBadge status={word} title={STATUS_HINT[row.status]} />}
                             </td>
                             <td data-cell="action" className="rc-models-col">
                               {row.models.length > 0 && (
-                                <button type="button" className="btn btn-ghost btn-sm" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>
+                                <Button variant="ghost" size="sm" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>
                                   {open === key ? "Скрыть" : "По моделям"}
-                                </button>
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -422,14 +414,14 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                           {(line.kind === "key" || line.kind === "unknown") && ` «${line.keyName ?? line.apiKeyId}»`}
                           {line.keyHint && <div className="ai-sub">{line.keyHint}</div>}
                         </td>
-                        <td data-field="Hub" className="num">—</td>
-                        <td data-field="Anthropic" className="num">{formatAiUsd(line.providerMicroUsd)}</td>
-                        <td className="num" />
-                        <td className="num" />
+                        <td data-field="Hub" className="ui-table__num">—</td>
+                        <td data-field="Anthropic" className="ui-table__num">{formatAiUsd(line.providerMicroUsd)}</td>
+                        <td className="ui-table__num" />
+                        <td className="ui-table__num" />
                         <td data-cell="wide" className="status-col">
                           {line.kind === "unknown"
-                            ? <StatusBadge tone="warning" title="Не решено, чей это ключ: отметьте его в «Откуда данные»">Не решено</StatusBadge>
-                            : <StatusBadge tone="off" title="Эти траты не прошли через Hub: в его учёте их нет">Вне Hub</StatusBadge>}
+                            ? <Badge tone="warning" title="Не решено, чей это ключ: отметьте его в «Откуда данные»">Не решено</Badge>
+                            : <Badge tone="off" title="Эти траты не прошли через Hub: в его учёте их нет">Вне Hub</Badge>}
                         </td>
                         <td />
                       </tr>
@@ -438,10 +430,10 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                       <tr className={`rc-other${rows.length === 0 && others.length === 0 ? " rc-day-first" : ""}`}>
                         <td className="md:whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                         <td data-cell="wide" title="Запросы Hub к Anthropic, где счёт не записан: до того, как Hub начал его отмечать">Hub без счёта</td>
-                        <td data-field="Hub" className="num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
-                        <td data-field="Anthropic" className="num">—</td>
-                        <td className="num" />
-                        <td className="num" />
+                        <td data-field="Hub" className="ui-table__num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
+                        <td data-field="Anthropic" className="ui-table__num">—</td>
+                        <td className="ui-table__num" />
+                        <td className="ui-table__num" />
                         <td />
                         <td />
                       </tr>
@@ -466,10 +458,14 @@ function Sources({ data }: { data: Data }) {
       title={`Откуда данные: ${data.orgs.length} ${ruPlural(data.orgs.length, "организация", "организации", "организаций")}${undecided > 0 ? `, не решено ключей: ${undecided}` : ""}`}
       defaultOpen={undecided > 0 || errors.length > 0}
     >
-      <div className="card-body space-y-6">
+      <div className="ui-card__body space-y-6">
         {errors.map((sync) => (
-          <Notice key={sync.labels.join(",")} tone="warning" detail={<Disclosure label="Подробнее"><p>{sync.lastError}</p></Disclosure>}>
-            {sync.labels.join(", ")}: отчёт Anthropic не прочитан {formatDateTime(sync.lastErrorAt!)}.
+          <Notice
+            key={sync.labels.join(",")}
+            tone="warning"
+            title={<>{sync.labels.join(", ")}: отчёт Anthropic не прочитан {formatDateTime(sync.lastErrorAt!)}.</>}
+          >
+            <Disclosure summary="Подробнее"><p>{sync.lastError}</p></Disclosure>
           </Notice>
         ))}
         {data.orgs.map((org) => {
@@ -482,21 +478,21 @@ function Sources({ data }: { data: Data }) {
                 <span className="block text-14 text-ink-2">{sourceText(org)}</span>
               </p>
               {org.keys.length > 0 && (
-                <div className="table-wrap rc-keys">
-                  <table className="data-table hub-records data-table-dense" aria-label={`Ключи ${labelsOf(data, org)}`}>
+                <div className="ui-table-wrap rc-keys">
+                  <table className="ui-table ui-table--dense hub-records" aria-label={`Ключи ${labelsOf(data, org)}`}>
                     <thead>
-                      <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="num">За окно</th><th scope="col">Чей ключ</th><th scope="col">Отметка</th></tr>
+                      <tr><th scope="col">Ключ</th><th scope="col">Номер</th><th scope="col" className="ui-table__num">За окно</th><th scope="col">Чей ключ</th><th scope="col">Отметка</th></tr>
                     </thead>
                     <tbody>
                       {org.keys.map((key) => (
                         <tr key={key.apiKeyId}>
                           <td className="md:font-medium">{key.name ?? "—"}</td>
-                          <td data-field="Номер" data-cell="wide" className="muted">{key.apiKeyId}{key.hint && <div className="ai-sub">{key.hint}</div>}</td>
-                          <td data-field="За период" className="num">{formatAiUsd(key.providerMicroUsd)}</td>
+                          <td data-field="Номер" data-cell="wide" className="ui-table__muted">{key.apiKeyId}{key.hint && <div className="ai-sub">{key.hint}</div>}</td>
+                          <td data-field="За период" className="ui-table__num">{formatAiUsd(key.providerMicroUsd)}</td>
                           <td data-field="Чей ключ"><KeyOwnerControl orgId={org.orgId} apiKeyId={key.apiKeyId} accountId={key.decided ? key.accountId : null} candidates={candidates} /></td>
                           <td data-cell="wide" className="status-col">
                             {!key.decided
-                              ? <StatusBadge tone="warning">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</StatusBadge>
+                              ? <Badge tone="warning">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</Badge>
                               : key.source === "owner" ? <span className="text-ink-2">вы отметили</span>
                                 : <span className="text-ink-2">{key.source === "name" ? "по имени" : "по подсказке ключа"}</span>}
                           </td>
@@ -546,9 +542,9 @@ export function ReconciliationPage() {
         fresh={data ? { at: data.generatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() } : undefined}
       />
       {!data && query.isError ? (
-        <NoAnswerPanel retry={query.refetch} />
+        <ErrorState onRetry={query.refetch} />
       ) : !data ? (
-        <div className="card"><TableSkeleton rows={4} columns={7} /></div>
+        <div className="ui-card"><TableSkeleton rows={4} columns={7} /></div>
       ) : (
         <>
           <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
@@ -561,7 +557,9 @@ export function ReconciliationPage() {
           {!data.configured ? (
             <div className="space-y-3">
               <p className="text-ink-2">Данных Anthropic пока нет: загрузите CSV со страницы Cost консоли Anthropic.</p>
-              <Disclosure label="Подробнее"><p>Отчёты Anthropic Hub может читать и сам, если на сервере задан ключ ANTHROPIC_ADMIN_KEYS.</p></Disclosure>
+              <Disclosure summary="Подробнее">
+                <p>Отчёты Anthropic Hub может читать и сам, если на сервере задан ключ ANTHROPIC_ADMIN_KEYS.</p>
+              </Disclosure>
             </div>
           ) : (
             <>

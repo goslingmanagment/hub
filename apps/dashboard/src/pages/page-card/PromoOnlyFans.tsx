@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { toast } from "sonner";
 import { sumMills } from "@agency_hub_core/shared";
 import { useListParams } from "@agency_hub_core/ui/listParams";
 import { useOfLinks } from "@/api/ofLinks";
@@ -8,14 +7,9 @@ import { useAuthMe } from "@/api/auth";
 import { useOfapiStatus } from "@/api/waiting";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { useRoutePageLabel } from "@/components/layout/usePageFilter";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Disclosure, EmptyState, ErrorState, Notice, QueryNotice, SearchInput, Segmented, TableSkeleton, toast } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { formatCount, formatMills } from "@agency_hub_core/look/format";
 import { decodeRouteSegment } from "@/lib/navigation";
 import { OfLinksTable } from "@/pages/marketing/OfLinksTable";
@@ -46,7 +40,7 @@ export function PromoOnlyFans() {
   const [find, setFind] = useState("");
 
   if (!links.data) {
-    return links.isError ? <NoAnswerPanel retry={links.refetch} /> : <TableSkeleton rows={6} columns={6} />;
+    return links.isError ? <ErrorState onRetry={links.refetch} /> : <TableSkeleton rows={6} columns={6} />;
   }
   const data = links.data;
   const card = data.pages.find((item) => item.pageId === page?.id) ?? null;
@@ -67,7 +61,7 @@ export function PromoOnlyFans() {
   const unknown = shown.filter((link) => link.vendorMoney.netMills === null).length;
 
   return (
-    <div className="pc-promo">
+    <div className="stack pc-promo">
       <PageHeader
         window={ofapi === "off" ? `Сбор OnlyFans API выключен${lastUsable ? ` · Последние данные ${moscowDateTime(lastUsable)}` : ""}` : undefined}
         fresh={{
@@ -83,16 +77,16 @@ export function PromoOnlyFans() {
         }}
       />
       <QueryNotice error={links.isError} stale retry={links.refetch} at={links.dataUpdatedAt} />
-      {card && !card.ofapiMapped && ofapi !== "on" && <p className="fan-muted-line">Страница не привязана к аккаунту OnlyFans API: ссылки не собирались.</p>}
+      {card && !card.ofapiMapped && ofapi !== "on" && <p className="text-14 text-ink-2">Страница не привязана к аккаунту OnlyFans API: ссылки не собирались.</p>}
       {warnings.length > 0 && (
         <Notice tone="warning">
           {warnings.map((line) => <span key={line} className="block">{line}</span>)}
         </Notice>
       )}
-      <section className="card" aria-labelledby="of-links-title">
-        <div className="card-header">
-          <h2 id="of-links-title" className="card-title">Ссылки OnlyFans</h2>
-          <FindField label="Ссылка, источник, подрядчик" value={find} onChange={setFind} />
+      <section className="ui-card" aria-labelledby="of-links-title">
+        <div className="ui-card__head">
+          <h2 id="of-links-title" className="ui-card__title">Ссылки OnlyFans</h2>
+          <SearchInput className="basis-75" placeholder="Ссылка, источник, подрядчик" value={find} onChange={setFind} />
           <Segmented
             label="Какие ссылки показать"
             value={filter}
@@ -101,34 +95,36 @@ export function PromoOnlyFans() {
           />
         </div>
         {pageLinks.length === 0 ? (
-          <div className="empty"><p className="empty-title">{card?.kinds.some((kind) => kind.lastUsableAt !== null) ? "В последнем сборе нет ссылок этой страницы" : "Ссылки этой страницы ещё не собирались"}</p></div>
+          <EmptyState title={card?.kinds.some((kind) => kind.lastUsableAt !== null) ? "В последнем сборе нет ссылок этой страницы" : "Ссылки этой страницы ещё не собирались"} />
         ) : shown.length === 0 ? (
-          <div className="empty"><p className="empty-title">Таких ссылок нет</p>{find && <button type="button" className="link" onClick={() => setFind("")}>Сбросить поиск</button>}</div>
+          <EmptyState title="Таких ссылок нет" action={find && <button type="button" className="ui-link" onClick={() => setFind("")}>Сбросить поиск</button>} />
         ) : (
           <>
             <StatGrid className="hub-inside">
               <Stat label="Клики" value={formatCount(clicks)} />
-              <Stat label="Фаны" value={unknownFans === shown.length ? "—" : formatCount(fans)}
-                meta={unknownFans > 0 ? `Нет данных по ${unknownFans} из ${shown.length} ссылок` : null} />
-              <Stat label="Доход после комиссии" value={unknown === shown.length ? "—" : formatMills(vendor)}
-                meta={unknown > 0 ? `Нет данных по ${unknown} из ${shown.length} ссылок` : "По данным OnlyFans"} />
+              <Stat
+                label="Фаны"
+                value={unknownFans === shown.length ? "—" : formatCount(fans)}
+                meta={unknownFans > 0 ? `Нет данных по ${unknownFans} из ${shown.length} ссылок` : null}
+              />
+              <Stat
+                label="Доход после комиссии"
+                value={unknown === shown.length ? "—" : formatMills(vendor)}
+                meta={unknown > 0 ? `Нет данных по ${unknown} из ${shown.length} ссылок` : "По данным OnlyFans"}
+              />
             </StatGrid>
             <OfLinksTable links={shown} now={now} />
           </>
         )}
-        <div className="card-footer">
-          <span />
-          <Link className="link" to="/system/onlyfans-api#collection">Правила сбора</Link>
+        <div className="ui-card__foot">
+          <Link className="ui-link ml-auto" to="/system/onlyfans-api#collection">Правила сбора</Link>
         </div>
       </section>
-      <details className="help">
-        <summary>Как считаются фаны и доход</summary>
-        <div className="help-body">
-          <p>Фаны: у пробных ссылок — активации пробного периода, у трекинг-ссылок — подписчики.</p>
-          <p>Доход по OnlyFans — расчёт OnlyFans API по подпискам с этой ссылки, его иногда пересчитывают задним числом. Доход по Hub — собственный расчёт Hub по журналу операций с даты, когда Hub начал видеть фанов ссылки.</p>
-          <p>Обе суммы — после комиссии OnlyFans. Разница сравнивает их за один и тот же период: он указан в строке.</p>
-        </div>
-      </details>
+      <Disclosure summary="Как считаются фаны и доход">
+        <p>Фаны: у пробных ссылок — активации пробного периода, у трекинг-ссылок — подписчики.</p>
+        <p>Доход по OnlyFans — расчёт OnlyFans API по подпискам с этой ссылки, его иногда пересчитывают задним числом. Доход по Hub — собственный расчёт Hub по журналу операций с даты, когда Hub начал видеть фанов ссылки.</p>
+        <p>Обе суммы — после комиссии OnlyFans. Разница сравнивает их за один и тот же период: он указан в строке.</p>
+      </Disclosure>
     </div>
   );
 }

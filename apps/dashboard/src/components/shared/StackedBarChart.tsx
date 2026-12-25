@@ -43,12 +43,8 @@ const HAIRLINE_MIN_BAND = 10;
  * as no bar and says "no data" on hover), so the bars stay evenly spaced in
  * time. Negative values (refunds, corrections) stack DOWN from zero rather
  * than overlapping the positive stack.
- *
- * With a `title` it is its own card; with an empty title and no `headerExtra`
- * it is the bare chart, for a caller that already draws the card around it.
  */
 export function StackedBarChart(props: {
-  title: string;
   data: Array<Record<string, string | number>>;
   xKey: string;
   series: StackedBarChartSeries[];
@@ -62,7 +58,6 @@ export function StackedBarChart(props: {
   tooltipValueFormatter?: (value: number) => string;
   yAxisWidth?: number;
   height?: number;
-  headerExtra?: ReactNode;
   /** Vertical marks at x values (an event on that date), labelled on hover
    *  of the line's title. */
   markers?: ReadonlyArray<{ x: string; label: string }>;
@@ -100,7 +95,7 @@ export function StackedBarChart(props: {
     .map((index) => props.data[index]?.[props.xKey])
     .filter((value): value is string | number => value !== undefined);
 
-  const chart = (
+  return (
     <>
       <ChartLegend series={props.series} />
       <ResponsiveContainer width="100%" height={height} onResize={onResize}>
@@ -173,19 +168,5 @@ export function StackedBarChart(props: {
         </BarChart>
       </ResponsiveContainer>
     </>
-  );
-
-  if (!props.title && !props.headerExtra) {
-    return chart;
-  }
-
-  return (
-    <div className="card">
-      <div className="card-header">
-        <h2 className="card-title">{props.title}</h2>
-        {props.headerExtra}
-      </div>
-      <div className="card-body">{chart}</div>
-    </div>
   );
 }

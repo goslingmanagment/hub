@@ -1,11 +1,9 @@
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useAdminConfig } from "@/api/adminConfig";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { KeyValue } from "@/components/ui/KeyValue";
+import { Card, EmptyState, KeyValue, LinkButton, StatusBadge } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { ConfigurationView } from "../ConfigurationTab.js";
-import { featureReturnHref, findHubFeature } from "../featureCatalog.js";
+import { ConfigurationTab } from "../ConfigurationTab.js";
+import { findHubFeature } from "../featureCatalog.js";
 import { featureState, featureStatus } from "../featuresView.js";
 
 /**
@@ -16,7 +14,6 @@ import { featureState, featureStatus } from "../featuresView.js";
  */
 export function FeatureParamsPage() {
   const { featureId } = useParams<{ featureId: string }>();
-  const { hash, state } = useLocation();
   const feature = findHubFeature(featureId);
   const query = useAdminConfig();
 
@@ -24,11 +21,11 @@ export function FeatureParamsPage() {
     return (
       <>
         <PageHeader title="Такой функции нет" />
-        <StatusPanel
-          title="Такой функции нет"
-          description="Возможно, ссылка устарела."
-          action={<Link to="/settings/ai/features" className="btn btn-sm">К функциям ИИ</Link>}
-        />
+        <div className="stack">
+          <EmptyState title="Такой функции нет" action={<LinkButton size="sm" to="/settings/ai/features">К функциям ИИ</LinkButton>}>
+            Возможно, ссылка устарела.
+          </EmptyState>
+        </div>
       </>
     );
   }
@@ -44,27 +41,19 @@ export function FeatureParamsPage() {
         fresh={query.data ? { at: query.data.generatedAt, onRefresh: () => void query.refetch(), refreshing: query.isFetching } : undefined}
       />
       <div className="stack">
-        <section className="card card-body hub-feature-now" aria-label="Состояние функции">
-          <KeyValue rows={[
+        <Card aria-label="Состояние функции">
+          <KeyValue items={[
             {
               label: "Сейчас",
               value: current && status
-                ? <span className="settings-now"><StatusBadge status={status.word} /><span>{current.detail}</span></span>
+                ? <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge status={status.word} /><span>{current.detail}</span></span>
                 : null,
             },
             { label: "Если отключить", value: feature.consequence },
           ]} />
-          <Link className="hub-drill" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
-        </section>
-        <ConfigurationView
-          hash={hash}
-          feature={feature}
-          featureHeader={false}
-          alwaysConfirm
-          navigationState={state}
-          allSettingsHref="/system/dev#config"
-          featureBackTo={featureReturnHref(feature)}
-        />
+          <Link className="hub-drill mt-3" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
+        </Card>
+        <ConfigurationTab feature={feature} />
       </div>
     </>
   );

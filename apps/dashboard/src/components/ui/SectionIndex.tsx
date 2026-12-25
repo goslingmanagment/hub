@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { IconButton, Select } from "@agency_hub_core/ui";
 import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
 
 type Item = { id: string; label: string; count?: number };
@@ -68,7 +69,7 @@ export function SectionIndex({ label, items, rail = false }: { label: string; it
     if (!id || id !== selectedId) return;
     const target = document.getElementById(id);
     if (!target) return;
-    const heading = target.matches("h2, h3") ? target : target.querySelector("h2, h3, summary .card-title");
+    const heading = target.matches("h2, h3") ? target : target.querySelector("h2, h3, summary .ui-card__title");
     heading?.setAttribute("data-hub-heading", "current");
     return () => heading?.removeAttribute("data-hub-heading");
   }, [id, selectedId]);
@@ -98,17 +99,19 @@ export function SectionIndex({ label, items, rail = false }: { label: string; it
         ))}
       </div>
       <div className="hub-index-picker">
-        <select className="select" aria-label={label} value={selected} onChange={(event) => jump(Number(event.target.value))}>
+        <Select aria-label={label} value={selected} onChange={(event) => jump(Number(event.target.value))}>
           {items.map((item, index) => (
             <option key={item.id} value={index}>{item.label}{item.count === undefined ? "" : ` (${item.count})`}</option>
           ))}
-        </select>
-        <button type="button" className="btn btn-icon" aria-label="Предыдущий раздел" disabled={selected <= 0} onClick={() => jump(selected - 1)}>
-          <ChevronUp size={17} aria-hidden />
-        </button>
-        <button type="button" className="btn btn-icon" aria-label="Следующий раздел" disabled={selected >= items.length - 1} onClick={() => jump(selected + 1)}>
-          <ChevronDown size={17} aria-hidden />
-        </button>
+        </Select>
+        <IconButton icon={ChevronUp} label="Предыдущий раздел" variant="secondary" disabled={selected <= 0} onClick={() => jump(selected - 1)} />
+        <IconButton
+          icon={ChevronDown}
+          label="Следующий раздел"
+          variant="secondary"
+          disabled={selected >= items.length - 1}
+          onClick={() => jump(selected + 1)}
+        />
       </div>
     </nav>
   );

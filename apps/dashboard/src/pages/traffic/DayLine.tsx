@@ -1,7 +1,7 @@
-import { Tooltip } from "@agency_hub_core/ui/console/Tooltip";
+import { Tooltip } from "@agency_hub_core/ui";
 import type { DaySlot } from "./trafficDays.js";
 
-/** The heights of a chart: a large row, a small row of a source, the page of one link. */
+/** The heights of a chart: a large row, a small row of a source, the page of one source or link. */
 const BOXES = {
   large: { height: 132, top: 26, bottom: 10 },
   small: { height: 52, top: 22, bottom: 8 },
@@ -24,7 +24,7 @@ export interface DayLineProps {
   hints: ReadonlyArray<string | null>;
   /** What the chart is, for a screen reader. */
   title: string;
-  format?: (value: number) => string;
+  format?: ((value: number) => string) | undefined;
 }
 
 /**

@@ -3,12 +3,8 @@ import { Link } from "react-router";
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
 import { useAdminClientHealth } from "@/api/dev";
 import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Card, Disclosure, EmptyState, ErrorState, QueryNotice, Segmented, TableSkeleton } from "@agency_hub_core/ui";
+import { StatGridSkeleton } from "@/components/ui/StatGrid";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatDayRange } from "@agency_hub_core/look/format";
 import {
@@ -20,28 +16,26 @@ import {
 import { freshOf } from "../shared.js";
 import { CRITICAL_COUNTERS, ExtensionCriticalTiles } from "./ExtensionCriticalTiles.js";
 
-const CELL = "muted";
 /** A version, a build or a code: never broken across lines; the section scrolls sideways instead. */
-const CELL_CODE = "muted sys-code-cell";
-const CELL_NUMBER = "num";
+const CODE_CELL = "ui-table__muted sys-code-cell";
 
-/** A section of the page: what it shows in a sentence, how it is counted folded, and its table. */
-function Section({ title, description, help, children }: {
+/** One report: what it shows in a sentence, how it is counted folded, and its table. */
+function Report({ title, description, help, children }: {
   title: string;
   description: ReactNode;
-  help?: ReactNode;
+  help: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="card">
-      <div className="card-header">
+    <section className="ui-card">
+      <div className="ui-card__head">
         <div className="min-w-0 sys-measure">
-          <h2 className="card-title">{title}</h2>
-          <p className="card-description">{description}</p>
-          {help && <Disclosure label="Как это считается" className="mt-2">{help}</Disclosure>}
+          <h2 className="ui-card__title">{title}</h2>
+          <p className="ui-card__desc">{description}</p>
+          <Disclosure className="mt-2">{help}</Disclosure>
         </div>
       </div>
-      <div className="table-wrap">{children}</div>
+      <div className="ui-table-wrap">{children}</div>
     </section>
   );
 }
@@ -66,26 +60,25 @@ export function ClientHealthPage() {
   const range = clientHealthRange(period, toBusinessDate(new Date(), MOSCOW_TIME_ZONE));
   // The same key as the row of «Ждут вас» at 7 days: one number on both.
   const query = useAdminClientHealth({ ...range, clientName: "chat-extension" });
-  const { data, isLoading, isError } = query;
+  const { data } = query;
 
   const header = <PageHeader window={`${formatDayRange(range.from, range.to)}, дни по Москве`} fresh={freshOf(query)} />;
-  const retry = <button type="button" onClick={() => void query.refetch()} className="btn btn-sm">Повторить</button>;
 
   if (!data) {
     return (
       <div className="space-y-6 sys-screen">
         {header}
-        {isLoading ? (
+        {query.isLoading ? (
           <>
-            <StatCardSkeleton count={4} />
-            <div className="card"><TableSkeleton rows={4} columns={5} /></div>
+            <StatGridSkeleton count={4} />
+            <Card padding="none"><TableSkeleton rows={4} columns={5} /></Card>
           </>
         ) : (
           <>
             <ExtensionCriticalTiles data={undefined} />
-            <div className="card">
-              <StatusPanel tone="error" title="Hub не ответил" description="Числа не пришли. Это не ноль. Данные не потеряны: попробуйте ещё раз." action={retry} />
-            </div>
+            <Card padding="none">
+              <ErrorState onRetry={query.refetch}>Числа не пришли. Это не ноль. Данные не потеряны: попробуйте ещё раз.</ErrorState>
+            </Card>
           </>
         )}
       </div>
@@ -99,21 +92,18 @@ export function ClientHealthPage() {
   return (
     <div className="space-y-6 sys-screen">
       {header}
-      {isError && <Notice tone="warning" role="alert" action={retry}>{staleDataText(query.dataUpdatedAt)}</Notice>}
+      <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
       <ExtensionCriticalTiles data={data} />
 
       {model.empty ? (
-        <div className="card">
-          <div className="empty">
-            <p className="empty-title">За этот период отчётов нет</p>
-            <p className="empty-text">
-              Отчёты приходят, когда в настройках включены{" "}
-              <Link className="link" to="/system/dev#config-chatExtensionEnabled">«Расширение для чата: общий выключатель»</Link> и{" "}
-              <Link className="link" to="/system/dev#config-chatExtensionHealthIngestEnabled">«Расширение для чата: отчёты о работе»</Link>,
-              а сотрудник в расширении согласился отправлять технические замеры.
-            </p>
-          </div>
-        </div>
+        <Card padding="none">
+          <EmptyState title="За этот период отчётов нет">
+            Отчёты приходят, когда в настройках включены{" "}
+            <Link className="ui-link" to="/system/dev#config-chatExtensionEnabled">«Расширение для чата: общий выключатель»</Link> и{" "}
+            <Link className="ui-link" to="/system/dev#config-chatExtensionHealthIngestEnabled">«Расширение для чата: отчёты о работе»</Link>,
+            а сотрудник в расширении согласился отправлять технические замеры.
+          </EmptyState>
+        </Card>
       ) : (
         <div className="stack">
           <div className="hub-filters">
@@ -125,7 +115,7 @@ export function ClientHealthPage() {
             ]} />
           </div>
           {detail === "report" && (
-            <Section
+            <Report
               title="Проверка страницы ChatSpace"
               description={<>Всего отчётов: {formatCount(model.reports)}, с ошибкой: {formatCount(model.failedReports)}.</>}
               help={(
@@ -135,13 +125,13 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table hub-records">
+              <table className="ui-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
                     <th>Версия ChatSpace</th>
-                    <th className="num">Отчётов</th>
-                    <th className="num">С ошибкой</th>
+                    <th className="ui-table__num">Отчётов</th>
+                    <th className="ui-table__num">С ошибкой</th>
                     <th>Что не найдено и в скольких отчётах</th>
                   </tr>
                 </thead>
@@ -150,19 +140,19 @@ export function ClientHealthPage() {
                   {model.contract.map((row) => (
                     <tr key={row.key}>
                       <td data-field="Расширение" className="md:whitespace-nowrap md:font-medium">{row.version}</td>
-                      <td data-field="ChatSpace" data-cell="wide" className={CELL_CODE}>{row.build}</td>
-                      <td data-field="Отчётов" className={CELL_NUMBER}>{row.reports}</td>
-                      <td data-field="С ошибкой" className={CELL_NUMBER}>{row.failedReports}</td>
-                      <td data-field="Что не найдено и в скольких отчётах" data-cell="wide" className={`${CELL} sys-code-cell`}>{row.missing || "—"}</td>
+                      <td data-field="ChatSpace" data-cell="wide" className={CODE_CELL}>{row.build}</td>
+                      <td data-field="Отчётов" className="ui-table__num">{row.reports}</td>
+                      <td data-field="С ошибкой" className="ui-table__num">{row.failedReports}</td>
+                      <td data-field="Что не найдено и в скольких отчётах" data-cell="wide" className={CODE_CELL}>{row.missing || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </Section>
+            </Report>
           )}
 
           {detail === "speed" && (
-            <Section
+            <Report
               title="Скорость"
               description="Сколько времени занимают действия расширения, по версиям."
               help={(
@@ -172,16 +162,16 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table hub-records">
+              <table className="ui-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
                     <th>Версия ChatSpace</th>
-                    <th className="num">Замеров</th>
-                    <th className="num">Среднее</th>
-                    <th className="num">Медиана</th>
-                    <th className="num">95 из 100</th>
-                    <th className="num">Самый долгий</th>
+                    <th className="ui-table__num">Замеров</th>
+                    <th className="ui-table__num">Среднее</th>
+                    <th className="ui-table__num">Медиана</th>
+                    <th className="ui-table__num">95 из 100</th>
+                    <th className="ui-table__num">Самый долгий</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -191,22 +181,22 @@ export function ClientHealthPage() {
                       <tr>
                         <th colSpan={7} scope="rowgroup" className="sys-rowgroup">
                           {block.label ?? block.metric}
-                          {block.label !== null && <span className="sys-code sys-rowgroup-code">{block.metric}</span>}
+                          {block.label !== null && <span className="sys-code ml-2 font-normal">{block.metric}</span>}
                         </th>
                       </tr>
                       {block.rows.map((row) => (
                         <tr key={row.key}>
                           <td data-field="Расширение" className="md:whitespace-nowrap md:font-medium">{row.version}</td>
-                          <td data-field="ChatSpace" data-cell="wide" className={CELL_CODE}>{row.build}</td>
-                          <td data-field="Замеров" className={CELL_NUMBER}>{row.count}</td>
+                          <td data-field="ChatSpace" data-cell="wide" className={CODE_CELL}>{row.build}</td>
+                          <td data-field="Замеров" className="ui-table__num">{row.count}</td>
                           {row.suppressed ? (
-                            <td colSpan={4} className={`${CELL_CODE} md:text-right`}>мало замеров</td>
+                            <td colSpan={4} className={`${CODE_CELL} md:text-right`}>мало замеров</td>
                           ) : (
                             <>
-                              <td data-field="Среднее" className={CELL_NUMBER}>{row.mean}</td>
-                              <td data-field="Медиана" className={CELL_NUMBER}>{row.p50}</td>
-                              <td data-field="95 из 100" className={CELL_NUMBER}>{row.p95}</td>
-                              <td data-field="Самый долгий" className={CELL_NUMBER}>{row.max}</td>
+                              <td data-field="Среднее" className="ui-table__num">{row.mean}</td>
+                              <td data-field="Медиана" className="ui-table__num">{row.p50}</td>
+                              <td data-field="95 из 100" className="ui-table__num">{row.p95}</td>
+                              <td data-field="Самый долгий" className="ui-table__num">{row.max}</td>
                             </>
                           )}
                         </tr>
@@ -215,11 +205,11 @@ export function ClientHealthPage() {
                   ))}
                 </tbody>
               </table>
-            </Section>
+            </Report>
           )}
 
           {detail === "counters" && (
-            <Section
+            <Report
               title="Счётчики"
               description="Сколько раз за период случилось событие, по всем версиям вместе."
               help={(
@@ -229,12 +219,12 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table hub-records">
+              <table className="ui-table hub-records">
                 <thead>
                   <tr>
                     <th>Событие</th>
                     <th>Код</th>
-                    <th className="num">Сколько раз</th>
+                    <th className="ui-table__num">Сколько раз</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -242,17 +232,17 @@ export function ClientHealthPage() {
                   {counters.map((row) => (
                     <tr key={row.code}>
                       <td>{row.label ?? "—"}</td>
-                      <td data-field="Код" className={CELL_CODE}>{row.code}</td>
-                      <td data-field="Сколько раз" className={CELL_NUMBER}>{row.total}</td>
+                      <td data-field="Код" className={CODE_CELL}>{row.code}</td>
+                      <td data-field="Сколько раз" className="ui-table__num">{row.total}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </Section>
+            </Report>
           )}
 
           {detail === "cache" && (
-            <Section
+            <Report
               title="Сколько расширение держит у себя"
               description="Размер сохранённых данных и журналов расширения и число его элементов на странице ChatSpace."
               help={(
@@ -262,13 +252,13 @@ export function ClientHealthPage() {
                 </p>
               )}
             >
-              <table className="data-table hub-records">
+              <table className="ui-table hub-records">
                 <thead>
                   <tr>
                     <th>Версия расширения</th>
-                    <th className="num">Сохранённые данные</th>
-                    <th className="num">Журналы</th>
-                    <th className="num">Элементов на странице</th>
+                    <th className="ui-table__num">Сохранённые данные</th>
+                    <th className="ui-table__num">Журналы</th>
+                    <th className="ui-table__num">Элементов на странице</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -276,14 +266,14 @@ export function ClientHealthPage() {
                   {model.footprint.map((row) => (
                     <tr key={row.version}>
                       <td data-field="Расширение" className="md:whitespace-nowrap md:font-medium">{row.version}</td>
-                      <td data-field="Сохранённые данные" className={CELL_NUMBER}>{row.caches}</td>
-                      <td data-field="Журналы" className={CELL_NUMBER}>{row.logs}</td>
-                      <td data-field="Элементов на странице" className={CELL_NUMBER}>{row.domNodes}</td>
+                      <td data-field="Сохранённые данные" className="ui-table__num">{row.caches}</td>
+                      <td data-field="Журналы" className="ui-table__num">{row.logs}</td>
+                      <td data-field="Элементов на странице" className="ui-table__num">{row.domNodes}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </Section>
+            </Report>
           )}
         </div>
       )}

@@ -8,27 +8,22 @@ import { useAuthMe } from "@/api/auth";
 import { useOverview, useOverviewRevenue } from "@/api/overview";
 import { useOfapiStatus } from "@/api/waiting";
 import { usePeriodStore, type PeriodOption } from "@agency_hub_core/ui/periodStore";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 import { usePageFilter } from "@/components/layout/usePageFilter";
 import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
+import { Badge, Button, Disclosure, EmptyState, ErrorState, LinkButton, Notice, QueryNotice, Segmented, Select, Skeleton, TableSkeleton } from "@agency_hub_core/ui";
+import { ChangeCell } from "@/components/money/ChangeCell";
 import { IncomeKinds, incomeKindRows } from "@/components/money/IncomeKinds";
 import { RevenueDailyCard } from "@/components/money/RevenueDailyCard";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Initials } from "@/components/ui/Initials";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Movers, PageSummary } from "./overview/IncomeSummary.js";
-import { PlatformBadge } from "@agency_hub_core/ui/console/PlatformBadge";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { formatMills } from "@agency_hub_core/look/format";
 import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { buildPageRoute } from "@/lib/navigation";
-import { overviewSearch, parseOverviewState, PERIOD_LABELS, type OverviewState, type PageSort } from "@/lib/overviewNavigation";
+import { overviewSearch, parseOverviewState, type OverviewState, type PageSort } from "@/lib/overviewNavigation";
 import { revenueWindowLabel } from "@/lib/revenueWindow";
 import { OFAPI_FEED_NOTE, type OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { groupRevenue, type PageRow } from "./overview/presentation.js";
@@ -87,15 +82,15 @@ function priorOf(row: Report["pages"][number] | Report["models"][number]) {
 function LoadingReport({ reconnecting }: { reconnecting: boolean }) {
   return (
     <div role="status" className="space-y-6">
-      <div className="card agency-loading">
+      <div className="ui-card agency-loading">
         <span className={reconnecting ? "block text-14 text-ink-2" : "sr-only"}>
           {reconnecting ? "Восстанавливаем связь с Hub…" : "Загружаем доход…"}
         </span>
-        {!reconnecting && <Skeleton width="10rem" className="h-5" />}
-        <Skeleton width="14rem" className="h-8 mt-2 max-w-full" />
-        <div className="trend-plot mt-5"><Skeleton width="100%" className="h-full" /></div>
+        {!reconnecting && <Skeleton width="10rem" height={20} />}
+        <Skeleton width="14rem" height={32} className="mt-2 max-w-full" />
+        <div className="trend-plot mt-5"><Skeleton height="100%" /></div>
       </div>
-      <div className="card"><TableSkeleton rows={6} columns={6} /></div>
+      <div className="ui-card"><TableSkeleton rows={6} columns={6} /></div>
     </div>
   );
 }
@@ -103,7 +98,7 @@ function LoadingReport({ reconnecting }: { reconnecting: boolean }) {
 /** Definitions for income, audience and the inbox. */
 function AboutData({ frozen }: { frozen: boolean }) {
   return (
-    <Disclosure label="О данных">
+    <Disclosure summary="О данных">
       <p>
         Доход показан за вычетом комиссии площадок. В него входят операции, которые ждут подтверждения,
         возвраты и чарджбэки. Расходы агентства и выплаты команде здесь не учитываются.
@@ -144,9 +139,9 @@ function ChartScope({ report, scope, valid, onChange }: { report: Report; scope:
   const models = [...report.models].sort((a, b) => b.netEarningsMills - a.netEarningsMills || a.modelSlug.localeCompare(b.modelSlug));
   const pages = report.pages.filter((page) => page.status !== "deleted").sort((a, b) => a.pageLabel.localeCompare(b.pageLabel));
   return (
-    <select
+    <Select
+      className="max-w-full"
       id="overview-chart-scope"
-      className="select max-w-full"
       aria-label="Графики моделей и страниц"
       value={scope}
       onChange={(event) => onChange(event.target.value)}
@@ -159,7 +154,7 @@ function ChartScope({ report, scope, valid, onChange }: { report: Report; scope:
       <optgroup label="Страницы">
         {pages.map((page) => <option key={page.pageId} value={`page:${page.pageLabel}`}>{page.pageLabel}</option>)}
       </optgroup>
-    </select>
+    </Select>
   );
 }
 
@@ -201,12 +196,12 @@ function AgencyChart({ report, period, backTo, pageLabel, returnFocus }: {
 
 /** Under the agency's chart, each working model's own line, full width one under another: its trend at a glance (owner, 2026-11-26). */
 function ModelCharts({ report, period, backTo, scope, onScope, returnFocus }: {
-  returnFocus: string;
   report: Report;
   period: PeriodOption;
   backTo: string;
   scope: string;
   onScope: (scope: string) => void;
+  returnFocus: string;
 }) {
   if (period === "today") return null;
   const list = scope === "agency";
@@ -222,7 +217,7 @@ function ModelCharts({ report, period, backTo, scope, onScope, returnFocus }: {
   return (
     <section className="stack model-view" id="model-charts" aria-labelledby="model-charts-title">
       <div className="model-chart-head">
-        <h2 className="card-title" id="model-charts-title">Графики моделей и страниц</h2>
+        <h2 className="ui-card__title" id="model-charts-title">Графики моделей и страниц</h2>
         <a className="hub-drill" href="#overview-chart">К доходу агентства <ArrowUp size={14} aria-hidden /></a>
         <ChartScope report={report} scope={scope} valid={list || charts.length > 0} onChange={onScope} />
       </div>
@@ -391,10 +386,15 @@ export function OverviewPage() {
     : [];
   const frozen = ofapi === "off" && Boolean(report?.pages.some((page) => page.platform === "onlyfans"));
 
+  /** The operations a page's sum is made of. */
+  function operationsOf(page: PageRow, previous = false) {
+    return pageTransactionsLink(page, pageWindowOf(page, report?.platformWindows ?? []), backTo, previous);
+  }
+
   function amount(page: PageRow, previous = false): ReactNode {
     const value = previous ? page.previousNetEarningsMills : page.netEarningsMills;
     if (value == null) return "—";
-    const to = pageTransactionsLink(page, pageWindowOf(page, report?.platformWindows ?? []), backTo, previous);
+    const to = operationsOf(page, previous);
     if (!to) return formatMills(value);
     return (
       <Link id={`${previous ? "previous" : "current"}-money-${page.pageId}`} className="money-link" to={to} title="Открыть операции за этот период">
@@ -405,29 +405,44 @@ export function OverviewPage() {
 
   let body: ReactNode;
   if (!report && revenue.isError) {
-    body = <NoAnswerPanel retry={refreshHome} />;
+    body = <ErrorState onRetry={refreshHome} />;
   } else if (!report) {
     body = <LoadingReport reconnecting={revenue.failureCount > 0} />;
   } else if (report.pages.length === 0) {
-    body = isOwner
-      ? <StatusPanel title="Страниц пока нет" description="Добавьте страницу в «Модели и страницы»." action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />
-      : <StatusPanel title="Вам ещё не назначили страницы" />;
-  } else if (pageLabel !== null) {
+    body = isOwner ? (
+      <EmptyState title="Страниц пока нет" action={<LinkButton size="sm" to="/settings/pages">Модели и страницы</LinkButton>}>
+        Добавьте страницу в «Модели и страницы».
+      </EmptyState>
+    ) : <EmptyState title="Вам ещё не назначили страницы" />;
+  } else if (pageLabel !== null && !onePageRow) {
+    body = (
+      <div id="income-details" className="stack">
+        <EmptyState
+          title={`На ${pageLabel} за ${PERIOD_LABELS[period].toLowerCase()} дохода нет`}
+          action={<Button size="sm" onClick={() => filter.select(null)}>Показать все страницы</Button>}
+        />
+      </div>
+    );
+  } else if (onePageRow) {
     // A real zero is still a page with an audience, links and a history.
-    const kinds = onePageRow && <PageKinds page={onePageRow} period={period} windowAt={report.windowAt}
-      windows={report.platformWindows} backTo={backTo} total={period !== "today"} />;
-    body = !onePageRow ? (
-      <div id="income-details"><StatusPanel
-        title={`На ${pageLabel} за ${PERIOD_LABELS[period].toLowerCase()} дохода нет`}
-        action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Показать все страницы</button>}
-      /></div>
-    ) : (
+    const allOperations = operationsOf(onePageRow);
+    const kinds = (
+      <PageKinds
+        page={onePageRow}
+        period={period}
+        windowAt={report.windowAt}
+        windows={report.platformWindows}
+        backTo={backTo}
+        total={period !== "today"}
+      />
+    );
+    body = (
       <>
         <div className="overview-top" id="income-details">
           <RevenueDailyCard
             title={`Доход · ${onePageRow.pageLabel}`}
             todayBody={<div className="home-today-kinds">{kinds}</div>}
-            scope={`page:${pageLabel}`}
+            scope={`page:${onePageRow.pageLabel}`}
             period={period}
             windowAt={report.windowAt}
             windows={headerWindows}
@@ -435,31 +450,30 @@ export function OverviewPage() {
             comparison={priorOf(onePageRow)}
             returnFocus={returnFocus}
             detailTo={chartTransactionsLink(onePageRow, backTo)}
-            currentTo={pageTransactionsLink(onePageRow, pageWindowOf(onePageRow, report.platformWindows), backTo)}
-            previousTo={pageTransactionsLink(onePageRow, pageWindowOf(onePageRow, report.platformWindows), backTo, true)}
+            currentTo={allOperations}
+            previousTo={operationsOf(onePageRow, true)}
             onShowWeek={() => screenPeriod.select("7d")}
           />
           <PageSummary page={onePageRow} backTo={backTo} period={period} ofapi={ofapi} />
         </div>
         {period !== "today" && (
-          <section className="card" aria-labelledby="page-kinds-title">
-            <div className="card-header">
-              <h2 id="page-kinds-title" className="card-title">Виды дохода</h2>
-              {pageTransactionsLink(onePageRow, pageWindowOf(onePageRow, report.platformWindows), backTo) && (
-                <Link className="btn btn-sm" to={pageTransactionsLink(onePageRow, pageWindowOf(onePageRow, report.platformWindows), backTo)!}>Все операции за период</Link>
-              )}
+          <section className="ui-card" aria-labelledby="page-kinds-title">
+            <div className="ui-card__head">
+              <h2 id="page-kinds-title" className="ui-card__title">Виды дохода</h2>
+              {allOperations && <LinkButton size="sm" to={allOperations}>Все операции за период</LinkButton>}
             </div>
             {kinds}
           </section>
         )}
         <div className="space-y-3">
-          <Footnote report={{ ...report, pages: [onePage!] }} ofapi={ofapi} />
-          <AboutData frozen={frozen && onePage?.platform === "onlyfans"} />
+          <Footnote report={{ ...report, pages: [onePageRow] }} ofapi={ofapi} />
+          <AboutData frozen={frozen && onePageRow.platform === "onlyfans"} />
         </div>
       </>
     );
   } else {
     const kinds = incomeKindRows(mode === "full" ? report : { breakdown: report.breakdown });
+    const SortIcon = state.sort === "source" ? ArrowUpDown : state.sort === "decline" ? TrendingDown : TrendingUp;
     const total = (previous: boolean) => {
       const value = previous ? report.comparison?.netEarningsMills : report.netEarningsMills;
       if (value == null) return "—";
@@ -469,23 +483,26 @@ export function OverviewPage() {
     body = (
       <>
         {state.row && !report.pages.some((page) => page.pageLabel === state.row) && (
-          <Notice role="status" action={<button type="button" className="btn btn-sm" onClick={() => update({ row: null })}>Закрыть</button>}>
+          <Notice role="status" action={<Button size="sm" onClick={() => update({ row: null })}>Закрыть</Button>}>
             Страницы «{state.row}» нет среди ваших страниц.
           </Notice>
         )}
         <ModelCharts returnFocus={returnFocus} report={report} period={period} backTo={backTo} scope={state.chart} onScope={(chart) => update({ chart })} />
         <div className="space-y-3">
-          <section className="card home-breakdown" id="income-details">
-            <div className="card-header">
-              <h2 className="card-title">{breakdown === "kinds" ? "Виды дохода" : "Модели и страницы"}</h2>
-              <Segmented label="Разбивка дохода" value={breakdown}
+          <section className="ui-card home-breakdown" id="income-details">
+            <div className="ui-card__head">
+              <h2 className="ui-card__title">{breakdown === "kinds" ? "Виды дохода" : "Модели и страницы"}</h2>
+              <Segmented
+                label="Разбивка дохода"
+                value={breakdown}
                 options={[{ value: "pages", label: "По страницам" }, { value: "kinds", label: "По видам" }]}
                 onChange={(value) => {
                   const next = new URLSearchParams(search);
                   if (value === "kinds") next.set("breakdown", value);
                   else next.delete("breakdown");
                   setSearch(next, { state: location.state });
-                }} />
+                }}
+              />
             </div>
             {breakdown === "kinds" ? (
               <IncomeKinds
@@ -502,37 +519,34 @@ export function OverviewPage() {
                 }}
               />
             ) : (
-              <div className="table-wrap">
-                <table className="data-table home-table hub-income" data-comparison={mode} aria-label={`Страницы агентства, доход за период ${PERIOD_LABELS[period]}`}>
+              <div className="ui-table-wrap">
+                <table className="ui-table home-table hub-income" data-comparison={mode} aria-label={`Страницы агентства, доход за период ${PERIOD_LABELS[period]}`}>
                   <thead>
                     <tr>
                       <th scope="col">Страница</th>
-                      <th scope="col" className="num">Доход</th>
-                      {mode !== "none" && <th scope="col" className="num">{mode === "yesterday" ? "Вчера" : <><span className="home-long">Прошлый период</span><span className="home-short">Было</span></>}</th>}
+                      <th scope="col" className="ui-table__num">Доход</th>
+                      {mode !== "none" && <th scope="col" className="ui-table__num">{mode === "yesterday" ? "Вчера" : <><span className="home-long">Прошлый период</span><span className="home-short">Было</span></>}</th>}
                       {mode === "full" && (
                         <th
                           scope="col"
-                          className={`num${state.sort !== "source" ? " is-sorted" : ""}`}
+                          className="ui-table__num"
                           aria-sort={state.sort === "source" ? "none" : state.sort === "decline" ? "ascending" : "descending"}
                         >
                           <button
                             id="overview-sort"
                             type="button"
-                            className="home-sort"
-                            data-active={state.sort !== "source"}
+                            className="ui-table__sort"
                             title={`Порядок страниц внутри модели: ${SORT_TEXT[state.sort]}. Нажмите — ${SORT_TEXT[NEXT_SORT[state.sort]]}.`}
                             onClick={() => update({ sort: NEXT_SORT[state.sort] })}
                           >
                             Изменение
-                            {state.sort === "source" ? <ArrowUpDown size={16} aria-hidden="true" />
-                              : state.sort === "decline" ? <TrendingDown size={16} aria-hidden="true" />
-                                : <TrendingUp size={16} aria-hidden="true" />}
+                            <SortIcon size={14} aria-hidden className="ui-table__sort-icon" />
                             <span className="sr-only">, {SORT_TEXT[state.sort]}</span>
                           </button>
                         </th>
                       )}
-                      <th scope="col" className="num" title="Оплатили текущий период подписки">Платные</th>
-                      <th scope="col" className="num" title="Fansly — фолловеры; OnlyFans — бесплатные и пробные подписки">Бесплатные</th>
+                      <th scope="col" className="ui-table__num" title="Оплатили текущий период подписки">Платные</th>
+                      <th scope="col" className="ui-table__num" title="Fansly — фолловеры; OnlyFans — бесплатные и пробные подписки">Бесплатные</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -551,9 +565,9 @@ export function OverviewPage() {
                               <span className="hub-count" title={`${model.pageCount} ${ruPlural(model.pageCount, "страница", "страницы", "страниц")}`}>{model.pageCount}</span>
                             </button>
                           </td>
-                          <td className="num">{formatMills(model.netEarningsMills)}</td>
-                          {mode !== "none" && <td className="num">{model.previousNetEarningsMills == null ? "—" : formatMills(model.previousNetEarningsMills)}</td>}
-                          {mode === "full" && <td className="num"><MoneyDelta mills={model.deltaNetMills ?? null} pct={model.deltaPct ?? null} bare /></td>}
+                          <td className="ui-table__num">{formatMills(model.netEarningsMills)}</td>
+                          {mode !== "none" && <td className="ui-table__num">{model.previousNetEarningsMills == null ? "—" : formatMills(model.previousNetEarningsMills)}</td>}
+                          {mode === "full" && <ChangeCell mills={model.deltaNetMills} pct={model.deltaPct} />}
                           <td colSpan={2} />
                         </tr>}
                         {(pages.length === 1 || !isFolded(model.modelSlug)) && pages.map((page) => {
@@ -582,7 +596,7 @@ export function OverviewPage() {
                                         {page.status === "deleted" ? (
                                           <>
                                             <span className="text-ink-2">{page.pageLabel}</span>
-                                            <span className="badge">Архив</span>
+                                            <Badge>Архив</Badge>
                                           </>
                                         ) : (
                                           <Link className="home-page-link" to={buildPageRoute(page.pageLabel, { period })} state={{ backTo }}>
@@ -594,11 +608,11 @@ export function OverviewPage() {
                                     </span>
                                   </div>
                                 </td>
-                                <td className="num"><span className="home-amount">{amount(page)}</span></td>
-                                {mode !== "none" && <td className="num muted">{amount(page, true)}</td>}
-                                {mode === "full" && <td className="num"><MoneyDelta mills={page.deltaNetMills ?? null} pct={page.deltaPct ?? null} bare /></td>}
-                                <td className="num"><PaidSubscribersLink page={page} backTo={backTo} ofapi={ofapi} /></td>
-                                <td className="num"><FreeAudienceLink page={page} backTo={backTo} ofapi={ofapi} /></td>
+                                <td className="ui-table__num"><span className="home-amount">{amount(page)}</span></td>
+                                {mode !== "none" && <td className="ui-table__num ui-table__muted">{amount(page, true)}</td>}
+                                {mode === "full" && <ChangeCell mills={page.deltaNetMills} pct={page.deltaPct} />}
+                                <td className="ui-table__num"><PaidSubscribersLink page={page} backTo={backTo} ofapi={ofapi} /></td>
+                                <td className="ui-table__num"><FreeAudienceLink page={page} backTo={backTo} ofapi={ofapi} /></td>
                               </tr>
                               {expanded && (
                                 <PageSources
@@ -619,9 +633,9 @@ export function OverviewPage() {
                     ))}
                     <tr className="row-total">
                       <td>Всего по агентству</td>
-                      <td className="num">{total(false)}</td>
-                      {mode !== "none" && <td className="num">{total(true)}</td>}
-                      {mode === "full" && <td className="num"><MoneyDelta mills={report.comparison?.deltaNetMills ?? null} pct={report.comparison?.deltaPct ?? null} bare /></td>}
+                      <td className="ui-table__num">{total(false)}</td>
+                      {mode !== "none" && <td className="ui-table__num">{total(true)}</td>}
+                      {mode === "full" && <ChangeCell mills={report.comparison?.deltaNetMills} pct={report.comparison?.deltaPct} />}
                       <td colSpan={2} />
                     </tr>
                   </tbody>
@@ -640,16 +654,12 @@ export function OverviewPage() {
     <div ref={root} className="space-y-6 overview-body" onFocusCapture={(event) => { if (event.target.id) lastFocus.current = event.target.id; }}>
       <PageHeader
         window={report ? revenueWindowLabel({ windows: report.platformWindows, period }) : undefined}
-        fresh={revenue.dataUpdatedAt ? {
-          at: revenue.dataUpdatedAt,
-          refreshing,
-          onRefresh: refreshHome,
-        } : undefined}
+        fresh={revenue.dataUpdatedAt ? { at: revenue.dataUpdatedAt, refreshing, onRefresh: refreshHome } : undefined}
       />
       {isOwner && pageLabel === null && <HomeStrip />}
       {report && report.pages.length > 0 && <AgencyChart returnFocus={returnFocus} report={report} period={period} backTo={backTo} pageLabel={pageLabel} />}
       {catalog.isError && report && (
-        <Notice tone="warning" role="status" action={<button type="button" className="btn btn-sm" onClick={() => void catalog.refetch()}>Повторить</button>}>
+        <Notice tone="warning" role="status" action={<Button size="sm" onClick={() => void catalog.refetch()}>Повторить</Button>}>
           {catalog.data ? "Не удалось обновить аудиторию. Показаны последние доступные значения." : "Данные об аудитории пока недоступны."}
         </Notice>
       )}

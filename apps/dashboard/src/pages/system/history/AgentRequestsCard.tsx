@@ -3,19 +3,13 @@ import type { AgentHydrationRequest, AgentHydrationRequestDecideBody } from "@ag
 import { Link } from "react-router";
 import { hydrationRequestTakesApproval, useAgentHydrationRequests, useDecideAgentHydrationRequest } from "@/api/agentHydration";
 import { KernelApiError } from "@/api/sdk";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Field, KeyValue, Notice, staleDataText, StatusBadge, TableSkeleton, TextInput } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/look/format";
-import { buildPageRoute } from "@/lib/navigation";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { HISTORY_REQUEST_STATUS, OFAPI_OFF_REASON } from "@agency_hub_core/ui/statusWords";
-import { platformName, RowChevron, WhenCell, type OfapiView } from "../shared.js";
+import { platformWord } from "@agency_hub_core/look/words";
+import { buildPageRoute } from "@/lib/navigation";
+import { HISTORY_REQUEST_STATUS } from "@agency_hub_core/ui/statusWords";
+import { RowChevron, WhenCell, type OfapiView } from "../shared.js";
 
 /**
  * «Заявки агентов» — the owner approval queue for agent history requests (Agent
@@ -49,24 +43,24 @@ interface ReviewedRequest {
   coverageFingerprint: string;
 }
 
-export interface ReviewedHydrationDraft extends DecisionDraft {
+interface ReviewedHydrationDraft extends DecisionDraft {
   expectedVersion: number;
   coverageFingerprint: string;
 }
 
-export function createHydrationDraft(request: ReviewedRequest): ReviewedHydrationDraft {
+function createHydrationDraft(request: ReviewedRequest): ReviewedHydrationDraft {
   return { ...EMPTY_DRAFT, expectedVersion: request.rowVersion, coverageFingerprint: request.coverageFingerprint };
 }
 
-export function hydrationDraftMatches(draft: ReviewedHydrationDraft, request: ReviewedRequest): boolean {
+function hydrationDraftMatches(draft: ReviewedHydrationDraft, request: ReviewedRequest): boolean {
   return draft.expectedVersion === request.rowVersion && draft.coverageFingerprint === request.coverageFingerprint;
 }
 
-export function reviewHydrationDraft(draft: ReviewedHydrationDraft, request: ReviewedRequest): ReviewedHydrationDraft {
+function reviewHydrationDraft(draft: ReviewedHydrationDraft, request: ReviewedRequest): ReviewedHydrationDraft {
   return { ...draft, expectedVersion: request.rowVersion, coverageFingerprint: request.coverageFingerprint, allowMarkRead: false };
 }
 
-export function hydrationApprovalError(draft: DecisionDraft): string | null {
+function hydrationApprovalError(draft: DecisionDraft): string | null {
   if (!Number.isInteger(draft.maxCalls) || draft.maxCalls < 1 || draft.maxCalls > 500) return "Лимит запросов — целое число от 1 до 500.";
   if (!Number.isInteger(draft.maxPages) || draft.maxPages < 1 || draft.maxPages > 500) return "Лимит порций — целое число от 1 до 500.";
   if (!Number.isInteger(draft.maxCredits) || draft.maxCredits < 0 || draft.maxCredits > 100_000) return "Лимит кредитов — целое число от 0 до 100 000.";
@@ -74,7 +68,7 @@ export function hydrationApprovalError(draft: DecisionDraft): string | null {
   return null;
 }
 
-export function prepareHydrationDecision(
+function prepareHydrationDecision(
   request: ReviewedRequest,
   draft: ReviewedHydrationDraft,
   decision: "approve" | "reject",
@@ -99,7 +93,7 @@ export function prepareHydrationDecision(
   } };
 }
 
-export function hydrationDecisionAttempt(
+function hydrationDecisionAttempt(
   previous: AgentHydrationRequestDecideBody | undefined,
   request: ReviewedRequest,
   draft: ReviewedHydrationDraft,
@@ -109,7 +103,7 @@ export function hydrationDecisionAttempt(
   return previous ? { body: previous } : prepareHydrationDecision(request, draft, decision);
 }
 
-export function hydrationDecisionStatusIsDefiniteRefusal(status: number | null): boolean {
+function hydrationDecisionStatusIsDefiniteRefusal(status: number | null): boolean {
   return status !== null && [400, 401, 403, 404, 409, 422].includes(status);
 }
 
@@ -117,7 +111,7 @@ function creditsWord(value: number) {
   return ruPlural(value, "кредит", "кредита", "кредитов");
 }
 
-export function frozenHydrationDecisionSummary(body: AgentHydrationRequestDecideBody): string {
+function frozenHydrationDecisionSummary(body: AgentHydrationRequestDecideBody): string {
   return body.decision === "approve"
     ? `Зафиксировано одобрение · запросов до ${body.maxCalls} · порций до ${body.maxPages} · кредитов до ${body.maxCredits} · действует до ${formatDateTime(body.expiresAt ?? "")} · отметка «прочитано»: ${body.allowMarkReadSideEffect ? "разрешена" : "запрещена"}`
     : `Зафиксирован отказ · причина: ${body.reason}`;
@@ -208,26 +202,28 @@ function historyLine(request: AgentHydrationRequest): string | null {
 
 function CapInput(props: { label: string; value: number; min: number; max?: number; onChange: (value: number) => void }) {
   return (
-    <label className="block">
-      <span className="field-label">{props.label}</span>
-      <input
-        type="number"
-        min={props.min}
-        max={props.max}
-        value={props.value}
-        onChange={(event) => props.onChange(Number(event.target.value))}
-        className="input sys-cap-input"
-      />
-    </label>
+    <Field label={props.label}>
+      {(control) => (
+        <TextInput
+          {...control}
+          className="sys-cap-input"
+          type="number"
+          min={props.min}
+          max={props.max}
+          value={props.value}
+          onChange={(event) => props.onChange(Number(event.target.value))}
+        />
+      )}
+    </Field>
   );
 }
 
 function RequestDetails({ request }: { request: AgentHydrationRequest }) {
   const approvable = hydrationRequestTakesApproval(request);
   return (
-    <Disclosure label="Подробнее">
+    <Disclosure summary="Подробнее">
       <KeyValue
-        rows={[
+        items={[
           { label: "Способ", value: approvable ? `${request.admissibility.selected ?? "нет"} · ${request.admissibility.costNote ?? "—"}` : "Сбор данных Fansly · запрос истории" },
           { label: "Агент", value: <span className="sys-code">{request.requestedBy.keyPrefix}</span> },
           { label: "Версия заявки", value: String(request.rowVersion) },
@@ -260,7 +256,7 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
 }) {
   const limit = pageLabel ? 200 : 50;
   const query = useAgentHydrationRequests({ ...(state === "all" ? {} : { state }), limit });
-  const { data, isLoading, isError } = query;
+  const { data, isError } = query;
   const decide = useDecideAgentHydrationRequest();
   const [drafts, setDrafts] = useState<Record<string, ReviewedHydrationDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -315,41 +311,41 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
   const stateLabel = HYDRATION_STATE_FILTERS.find((entry) => entry.value === state)?.label ?? "";
 
   return (
-    <section className="card" aria-labelledby="agent-requests-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="agent-requests-title" className="card-title">
-            Заявки агентов {data && <span className="hub-count">{items.length}{all.length >= limit ? "+" : ""}</span>}
-          </h2>
-          <p className="card-description sys-measure">Чтение OnlyFans требует одобрения и расходует кредиты.</p>
-        </div>
-        {filterControl}
-      </div>
+    <Card
+      padding="none"
+      title={<>Заявки агентов {data && <span className="hub-count">{items.length}{all.length >= limit ? "+" : ""}</span>}</>}
+      description="Чтение OnlyFans требует одобрения и расходует кредиты."
+      actions={filterControl}
+      footer={all.length >= limit
+        ? pageLabel
+          ? `Показаны первые ${limit} заявок состояния «${stateLabel}»: на ${pageLabel} могут быть ещё.`
+          : `Показаны первые ${limit} заявок. Чтобы увидеть остальные, выберите другое состояние.`
+        : undefined}
+    >
       {isError && data && (
-        <div className="card-body">
-          <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
+        <div className="ui-card__body">
+          {/* Not a QueryNotice: it also says that decisions wait. */}
+          <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => void query.refetch()}>Повторить</Button>}>
             {staleDataText(query.dataUpdatedAt)} Решения на паузе, пока список не обновится.
           </Notice>
         </div>
       )}
-      {isLoading && !data ? (
-        <TableSkeleton rows={4} columns={4} />
-      ) : !data ? (
-        <NoAnswerPanel retry={query.refetch} />
+      {!data ? (
+        query.isLoading ? <TableSkeleton rows={4} columns={4} /> : <ErrorState onRetry={query.refetch} />
       ) : items.length === 0 ? (
         pageLabel ? (
-          <StatusPanel
+          <EmptyState
             title={`На ${pageLabel} заявок в этом состоянии нет`}
-            action={<button type="button" className="btn btn-sm" onClick={onShowAllPages}>Показать все страницы</button>}
+            action={<Button size="sm" onClick={onShowAllPages}>Показать все страницы</Button>}
           />
         ) : state === "requested" ? (
-          <StatusPanel title="Заявок, ждущих решения, нет" description="Заявки Fansly идут сами, заявки OnlyFans появятся, когда агент их подаст." />
+          <EmptyState title="Заявок, ждущих решения, нет">Заявки Fansly идут сами, заявки OnlyFans появятся, когда агент их подаст.</EmptyState>
         ) : (
-          <StatusPanel title="Заявок в этом состоянии нет" />
+          <EmptyState title="Заявок в этом состоянии нет" />
         )
       ) : (
-        <div className="table-wrap">
-          <table className="data-table hub-records sys-hydration">
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-records sys-hydration">
             <thead>
               <tr>
                 <th>Состояние</th>
@@ -367,14 +363,14 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
                 const toggle = () => setOpened(isOpen ? "" : request.requestRef);
                 return (
                   <Fragment key={request.requestRef}>
-                    <tr className="sys-click-row" data-hydration-request={request.requestRef} onClick={toggle}>
+                    <tr className="sys-click-row" onClick={toggle}>
                       <td className="status-col">
                         <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={toggle} />
                         {word ? <StatusBadge status={word} /> : request.state}
                       </td>
                       <td data-cell="wide">
                         <Link to={buildPageRoute(request.pageLabel)} className="sys-row-link">{request.pageLabel}</Link>
-                        <span className="text-ink-2"> {platformName(request.platform)}</span>
+                        <span className="text-ink-2"> {platformWord(request.platform)}</span>
                         <span className="cell-second">чат {request.conversationRef}</span>
                       </td>
                       <td data-field="Что просит" data-cell="wide">
@@ -384,7 +380,7 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
                       <td data-field="Подана" data-cell="wide" className="sys-col-opened"><WhenCell at={request.createdAt} /></td>
                       <td data-cell="action" className="sys-actions" onClick={(event) => event.stopPropagation()}>
                         {decidable && !isOpen && (
-                          <button type="button" className="btn btn-sm" onClick={() => setOpened(request.requestRef)}>Решить</button>
+                          <Button size="sm" onClick={() => setOpened(request.requestRef)}>Решить</Button>
                         )}
                       </td>
                     </tr>
@@ -427,40 +423,43 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
           </table>
         </div>
       )}
-      {data && pageLabel && all.length >= limit && (
-        <p className="card-footer">Показаны первые {limit} заявок состояния «{stateLabel}»: на {pageLabel} могут быть ещё.</p>
+      {confirming && (
+        <ApproveConfirm
+          request={confirming}
+          draft={draftFor(confirming)}
+          isPending={decide.isPending}
+          onConfirm={() => void submit(confirming, "approve").finally(() => setConfirming(null))}
+          onClose={() => setConfirming(null)}
+        />
       )}
-      {data && !pageLabel && all.length >= limit && (
-        <p className="card-footer">Показаны первые {limit} заявок. Чтобы увидеть остальные, выберите другое состояние.</p>
-      )}
+    </Card>
+  );
+}
 
-      {confirming && (() => {
-        const draft = draftFor(confirming);
-        return (
-          <ConfirmModal
-            title={`Одобрить заявку на ${confirming.pageLabel}?`}
-            message="Hub прочитает старую переписку через OnlyFans API."
-            facts={[
-              { label: "Куда", value: `${confirming.pageLabel}, ${platformName(confirming.platform)}, чат ${confirming.conversationRef}` },
-              { label: "Что именно", value: targetText(confirming).replace("Догрузить", "догрузить") },
-              { label: "Сколько стоит", value: `до ${draft.maxCredits} ${creditsWord(draft.maxCredits)}, ${draft.maxCalls} ${ruPlural(draft.maxCalls, "запрос", "запроса", "запросов")}, ${draft.maxPages} ${ruPlural(draft.maxPages, "порция", "порции", "порций")}` },
-              { label: "Когда", value: `одобрение действует ${draft.expiresInHours} ч` },
-              { label: "Кто увидит", value: draft.allowMarkRead ? "фан увидит, что чат прочитан" : "отметка «прочитано» запрещена" },
-              { label: "Отменить", value: "нельзя, когда чтение началось" },
-            ]}
-            confirmLabel={approveLabel(draft)}
-            pendingLabel="Одобряем…"
-            tone="primary"
-            isPending={decide.isPending}
-            onConfirm={() => {
-              const request = confirming;
-              void submit(request, "approve").finally(() => setConfirming(null));
-            }}
-            onClose={() => setConfirming(null)}
-          />
-        );
-      })()}
-    </section>
+function ApproveConfirm({ request, draft, ...rest }: {
+  request: AgentHydrationRequest;
+  draft: DecisionDraft;
+  isPending: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Confirm
+      title={`Одобрить заявку на ${request.pageLabel}?`}
+      message="Hub прочитает старую переписку через OnlyFans API."
+      facts={[
+        { label: "Куда", value: `${request.pageLabel}, ${platformWord(request.platform)}, чат ${request.conversationRef}` },
+        { label: "Что именно", value: targetText(request).replace("Догрузить", "догрузить") },
+        { label: "Сколько стоит", value: `до ${draft.maxCredits} ${creditsWord(draft.maxCredits)}, ${draft.maxCalls} ${ruPlural(draft.maxCalls, "запрос", "запроса", "запросов")}, ${draft.maxPages} ${ruPlural(draft.maxPages, "порция", "порции", "порций")}` },
+        { label: "Когда", value: `одобрение действует ${draft.expiresInHours} ч` },
+        { label: "Кто увидит", value: draft.allowMarkRead ? "фан увидит, что чат прочитан" : "отметка «прочитано» запрещена" },
+        { label: "Отменить", value: "нельзя, когда чтение началось" },
+      ]}
+      confirmLabel={approveLabel(draft)}
+      pendingLabel="Одобряем…"
+      tone="primary"
+      {...rest}
+    />
   );
 }
 
@@ -480,16 +479,17 @@ function DecisionForm({ request, draft, error, attempt, pending, listFailed, ofa
 }) {
   const approvable = hydrationRequestTakesApproval(request);
   const changed = !hydrationDraftMatches(draft, request);
+  const locked = pending || Boolean(attempt);
   const approvalError = hydrationApprovalError(draft);
   // The OnlyFans API reads the history: while it is off, approving waits; rejecting works.
   const vendorBlock = approvable && request.platform === "onlyfans" ? ofapiBlock : null;
   return (
-    <div className="sys-decision">
+    <div className="grid gap-4">
       {changed && (
         <Notice
           tone="warning"
           role="alert"
-          action={<button type="button" disabled={pending || listFailed || Boolean(attempt)} className="btn btn-sm" onClick={onReviewed}>Проверено, оставить лимиты</button>}
+          action={<Button size="sm" disabled={locked || listFailed} onClick={onReviewed}>Проверено, оставить лимиты</Button>}
         >
           Заявка изменилась после того, как вы начали решение. Лимиты сохранены; проверьте заявку и заново решите про отметку «прочитано».
         </Notice>
@@ -497,52 +497,45 @@ function DecisionForm({ request, draft, error, attempt, pending, listFailed, ofa
       {!approvable && (
         <p className="text-ink-2">Историю этой страницы загружает сбор данных Fansly, одобрять здесь нечего. Ждущую заявку можно отклонить.</p>
       )}
-      <fieldset disabled={pending || Boolean(attempt)} className="sys-decision-fields">
+      <fieldset disabled={locked} className="grid min-w-0 gap-4">
         {approvable && (
           <>
-            <Disclosure label="Изменить лимиты">
-              <div className="sys-caps">
+            <Disclosure summary="Изменить лимиты">
+              <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
                 <CapInput label="Лимит запросов" value={draft.maxCalls} min={1} max={500} onChange={(value) => setDraft({ maxCalls: value })} />
                 <CapInput label="Лимит порций" value={draft.maxPages} min={1} max={500} onChange={(value) => setDraft({ maxPages: value })} />
                 <CapInput label="Лимит кредитов" value={draft.maxCredits} min={0} max={100000} onChange={(value) => setDraft({ maxCredits: value })} />
                 <CapInput label="Действует, ч" value={draft.expiresInHours} min={1} onChange={(value) => setDraft({ expiresInHours: value })} />
               </div>
-              <p>
+              <p className="mt-2 text-ink-2">
                 Сейчас: до {draft.maxCalls} {ruPlural(draft.maxCalls, "запроса", "запросов", "запросов")}, {draft.maxPages} {ruPlural(draft.maxPages, "порции", "порций", "порций")} и {draft.maxCredits} {creditsWord(draft.maxCredits)}; одобрение действует {draft.expiresInHours} ч.
               </p>
             </Disclosure>
-            <label className="sys-check">
-              <input type="checkbox" checked={draft.allowMarkRead} onChange={(event) => setDraft({ allowMarkRead: event.target.checked })} />
-              <span>Разрешить отметить этот чат прочитанным на площадке: чтение истории может это сделать, и фан это увидит</span>
-            </label>
+            <Checkbox
+              label="Разрешить отметить этот чат прочитанным на площадке: чтение истории может это сделать, и фан это увидит"
+              checked={draft.allowMarkRead}
+              disabled={locked}
+              onChange={(allowMarkRead) => setDraft({ allowMarkRead })}
+            />
           </>
         )}
-        <label className="block sys-measure">
-          <span className="field-label">Причина (обязательна для отказа)</span>
-          <input type="text" value={draft.reason} maxLength={1000} onChange={(event) => setDraft({ reason: event.target.value })} className="input" />
-        </label>
+        <Field label="Причина (обязательна для отказа)" className="max-w-[680px]">
+          {(control) => <TextInput {...control} value={draft.reason} maxLength={1000} onChange={(event) => setDraft({ reason: event.target.value })} />}
+        </Field>
       </fieldset>
       <div className="sys-decision-buttons">
         {approvable && (
-          <button
-            type="button"
-            disabled={pending || listFailed || changed || approvalError !== null || Boolean(attempt) || vendorBlock !== null}
+          <Button
+            variant="primary"
+            disabled={locked || listFailed || changed || approvalError !== null || vendorBlock !== null}
             title={vendorBlock ?? undefined}
             onClick={onApprove}
-            className="btn btn-primary"
           >
             {approveLabel(draft)}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          disabled={pending || listFailed || changed || !draft.reason.trim() || Boolean(attempt)}
-          onClick={onReject}
-          className="btn"
-        >
-          Отклонить
-        </button>
-        {vendorBlock !== null && <span className="text-ink-2">{vendorBlock === OFAPI_OFF_REASON ? OFAPI_OFF_REASON : vendorBlock}</span>}
+        <Button disabled={locked || listFailed || changed || !draft.reason.trim()} onClick={onReject}>Отклонить</Button>
+        {vendorBlock !== null && <span className="text-ink-2">{vendorBlock}</span>}
       </div>
       {approvable && approvalError && <p className="sys-error">{approvalError}</p>}
       {error && <p role="alert" className="sys-error">{error}</p>}
@@ -553,9 +546,9 @@ function DecisionForm({ request, draft, error, attempt, pending, listFailed, ofa
             : `Решение отправлено (${attempt.body.decision === "approve" ? "одобрение" : "отказ"}); его лимиты и срок зафиксированы, пока не известен итог.`}
           <p className="break-words">{frozenHydrationDecisionSummary(attempt.body)}</p>
           {!attempt.confirmed && error && (
-            <button type="button" disabled={pending || listFailed} className="btn btn-sm mt-2" onClick={() => onRepeat(attempt.body.decision)}>
+            <Button size="sm" className="mt-2" disabled={pending || listFailed} onClick={() => onRepeat(attempt.body.decision)}>
               Повторить {attempt.body.decision === "approve" ? "то же одобрение" : "тот же отказ"}
-            </button>
+            </Button>
           )}
         </div>
       )}

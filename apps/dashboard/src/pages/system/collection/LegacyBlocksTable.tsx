@@ -1,11 +1,8 @@
 import { Fragment, useState } from "react";
 import type { SyncBlocksPage, SyncBlockStatus } from "@agency_hub_core/contracts";
-import { toast } from "sonner";
 import { useAdminSyncBlockPause, useAdminSyncBlockReset, useAdminSyncBlockResume, useAdminSyncBlockTrigger } from "@/api/adminSync";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Card, Confirm, Disclosure, Menu, type MenuAction, StatusBadge, toast } from "@agency_hub_core/ui";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import { SyncBlockProgress } from "@/pages/settings/sync/SyncBlockRow";
 import { getSyncBlockActionPresentation } from "@/pages/settings/sync/SyncBlockActions";
@@ -45,74 +42,58 @@ function legacyWord(block: SyncBlockStatus, ofapi: OfapiStatus): StatusWord | nu
   }
 }
 
+const LEVERS = {
+  trigger: { done: "обновление поставлено в очередь", failed: "Не удалось запустить обновление" },
+  pause: { done: "на паузе", failed: "Не удалось поставить на паузу" },
+  resume: { done: "пауза снята", failed: "Не удалось снять паузу" },
+  reset: { done: "сброшено, загрузка начнётся заново", failed: "Не удалось сбросить" },
+};
+
 /** The levers of an OnlyFans block, behind «…». The requests are the old screen's; «Обновить сейчас» now asks first: it spends credits. */
 function LegacyLevers({ pageLabel, block, blocked }: { pageLabel: string; block: SyncBlockStatus; blocked: string | null }) {
   const [confirm, setConfirm] = useState<"trigger" | "reset" | null>(null);
-  const triggerMut = useAdminSyncBlockTrigger();
-  const pauseMut = useAdminSyncBlockPause();
-  const resumeMut = useAdminSyncBlockResume();
-  const resetMut = useAdminSyncBlockReset();
+  const mutations = {
+    trigger: useAdminSyncBlockTrigger(),
+    pause: useAdminSyncBlockPause(),
+    resume: useAdminSyncBlockResume(),
+    reset: useAdminSyncBlockReset(),
+  };
+  const pending = Object.values(mutations).some((mutation) => mutation.isPending);
   const blockKey = block.block as SyncBlockKey;
   const label = getBlockLabel(blockKey);
-  const anyPending = triggerMut.isPending || pauseMut.isPending || resumeMut.isPending || resetMut.isPending;
   if (block.state === "not_available") return null;
 
-  async function handleTrigger() {
+  async function run(action: keyof typeof LEVERS) {
     try {
-      await triggerMut.mutateAsync({ pageLabel, block: blockKey });
-      toast.success(`${label}: обновление поставлено в очередь`);
+      await mutations[action].mutateAsync({ pageLabel, block: blockKey });
+      toast.success(`${label}: ${LEVERS[action].done}`);
     } catch {
-      toast.error("Не удалось запустить обновление", { duration: Infinity, closeButton: true });
-    }
-    setConfirm(null);
-  }
-  async function handlePause() {
-    try {
-      await pauseMut.mutateAsync({ pageLabel, block: blockKey });
-      toast.success(`${label}: на паузе`);
-    } catch {
-      toast.error("Не удалось поставить на паузу", { duration: Infinity, closeButton: true });
-    }
-  }
-  async function handleResume() {
-    try {
-      await resumeMut.mutateAsync({ pageLabel, block: blockKey });
-      toast.success(`${label}: пауза снята`);
-    } catch {
-      toast.error("Не удалось снять паузу", { duration: Infinity, closeButton: true });
-    }
-  }
-  async function handleReset() {
-    try {
-      await resetMut.mutateAsync({ pageLabel, block: blockKey });
-      toast.success(`${label}: сброшено, загрузка начнётся заново`);
-    } catch {
-      toast.error("Не удалось сбросить", { duration: Infinity, closeButton: true });
+      toastError(LEVERS[action].failed);
     }
     setConfirm(null);
   }
 
   const shown = getSyncBlockActionPresentation(block);
-  const off = blocked !== null;
-  const why = blocked ?? undefined;
-  const items: RowMenuItem[] = [];
+  const disabled = blocked !== null || pending;
+  const title = blocked ?? undefined;
+  const items: MenuAction[] = [];
   if (shown.showTrigger) {
     const busy = block.state === "syncing" || block.state === "backfilling";
-    items.push({ label: SYNC_LEVER_LABELS.trigger, onSelect: () => setConfirm("trigger"), disabled: off || anyPending || busy, title: why, hint: off ? blocked : undefined });
+    items.push({ label: SYNC_LEVER_LABELS.trigger, onSelect: () => setConfirm("trigger"), disabled: disabled || busy, title, note: title });
   }
-  if (shown.showPause) items.push({ label: SYNC_LEVER_LABELS.pause, onSelect: () => void handlePause(), disabled: off || anyPending, title: why });
-  if (shown.showResume) items.push({ label: shown.resumeLabel, onSelect: () => void handleResume(), disabled: off || anyPending, title: why });
+  if (shown.showPause) items.push({ label: SYNC_LEVER_LABELS.pause, onSelect: () => void run("pause"), disabled, title });
+  if (shown.showResume) items.push({ label: shown.resumeLabel, onSelect: () => void run("resume"), disabled, title });
   // The server always refuses a reset of «Сообщения»: it would erase every message of the page.
   if (shown.showReset && block.block !== "messages_history") {
-    items.push({ label: shown.resetLabel, onSelect: () => setConfirm("reset"), disabled: off || anyPending, title: why, danger: true });
+    items.push({ label: shown.resetLabel, onSelect: () => setConfirm("reset"), disabled, title, danger: true });
   }
   if (items.length === 0) return null;
 
   return (
     <div className="sys-actions-inner">
-      <RowMenu label={`Ещё: ${label}`} items={items} />
+      <Menu label={`Ещё: ${label}`} items={items} />
       {confirm === "trigger" && (
-        <ConfirmModal
+        <Confirm
           title={`Обновить «${label}» у ${pageLabel}?`}
           message="Hub пойдёт в OnlyFans API, это тратит кредиты."
           facts={[
@@ -123,19 +104,18 @@ function LegacyLevers({ pageLabel, block, blocked }: { pageLabel: string; block:
           confirmLabel={SYNC_LEVER_LABELS.trigger}
           pendingLabel="Обновляем…"
           tone="primary"
-          initialFocus="cancel"
-          isPending={triggerMut.isPending}
-          onConfirm={() => void handleTrigger()}
+          isPending={mutations.trigger.isPending}
+          onConfirm={() => void run("trigger")}
           onClose={() => setConfirm(null)}
         />
       )}
       {confirm === "reset" && (
-        <ConfirmModal
+        <Confirm
           title={`Сбросить «${label}»?`}
           message={<>{syncResetConfirmText(blockKey, pageLabel)} Новый сбор тратит кредиты OnlyFans API.</>}
           confirmLabel={shown.resetLabel}
-          isPending={resetMut.isPending}
-          onConfirm={() => void handleReset()}
+          isPending={mutations.reset.isPending}
+          onConfirm={() => void run("reset")}
           onClose={() => setConfirm(null)}
         />
       )}
@@ -165,8 +145,8 @@ function LegacyDetail({ block, off }: { block: SyncBlockStatus; off: boolean }) 
       {block.substreams.length > 1 && (
         <div>
           <p className="sys-label">Потоки блока ({block.substreams.length})</p>
-          <div className="table-wrap">
-            <table className="data-table">
+          <div className="ui-table-wrap">
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>Поток</th>
@@ -180,10 +160,10 @@ function LegacyDetail({ block, off }: { block: SyncBlockStatus; off: boolean }) 
                 {block.substreams.map((sub) => (
                   <tr key={sub.stream}>
                     <td className="md:whitespace-nowrap">{syncStreamLabel(sub.stream)}</td>
-                    <td className="muted">{off ? "выключено" : formatSubstreamStateLabel(sub)}</td>
-                    <td className="muted md:whitespace-nowrap">{momentOr(sub.succeededAt)}</td>
-                    <td className="muted md:whitespace-nowrap">{off ? "—" : formatNextTime(sub.nextDueAt) ?? "—"}</td>
-                    <td className="muted md:whitespace-nowrap">{off || sub.cadenceSeconds <= 0 ? "—" : formatCadence(sub.cadenceSeconds)}</td>
+                    <td className="ui-table__muted">{off ? "выключено" : formatSubstreamStateLabel(sub)}</td>
+                    <td className="ui-table__muted md:whitespace-nowrap">{momentOr(sub.succeededAt)}</td>
+                    <td className="ui-table__muted md:whitespace-nowrap">{off ? "—" : formatNextTime(sub.nextDueAt) ?? "—"}</td>
+                    <td className="ui-table__muted md:whitespace-nowrap">{off || sub.cadenceSeconds <= 0 ? "—" : formatCadence(sub.cadenceSeconds)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -192,9 +172,7 @@ function LegacyDetail({ block, off }: { block: SyncBlockStatus; off: boolean }) 
         </div>
       )}
       {server.length > 0 && (
-        <Disclosure label="Подробнее">
-          <p className="text-ink-2" lang="en">{server.join(" · ")}</p>
-        </Disclosure>
+        <Disclosure summary="Подробнее"><p className="text-ink-2" lang="en">{server.join(" · ")}</p></Disclosure>
       )}
     </div>
   );
@@ -205,12 +183,9 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
   const [open, setOpen] = useState<string | null>(null);
   const off = ofapi !== "on";
   return (
-    <section className="card" aria-labelledby="legacy-blocks-title">
-      <div className="card-header">
-        <h2 id="legacy-blocks-title" className="card-title">Что собирается</h2>
-      </div>
-      <div className="table-wrap">
-        <table className={`data-table sys-blocks${off ? " sys-mute" : ""}`}>
+    <Card padding="none" title="Что собирается">
+      <div className="ui-table-wrap">
+        <table className={`ui-table sys-blocks${off ? " sys-mute" : ""}`}>
           <thead>
             <tr>
               <th>Блок</th>
@@ -230,7 +205,7 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
               const description = key === "audience" ? "Подписчики страницы." : getBlockDescription(key);
               return (
                 <Fragment key={key}>
-                  <tr className="sys-click-row" data-sync-block={key} onClick={() => setOpen(isOpen ? null : key)}>
+                  <tr className="sys-click-row" onClick={() => setOpen(isOpen ? null : key)}>
                     <td>
                       <span className="sys-block-name">
                         <RowChevron open={isOpen} label={`${isOpen ? "Свернуть" : "Раскрыть"}: ${getBlockLabel(key)}`} onToggle={() => setOpen(isOpen ? null : key)} />
@@ -247,9 +222,9 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
                         </>
                       )}
                     </td>
-                    <td className="muted"><MomentCell at={block.succeededAt} empty="ещё не было" /></td>
-                    <td className="sys-col-next muted md:whitespace-nowrap">{off ? "—" : formatNextTime(block.nextDueAt) ?? "—"}</td>
-                    <td className="sys-col-cadence muted md:whitespace-nowrap">{off || !first ? "—" : formatCadence(first.cadenceSeconds)}</td>
+                    <td className="ui-table__muted"><MomentCell at={block.succeededAt} empty="ещё не было" /></td>
+                    <td className="sys-col-next ui-table__muted md:whitespace-nowrap">{off ? "—" : formatNextTime(block.nextDueAt) ?? "—"}</td>
+                    <td className="sys-col-cadence ui-table__muted md:whitespace-nowrap">{off || !first ? "—" : formatCadence(first.cadenceSeconds)}</td>
                     <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
                       <LegacyLevers pageLabel={page.pageLabel} block={block} blocked={off ? blocked ?? OFAPI_OFF_REASON : null} />
                     </td>
@@ -265,6 +240,6 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
           </tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }

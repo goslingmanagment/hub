@@ -20,4 +20,3 @@ export function syncStatusWord(summary: SyncUxSummary, platform?: Platform, ofap
   if (summary.state === "off") return COLLECTION_STATUS.attention;
   return COLLECTION_STATUS[summary.state];
 }
-

@@ -1,97 +1,43 @@
 @layer components {
   /* The screen */
-  .stats-notices { display: grid; gap: 8px; }
-  /* Grid items take their content's width otherwise: a wide table would widen the page. */
-  .stats-screen > *, .stats-stack > * { min-width: 0; }
-  .stats-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--hub-gap); }
-  .stats-screen, .stats-stack, .stats-reach {
-    display: grid; grid-template-columns: minmax(0,1fr); gap: var(--hub-gap); min-width: 0;
-  }
-  .stats-stack:has(> .hub-index) section[id] { scroll-margin-block-start: 74px; }
   .hub-screen[data-section="stats"] .section-outside { flex-wrap: wrap; gap: 0 17px; }
-  @media (min-width: 1280px) {
-    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .stats-grid > .stats-wide { grid-column: 1 / -1; }
-  }
   @media (max-width: 520px) {
     .hub-screen[data-section="stats"] .section-outside { width: 100%; justify-content: space-between; gap: 4px; }
     .hub-screen[data-section="stats"] .section-outside .section-tab { font-size: 13px; }
     .hub-screen[data-section="stats"] .section-tabs { row-gap: 0; margin-bottom: 6px; }
-    .hub-screen[data-section="stats"] .page-controls .segmented { order: 1; }
+    .hub-screen[data-section="stats"] .page-controls .ui-seg { order: 1; }
   }
   @media (max-width: 370px) {
-    .hub-screen[data-section="stats"] .page-controls .segment { padding-inline: 5px; min-height: 34px; }
+    .hub-screen[data-section="stats"] .page-controls .ui-seg { height: auto; }
+    .hub-screen[data-section="stats"] .page-controls .ui-seg__item { padding-inline: 5px; min-height: 34px; }
   }
 
   /* Tiles */
-  .stats-strip-heading {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-content: space-between;
-    margin-block: 4px 12px;
-  }
   .stats-strip .stat-meta + .stat-meta { margin-top: 2px; }
-  .stats-quiet-link { color: inherit; text-decoration: none; transition: color 0.15s; }
-  .stats-quiet-link:hover {
-    color: var(--ui-text); text-decoration: underline;
-    text-decoration-color: var(--ui-line-strong); text-underline-offset: 3px;
-  }
-  .stats-check-note { display: block; margin-top: 2px; color: var(--ui-text-2); }
-  .stat .stats-check-note:first-child { margin-top: 0; }
-  a.stat { color: inherit; }
   .stats-part { white-space: nowrap; }
-  .stats-check-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
-  .stats-check-line .stats-check-note { display: inline; margin-top: 0; }
   /* Money: the tiles and, under them, the refunds' own line */
   .stats-money-block { display: grid; gap: 8px; min-width: 0; }
   .stats-refund-line {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 24px;
-    border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg); background: var(--ui-surface);
-    font-size: 14px; line-height: 20px; color: var(--ui-text-2); font-variant-numeric: tabular-nums;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px var(--hub-pad);
+    color: var(--ui-text-2);
   }
-  .stats-refund-lead { font-weight: 500; color: var(--ui-text); }
-  .stats-refund-state {
-    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-left: auto;
-  }
-  .stats-refund-state:empty { display: none; }
-  .stats-refund-link { font-size: 14px; line-height: 20px; }
   .stats-money-block .stat[href]:hover { background: var(--ui-accent-soft); }
   .stats-money-block .stat[href] svg { color: var(--ui-accent); }
   .stats-money-block .stat:first-child .stat-value { color: var(--ui-accent); }
 
   /* Cards */
   .stats-card { display: flex; flex-direction: column; }
-  .stats-card > .card-footer { margin-top: auto; }
-  .stats-card-header { align-items: center; }
-  .stats-card-header .card-description { margin-top: 2px; max-width: 640px; }
-  .stats-card-measure { flex: 0 0 auto; max-width: 100%; }
-  .stats-card-measure .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .stats-card-note {
-    display: inline-block; padding-top: 2px; font-size: 14px; line-height: 20px; color: var(--ui-text-3);
-  }
-  .stats-chart-table { margin-top: 12px; }
-  .stats-empty { padding-block: 48px; }
-  .stats-rollup { justify-content: flex-start; }
-  /* Skeleton heights of the shapes they stand in for. */
-  .skeleton.stats-skeleton-value { height: 28px; }
-  .skeleton.stats-skeleton-chart { height: 12px; margin-bottom: 0; }
-  .stats-source-bar { padding: 0; margin: 0; border: 0; }
-  .stats-source-pick { display: flex; flex-wrap: wrap; align-items: center; max-width: 100%; gap: 12px; }
-  .stats-source-pick .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .stats-source-label { line-height: 20px; color: var(--ui-text-2); font-weight: 565; font-size: 14px; }
+  .stats-card > .ui-card__foot { margin-top: auto; }
+  .stats-card .ui-card__desc { max-width: 640px; }
   @media (max-width: 639px) {
     /* The share bars are decoration; the numbers beside them are not. */
     .stats-bar-col, .stats-bar-col-sm { display: none; }
     /* A delta breaks between its amount and its percent, never inside either. */
-    .stats-strip .delta { white-space: normal; }
-    .stats-strip .delta > span { white-space: nowrap; }
+    .stats-strip .ui-delta { white-space: normal; }
+    .stats-strip .ui-delta > span { white-space: nowrap; }
     /* A reconciliation badge («Продажи сходятся с Hub») wraps inside its narrow tile, not into the next one. */
-    .stats-strip .badge { white-space: normal; text-align: left; line-height: 1.3; }
-    .stats-card-measure { flex-basis: 100%; }
-    .stats-card-measure .segmented, .stats-source-pick .segmented { flex-wrap: wrap; overflow-x: visible; }
-    .stats-refund-line { flex-direction: column; align-items: flex-start; padding: 12px 16px; }
-    .stats-refund-state { margin-left: 0; }
-  }
-  @media (max-width: 767px) {
-    .stats-grid .card-title { font-size: 16.5px; }
+    .stats-strip .ui-badge { height: auto; white-space: normal; text-align: left; line-height: 1.3; }
+    .stats-refund-line { flex-direction: column; align-items: flex-start; }
   }
 
   /* Tables */
@@ -107,39 +53,28 @@
   .stats-cell-sub {
     display: block; font-size: 13px; line-height: 18px; color: var(--ui-text-3); white-space: nowrap;
   }
-  /* A link in a card's corner, where a measure would be. */
-  .stats-card-link { display: inline-block; font-size: 14px; line-height: 20px; white-space: nowrap; }
   /* Tiers: a switched-off tier is quiet, its numbers still read */
   .stats-tier-name { white-space: nowrap; }
   .stats-tier-off > td:first-child { color: var(--ui-text-2); }
   /* Tags: the search over the table */
-  .stats-tags-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 24px 12px; }
-  .stats-search { position: relative; display: block; flex: 0 1 280px; min-width: 0; }
-  .stats-search-icon {
-    position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--ui-text-3);
-    pointer-events: none;
-  }
-  .stats-search-input { padding-left: 36px; }
-  .stats-search-found {
-    font-size: 14px; line-height: 20px; color: var(--ui-text-3); font-variant-numeric: tabular-nums;
-  }
+  .stats-tags-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 var(--hub-pad) 12px; }
   /* A share of the largest value, inside a table cell. */
   .share-bar { height: 6px; width: 100%; border-radius: 2px; background: var(--ui-hover); }
   .share-bar-fill { height: 6px; border-radius: 2px; }
   @media (min-width: 640px) and (max-width: 767px) {
-    .stats-tiers-table.data-table :is(td,th) { padding-inline: 5px; }
+    .stats-tiers-table.ui-table :is(td,th) { padding-inline: 5px; }
     .stats-tiers-table th { font-size: 12px; }
     .stats-tier-name { white-space: normal; overflow-wrap: anywhere; }
   }
   @media (max-width: 639px) {
     /* A card's table fits a phone: closer columns, a long name (a country, a tag) on two lines. */
-    .stats-card .data-table { --stats-edge: 16px; font-size: 14px; }
-    .stats-card .data-table th, .stats-card .data-table td { padding-inline: 8px; }
-    .stats-card .data-table th { white-space: normal; vertical-align: bottom; }
-    .stats-card .data-table th:first-child, .stats-card .data-table td:first-child {
+    .stats-card .ui-table { --stats-edge: 16px; font-size: 14px; }
+    .stats-card .ui-table th, .stats-card .ui-table td { padding-inline: 8px; }
+    .stats-card .ui-table th { white-space: normal; vertical-align: bottom; }
+    .stats-card .ui-table th:first-child, .stats-card .ui-table td:first-child {
       padding-left: var(--stats-edge); white-space: normal;
     }
-    .stats-card .data-table th:last-child, .stats-card .data-table td:last-child { padding-right: var(--stats-edge); }
+    .stats-card .ui-table th:last-child, .stats-card .ui-table td:last-child { padding-right: var(--stats-edge); }
     /* Four numbers to a row on a phone: closer columns, and a long source name («Рекомендации») breaks with a hyphen
        rather than push the money off the screen. */
     .stats-links-table th:not(:first-child):not(:last-child),
@@ -153,17 +88,15 @@
     .stats-links-table th:last-child, .stats-links-table td:last-child { padding-left: 6px; }
     /* A column the tiles above already say, or a secondary one, gives its room to the numbers. */
     .stats-col-wide { display: none; }
-    .stats-card .data-table th:nth-last-child(2):has(+ .stats-col-wide),
-    .stats-card .data-table td:nth-last-child(2):has(+ .stats-col-wide),
-    .stats-card .data-table th:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
-    .stats-card .data-table td:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
-    .stats-card .data-table th:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide),
-    .stats-card .data-table td:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide) {
+    .stats-card .ui-table th:nth-last-child(2):has(+ .stats-col-wide),
+    .stats-card .ui-table td:nth-last-child(2):has(+ .stats-col-wide),
+    .stats-card .ui-table th:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
+    .stats-card .ui-table td:nth-last-child(3):has(+ .stats-col-wide + .stats-col-wide),
+    .stats-card .ui-table th:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide),
+    .stats-card .ui-table td:nth-last-child(4):has(+ .stats-col-wide + .stats-col-wide + .stats-col-wide) {
       padding-right: var(--stats-edge);
     }
     .stats-tier-name { white-space: normal; }
-    .stats-tags-search { padding: 0 16px 12px; }
-    .stats-search { flex-basis: 100%; }
   }
   @media (max-width: 370px) {
     .stats-card .stats-tiers-table { --stats-edge: 5px; }
@@ -171,16 +104,16 @@
   }
   @media (max-width: 1360px) {
     .stats-bar-col-sm { width: 16%; min-width: 48px; }
-    .table-wrap:has(.stats-bar-col-sm) th { white-space: normal; vertical-align: bottom; }
+    .ui-table-wrap:has(.stats-bar-col-sm) th { white-space: normal; vertical-align: bottom; }
   }
 
   /* Income by type */
-  .stats-income-types td.num:not(.muted) { font-weight: 560; }
+  .stats-income-types td.ui-table__num:not(.ui-table__muted) { font-weight: 560; }
   .stats-income-detail { min-width: 0; }
-  .stats-income-detail .card-body { padding-top: 0; }
+  .stats-income-detail .ui-card__body { padding-top: 0; }
   @media (max-width: 470px) {
-    .stats-income-types .data-table { --stats-edge: 0px; }
-    .stats-income-types .data-table, .stats-income-types tbody { display: block; min-width: 0; }
+    .stats-income-types .ui-table { --stats-edge: 0px; }
+    .stats-income-types .ui-table, .stats-income-types tbody { display: block; min-width: 0; }
     .stats-income-types thead {
       position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px;
     }
@@ -188,20 +121,20 @@
       display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center;
       padding: 12px var(--hub-pad); gap: 8px; border-top: 1px solid var(--ui-line-soft);
     }
-    .stats-card .stats-income-types .data-table td {
+    .stats-card .stats-income-types .ui-table td {
       padding: 0; border: 0; width: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere;
       text-align: left;
     }
-    .stats-income-types .data-table td:is(:nth-child(2),:nth-child(4),:nth-child(5)) { text-align: right; }
-    .stats-income-types .data-table td:nth-child(2) { color: var(--ui-text-3); font-size: 12px; }
-    .stats-income-types .data-table td:nth-child(2)::before { content: "Покупок " / ""; }
-    .stats-income-types .data-table td:nth-child(3)::before, .stats-income-types .data-table td:nth-child(4)::before {
+    .stats-income-types .ui-table td:is(:nth-child(2),:nth-child(4),:nth-child(5)) { text-align: right; }
+    .stats-income-types .ui-table td:nth-child(2) { color: var(--ui-text-3); font-size: 12px; }
+    .stats-income-types .ui-table td:nth-child(2)::before { content: "Покупок " / ""; }
+    .stats-income-types .ui-table td:nth-child(3)::before, .stats-income-types .ui-table td:nth-child(4)::before {
       display: block; font-size: 12px; font-weight: 430; color: var(--ui-text-3);
     }
-    .stats-income-types .data-table td:nth-child(3)::before { content: "До комиссии" / ""; }
-    .stats-income-types .data-table td:nth-child(4)::before { content: "После комиссии" / ""; }
-    .stats-income-types tr:not(.row-total):has(> .stats-col-wide:not(.muted)) td:nth-child(2) { display: none; }
-    .stats-income-types tr:not(.row-total) td.stats-col-wide:not(.muted) {
+    .stats-income-types .ui-table td:nth-child(3)::before { content: "До комиссии" / ""; }
+    .stats-income-types .ui-table td:nth-child(4)::before { content: "После комиссии" / ""; }
+    .stats-income-types tr:not(.row-total):has(> .stats-col-wide:not(.ui-table__muted)) td:nth-child(2) { display: none; }
+    .stats-income-types tr:not(.row-total) td.stats-col-wide:not(.ui-table__muted) {
       grid-area: 1/2; display: block; font-size: 12px;
     }
   }
@@ -211,24 +144,21 @@
       padding-right: var(--hub-pad);
     }
     .stats-income-types { border: 1px solid var(--ui-line); border-radius: 12px; }
-    .stats-income-types .data-table :is(th,td) { padding-inline: 9px; font-size: 13px; }
-    .stats-income-types .data-table th { font-size: 12px; }
-    .stats-income-types .data-table th.num { white-space: normal; }
+    .stats-income-types .ui-table :is(th,td) { padding-inline: 9px; font-size: 13px; }
+    .stats-income-types .ui-table th { font-size: 12px; }
+    .stats-income-types .ui-table th.ui-table__num { white-space: normal; }
   }
 
   /* Reach */
   .stats-pick { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
   .stats-pick > button.stat {
-    border-radius: var(--ui-radius-lg); background: var(--ui-surface); border: 1px solid var(--ui-line);
-    box-shadow: var(--hub-shadow); text-align: left; min-width: 0; position: relative; display: flex;
-    flex-direction: column; align-items: flex-start; padding: 17px clamp(15px,1.35vw,22px); gap: 3px;
+    box-shadow: var(--hub-shadow); text-align: left; position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 17px clamp(15px,1.35vw,22px); gap: 3px;
     transition: background .15s, box-shadow .15s, border-color .15s;
   }
   .stats-pick .stat > svg { position: absolute; right: 15px; top: 18px; color: var(--ui-text-3); }
   .stats-pick .stat .stat-label { padding-right: 20px; }
   .stats-pick .stat-value { display: block; font-size: clamp(22px,1.9vw,30px); }
   .stats-pick .stat-meta { margin: 0; font-size: 12.5px; }
-  .stats-pick .stats-meta-quiet { color: var(--ui-text-3); }
   .stats-pick > button:hover { border-color: var(--ui-accent-line); }
   .stats-pick > button[aria-pressed=true] {
     border-color: var(--ui-series-1); box-shadow: 0 0 0 .5px var(--ui-series-1), var(--hub-shadow);
@@ -251,7 +181,7 @@
   .stats-rates .stat:last-child { padding-bottom: 0; }
   .stats-rates .stat-label { font-size: 13px; }
   .stats-rates .stat-value { font-size: 22px; margin: 0; line-height: 1.24; }
-  .stats-rates .stat-meta { margin: 0; font-size: 12.5px; color: var(--ui-text-3); }
+  .stats-rates .stat-meta { margin: 0; font-size: 12.5px; }
   @media (max-width: 1100px) {
     .stats-pick { gap: 9px; }
     .stats-pick .stat > svg { display: none; }
@@ -266,7 +196,7 @@
   @media (max-width: 767px) {
     .stats-pick > button.stat { padding: 12px; }
     .stats-pick .stat-value { font-size: clamp(18px,5vw,22px); }
-    .stats-pick .stat-meta, .stats-pick .stat-label, .stats-pick .delta {
+    .stats-pick .stat-meta, .stats-pick .stat-label, .stats-pick .ui-delta {
       font-size: 12px; line-height: 1.45; white-space: normal;
     }
     .stats-pick .stats-part { white-space: normal; }
@@ -274,9 +204,9 @@
 
   /* Audience */
   .stats-geography { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--hub-gap); }
-  .stats-geography .data-table :is(th,td) { padding-inline: 8px; }
-  .stats-geography .data-table tr > :first-child { padding-left: var(--hub-pad); }
-  .stats-geography .data-table tr > :last-child { padding-right: var(--hub-pad); }
+  .stats-geography .ui-table :is(th,td) { padding-inline: 8px; }
+  .stats-geography .ui-table tr > :first-child { padding-left: var(--hub-pad); }
+  .stats-geography .ui-table tr > :last-child { padding-right: var(--hub-pad); }
   .stats-geography .stats-bar-col { width: 18%; min-width: 46px; }
   @media (min-width: 1320px) {
     .stats-geography { grid-template-columns: minmax(0,.93fr) minmax(0,1.07fr); }

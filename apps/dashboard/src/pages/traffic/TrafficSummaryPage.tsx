@@ -1,14 +1,8 @@
-import { Link } from "react-router";
 import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AgentReportCard } from "@/components/shared/AgentReportCard";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-
-/** The slug the traffic routine publishes its daily summary under. */
-export const TRAFFIC_REPORT_SLUG = "traffic";
+import { EmptyState, ErrorState, LinkButton, QueryNotice, TableSkeleton } from "@agency_hub_core/ui";
 
 /**
  * Трафик → Сводка: the traffic routine's daily summary. traffic-control stays
@@ -16,26 +10,23 @@ export const TRAFFIC_REPORT_SLUG = "traffic";
  * here as a report page, and this screen shows it as it came.
  */
 export function TrafficSummaryPage() {
-  const query = useAgentReport(TRAFFIC_REPORT_SLUG);
-  const { data, error, isLoading, isError, refetch, dataUpdatedAt, isFetching } = query;
+  const { data, error, isLoading, isError, refetch, dataUpdatedAt, isFetching } = useAgentReport("traffic");
 
   if (!data) {
     if (error instanceof KernelApiError && error.status === 404) {
       return (
-        <StatusPanel
-          title="Сводки пока нет"
-          description="Агент трафика ещё не присылал сводку. Она появится здесь после его следующего прогона."
-          action={<Link to="/system/reports" className="btn btn-sm">Все отчёты агентов</Link>}
-        />
+        <EmptyState title="Сводки пока нет" action={<LinkButton size="sm" to="/system/reports">Все отчёты агентов</LinkButton>}>
+          Агент трафика ещё не присылал сводку. Она появится здесь после его следующего прогона.
+        </EmptyState>
       );
     }
-    return isLoading ? <TableSkeleton rows={8} columns={4} /> : <NoAnswerPanel retry={refetch} />;
+    return isLoading ? <TableSkeleton rows={8} columns={4} /> : <ErrorState onRetry={refetch} />;
   }
 
   return (
     <div className="stack">
       <PageHeader fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }}
-        actions={<Link className="btn btn-sm" to="/system/reports">Все отчёты</Link>} />
+        actions={<LinkButton size="sm" to="/system/reports">Все отчёты</LinkButton>} />
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       <AgentReportCard report={data.report} body={data.report.body} now={Date.parse(data.serverNow)} />
     </div>

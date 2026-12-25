@@ -28,11 +28,7 @@ export function rawError(error: unknown): string | undefined {
 
 /** An error stays until it is closed: it is read, not glanced at. */
 export function toastError(text: string): void {
-  toast.error(text, {
-    duration: Number.POSITIVE_INFINITY,
-    action: { label: "Закрыть", onClick: () => undefined },
-    classNames: { actionButton: "btn btn-sm" },
-  });
+  toast.error(text, { duration: Number.POSITIVE_INFINITY });
 }
 
 /** A write's error by its kind: unknown outcome, or the screen's own words. */

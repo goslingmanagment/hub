@@ -1,8 +1,9 @@
 import type { AdminAiSpendResponse } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/shared";
 import { StackedBarChart, type StackedBarChartSeries } from "@/components/shared/StackedBarChart";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { formatAiUsd, formatBusinessDateShort, type UsagePeriod } from "@agency_hub_core/look/format";
+import { Button, EmptyState } from "@agency_hub_core/ui";
 import { anyFeatureLabel, callsWord, sharePct, todayMoscow } from "./aiShared.js";
 
 type Spend = AdminAiSpendResponse;
@@ -66,7 +67,6 @@ function SpendChart({ data, mode }: { data: Spend; mode: UsagePeriod }) {
   }
   return (
     <StackedBarChart
-      title=""
       markers={[...marks.entries()].map(([x, count]) => ({ x, label: `⚙${count}` }))}
       data={rows}
       xKey="x"
@@ -85,21 +85,18 @@ export function AiPeriodBlock({ data, mode, onShowMonth }: { data: Spend; mode: 
   const background = data.breakdowns.branch.find((row) => row.key === "background")?.costMicroUsd ?? 0;
   const empty = total.calls === 0 && total.costMicroUsd === 0;
   return (
-    <section className="card" aria-labelledby="ai-period-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="ai-period-title" className="card-title">Расходы на ИИ</h2>
-        </div>
+    <section className="ui-card" aria-labelledby="ai-period-title">
+      <div className="ui-card__head">
+        <h2 id="ai-period-title" className="ui-card__title">Расходы на ИИ</h2>
       </div>
       {empty ? (
-        <div className="card-body">
-          <div className="empty">
-            <p className="empty-title">За эти дни трат на ИИ нет</p>
-            {mode !== "month" && <div className="empty-actions"><button type="button" className="btn btn-sm" onClick={onShowMonth}>Показать месяц</button></div>}
-          </div>
-        </div>
+        <EmptyState
+          compact
+          title="За эти дни трат на ИИ нет"
+          action={mode !== "month" ? <Button size="sm" onClick={onShowMonth}>Показать месяц</Button> : undefined}
+        />
       ) : (
-        <div className="card-body space-y-6">
+        <div className="ui-card__body space-y-6">
           <StatGrid className="ai-strip">
             <Stat label="Всего" value={formatAiUsd(total.costMicroUsd)} meta={callsWord(total.calls)} />
             {mode !== "day" && (

@@ -56,13 +56,15 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(functi
         }}
         {...rest}
       />
-      <span className="ui-search__end">
-        {value ? (
-          <button type="button" className="ui-search__clear" aria-label="Очистить поиск" title="Очистить поиск" onClick={() => { onChange(""); input.current?.focus(); }}>
-            <X size={14} strokeWidth={2} aria-hidden />
-          </button>
-        ) : slashShortcut ? <Kbd title="Нажмите «/», чтобы искать">/</Kbd> : null}
-      </span>
+      {(value || slashShortcut) && (
+        <span className="ui-search__end">
+          {value ? (
+            <button type="button" className="ui-search__clear" aria-label="Очистить поиск" title="Очистить поиск" onClick={() => { onChange(""); input.current?.focus(); }}>
+              <X size={14} strokeWidth={2} aria-hidden />
+            </button>
+          ) : <Kbd title="Нажмите «/», чтобы искать">/</Kbd>}
+        </span>
+      )}
     </span>
   );
 });

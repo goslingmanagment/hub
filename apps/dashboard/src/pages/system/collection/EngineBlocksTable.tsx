@@ -1,12 +1,9 @@
 import { Fragment, useState } from "react";
 import type { AdminSyncBlockResponse, SyncBlocksPage } from "@agency_hub_core/contracts";
-import { toast } from "sonner";
 import { useAdminSyncBlockPause, useAdminSyncBlockReset, useAdminSyncBlockResume, useAdminSyncBlockTrigger } from "@/api/adminSync";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Button, Card, Confirm, Disclosure, Menu, type MenuAction, Segmented, StatusBadge, toast } from "@agency_hub_core/ui";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
+import { capitalized } from "@agency_hub_core/ui/people/words";
 import { COLLECTION_STATUS } from "@agency_hub_core/ui/statusWords";
 import { SYNC_LEVER_LABELS } from "@/pages/settings/sync/syncVocabulary";
 import {
@@ -74,11 +71,10 @@ function BlockLevers({ pageLabel, block }: { pageLabel: string; block: EngineBlo
     try {
       const response: AdminSyncBlockResponse = await mutations[action].mutateAsync({ pageLabel, block: block.block });
       notify(engineLeverNotice(action, block, response));
-      if (action === "reset") setConfirmRequeue(false);
     } catch {
-      toast.error(LEVER_FAILED[action], { duration: Infinity, closeButton: true });
-      if (action === "reset") setConfirmRequeue(false);
+      toastError(LEVER_FAILED[action]);
     }
+    if (action === "reset") setConfirmRequeue(false);
   }
 
   const lagging = word.word === COLLECTION_STATUS.delayed.word;
@@ -91,7 +87,7 @@ function BlockLevers({ pageLabel, block }: { pageLabel: string; block: EngineBlo
       : buttons.trigger && lagging
         ? "trigger"
         : null;
-  const menu: RowMenuItem[] = [];
+  const menu: MenuAction[] = [];
   if (buttons.trigger && visible !== "trigger") menu.push({ label: SYNC_LEVER_LABELS.trigger, onSelect: () => void run("trigger"), disabled: pending });
   if (buttons.pause) menu.push({ label: buttons.pause.label, onSelect: () => void run("pause"), disabled: pending });
   if (buttons.resume && visible !== "resume") menu.push({ label: buttons.resume.label, onSelect: () => void run("resume"), disabled: pending });
@@ -99,17 +95,17 @@ function BlockLevers({ pageLabel, block }: { pageLabel: string; block: EngineBlo
   return (
     <div className="sys-actions-inner">
       {visible === "requeue" && buttons.requeue && (
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => setConfirmRequeue(true)}>{buttons.requeue.label}</button>
+        <Button size="sm" disabled={pending} onClick={() => setConfirmRequeue(true)}>{buttons.requeue.label}</Button>
       )}
       {visible === "resume" && buttons.resume && (
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => void run("resume")}>{buttons.resume.label}</button>
+        <Button size="sm" disabled={pending} onClick={() => void run("resume")}>{buttons.resume.label}</Button>
       )}
       {visible === "trigger" && (
-        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => void run("trigger")}>{SYNC_LEVER_LABELS.trigger}</button>
+        <Button size="sm" disabled={pending} onClick={() => void run("trigger")}>{SYNC_LEVER_LABELS.trigger}</Button>
       )}
-      {menu.length > 0 && <RowMenu label={`Ещё: ${label}`} items={menu} />}
+      {menu.length > 0 && <Menu label={`Ещё: ${label}`} items={menu} />}
       {confirmRequeue && (
-        <ConfirmModal
+        <Confirm
           title={`Вернуть в работу: ${label}?`}
           message={engineRequeueConfirmText(block, pageLabel)}
           confirmLabel="Вернуть в работу"
@@ -147,7 +143,7 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
       )}
       {attention.length > 0 && (
         <ul className="sys-lines">
-          {attention.map((line) => <li key={line}>{line.charAt(0).toUpperCase() + line.slice(1)}</li>)}
+          {attention.map((line) => <li key={line}>{capitalized(line)}</li>)}
         </ul>
       )}
       {chats && <p>{chats}</p>}
@@ -162,8 +158,8 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
       {block.substreams.length > 1 && (
         <div>
           <p className="sys-label">Потоки блока ({block.substreams.length})</p>
-          <div className="table-wrap">
-            <table className="data-table">
+          <div className="ui-table-wrap">
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>Поток</th>
@@ -180,11 +176,11 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
                     <tr key={substream.stream}>
                       <td className="md:whitespace-nowrap">{engineStreamLabel(substream.stream)}</td>
                       <td>{engineSubstreamStateText(block, substream)}</td>
-                      <td className="muted md:whitespace-nowrap">{momentOr(substream.succeededAt, "ещё не было")}</td>
-                      <td className="muted md:whitespace-nowrap">
+                      <td className="ui-table__muted md:whitespace-nowrap">{momentOr(substream.succeededAt, "ещё не было")}</td>
+                      <td className="ui-table__muted md:whitespace-nowrap">
                         {NOTHING_DUE.has(subState) || substream.nextDueAt === null ? "—" : engineDueText(substream.nextDueAt, now)}
                       </td>
-                      <td className="muted md:whitespace-nowrap">{substream.cadenceSeconds > 0 ? engineCadenceText(substream.cadenceSeconds) : "—"}</td>
+                      <td className="ui-table__muted md:whitespace-nowrap">{substream.cadenceSeconds > 0 ? engineCadenceText(substream.cadenceSeconds) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -194,7 +190,7 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
         </div>
       )}
       {codes.length > 0 && (
-        <Disclosure label="Подробнее">
+        <Disclosure summary="Подробнее">
           <p>Задачи, о которых речь выше: <span className="sys-code">{[...new Set(codes)].join(", ")}</span></p>
         </Disclosure>
       )}
@@ -221,16 +217,23 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
     return next;
   });
   return (
-    <section className="card" aria-labelledby="engine-blocks-title">
-      <div className="card-header">
-        <h2 id="engine-blocks-title" className="card-title">Блоки данных</h2>
-        <Segmented label="Состояние блоков" value={cut} onChange={setCut} options={[
-          { value: "all", label: "Все", count: blocks.length },
-          { value: "attention", label: "С проблемами", count: attention.length },
-        ]} />
-      </div>
-      <div className="table-wrap">
-        <table className="data-table sys-blocks">
+    <Card
+      padding="none"
+      title="Блоки данных"
+      actions={(
+        <Segmented
+          label="Состояние блоков"
+          value={cut}
+          onChange={setCut}
+          options={[
+            { value: "all", label: "Все", count: blocks.length },
+            { value: "attention", label: "С проблемами", count: attention.length },
+          ]}
+        />
+      )}
+    >
+      <div className="ui-table-wrap">
+        <table className="ui-table sys-blocks">
           <thead>
             <tr>
               <th>Блок</th>
@@ -242,13 +245,13 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
             </tr>
           </thead>
           <tbody>
-            {!visible.length && <tr><td colSpan={6} className="muted">Блоков с этим статусом нет.</td></tr>}
+            {!visible.length && <tr><td colSpan={6} className="ui-table__muted">Блоков с этим статусом нет.</td></tr>}
             {visible.map((key) => {
               const block = page.blocks[key];
               const label = engineBlockLabel(key);
               if (!isEngineBlock(block)) {
                 return (
-                  <tr key={key} data-engine-block={key}>
+                  <tr key={key}>
                     <td>
                       <span className="sys-block-name">{label}</span>
                       <span className="cell-second">{engineBlockDescription(key)}</span>
@@ -257,9 +260,9 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
                       <StatusBadge status={COLLECTION_STATUS.attention} bare />
                       <span className="cell-second">{ENGINE_BLOCK_NOT_READ}</span>
                     </td>
-                    <td className="muted">{momentOr(block.succeededAt, "ещё не было")}</td>
-                    <td className="sys-col-next muted">—</td>
-                    <td className="sys-col-cadence muted">—</td>
+                    <td className="ui-table__muted">{momentOr(block.succeededAt, "ещё не было")}</td>
+                    <td className="sys-col-next ui-table__muted">—</td>
+                    <td className="sys-col-cadence ui-table__muted">—</td>
                     <td />
                   </tr>
                 );
@@ -270,7 +273,7 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
               const first = block.intervals[0];
               return (
                 <Fragment key={key}>
-                  <tr data-engine-block={key} className="sys-click-row" onClick={() => toggle(key)}>
+                  <tr className="sys-click-row" onClick={() => toggle(key)}>
                     <td>
                       <span className="sys-block-name">
                         <RowChevron open={isOpen} label={`${isOpen ? "Свернуть" : "Раскрыть"}: ${label}`} onToggle={() => toggle(key)} />
@@ -282,11 +285,11 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
                       <StatusBadge status={word.word} bare />
                       {word.second && <span className="cell-second sys-clamp">{word.second}</span>}
                     </td>
-                    <td className="muted"><MomentCell at={block.succeededAt} empty="ещё не было" /></td>
-                    <td className="sys-col-next muted">
+                    <td className="ui-table__muted"><MomentCell at={block.succeededAt} empty="ещё не было" /></td>
+                    <td className="sys-col-next ui-table__muted">
                       {NOTHING_DUE.has(state) || block.nextDueAt === null ? "—" : engineDueText(block.nextDueAt, now)}
                     </td>
-                    <td className="sys-col-cadence muted md:whitespace-nowrap">{first ? engineCadenceText(first.cadenceSeconds) : "—"}</td>
+                    <td className="sys-col-cadence ui-table__muted md:whitespace-nowrap">{first ? engineCadenceText(first.cadenceSeconds) : "—"}</td>
                     <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
                       <BlockLevers pageLabel={page.pageLabel} block={block} />
                     </td>
@@ -302,6 +305,6 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
           </tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }

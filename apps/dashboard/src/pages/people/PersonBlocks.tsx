@@ -10,10 +10,9 @@ import { ruPlural } from "@agency_hub_core/look/plural";
 import { useDecideProposal, useSettleImportNote, useUpdatePerson } from "./registry";
 
 /**
- * The registry's blocks of a person's card in Hub «Люди» (they were Workboard's «График и условия»): who the person is
- * («Человек»), their narrow rights («Команды и права»), what the import found and what the agents propose (open on
- * «Человек», decided on «История»), and the window that changes the record. Every write is the owner's own edit
- * (`adminPersonUpdate`), audited on the server.
+ * The registry's blocks of a person's card in Hub «Люди»: who the person is («Профиль»), their narrow rights («Команды
+ * и права»), what the import found and what the agents propose (open on «Профиль», decided on «История»), and the
+ * window that changes the record. Every write is the owner's own edit (`adminPersonUpdate`), audited on the server.
  */
 
 // ── what waits for the owner: import notes and proposals ─────────────────────
@@ -24,14 +23,12 @@ export function WaitingBlock({ person, proposals }: { person: RegistryPerson; pr
   const waiting = proposals.filter((one) => one.state === "open");
   if (open.length === 0 && waiting.length === 0) return null;
   return (
-    <div className="registry-waiting">
-      <Card title="Ждут вас" description="Что импорт нашёл не так, как в других источниках, и что предлагают агенты.">
-        <ul className="access-list registry-items">
-          {waiting.map((proposal) => <ProposalRow key={`p${proposal.id}`} proposal={proposal} code={person.code} />)}
-          {open.map(({ note, index }) => <NoteRow key={`n${index}`} code={person.code} index={index} note={note} />)}
-        </ul>
-      </Card>
-    </div>
+    <Card title="Ждут вас" description="Что импорт нашёл не так, как в других источниках, и что предлагают агенты.">
+      <ul className="access-list registry-items">
+        {waiting.map((proposal) => <ProposalRow key={`p${proposal.id}`} proposal={proposal} code={person.code} />)}
+        {open.map(({ note, index }) => <NoteRow key={`n${index}`} code={person.code} index={index} note={note} />)}
+      </ul>
+    </Card>
   );
 }
 
@@ -156,16 +153,16 @@ export function proposalLines(proposal: Pick<Proposal, "change">): string[] {
 
 // ── the person ───────────────────────────────────────────────────────────────
 
-export function PersonBlock({ person, onEdit }: { person: RegistryPerson; onEdit: (() => void) | undefined }) {
+export function PersonBlock({ person, onEdit }: { person: RegistryPerson; onEdit: () => void }) {
   const telegram = [person.telegram.handle ? `@${person.telegram.handle}` : null, person.telegram.userId ? `id ${person.telegram.userId}` : null].filter(Boolean).join(", ");
   const doneSteps = person.onboarding.filter((step) => step.doneAt !== null).length;
   return (
-    <Card title="Данные профиля" actions={onEdit && <Button size="sm" variant="ghost" icon={Pencil} onClick={onEdit}>Изменить</Button>}>
+    <Card title="Данные профиля" actions={<Button size="sm" variant="ghost" icon={Pencil} onClick={onEdit}>Изменить</Button>}>
       <KeyValue
         items={[
           ...(person.state === "left" && person.leftOn ? [{ label: "Дата ухода", value: formatDay(person.leftOn) }] : []),
-          { label: "Telegram", value: telegram || "—" },
-          { label: "Тег отчёта", value: person.telegram.reportTag ?? "—" },
+          { label: "Telegram", value: telegram },
+          { label: "Тег отчёта", value: person.telegram.reportTag },
           ...(person.onboarding.length > 0 ? [{ label: "Оформление", value: `${doneSteps} из ${person.onboarding.length} ${ruPlural(person.onboarding.length, "шага", "шагов", "шагов")}: ${person.onboarding.map((step) => `${step.step}${step.doneAt ? "" : " (нет)"}`).join(", ")}` }] : []),
           ...(person.note ? [{ label: "Заметка", value: person.note }] : []),
         ]}
@@ -180,7 +177,6 @@ const RIGHT_SWITCHES: ReadonlyArray<{ right: RegistryPerson["rights"][number]["r
   // own customs lead is the team record «Ведёт кастомы команды» (TeamRoles.tsx).
   { right: "customs_lead", kind: "human", label: "Кастомы без страницы", hint: "Ведёт заказы кастомов, у которых не известна страница: проверка и отдача в съёмку.", on: "ведёт кастомы без страницы", off: "больше не ведёт кастомы без страницы", held: "Ведёт кастомы без страницы." },
   {
-    // The «Отчёт» board (package R): the person hands their shift in on the board (shifts begun after the switch).
     right: "submits_shift", kind: "human", label: "Сдаёт смену доской", hint: "Кнопка «Отчёт» в ChatGoose: смена сдаётся доской и подтверждается после проверки. Для смен, начатых после включения.",
     on: "сдаёт смену доской", off: "больше не сдаёт смену доской", held: "Сдаёт смену доской.",
   },
@@ -207,23 +203,27 @@ export function RightsBlock({ person }: { person: RegistryPerson }) {
   };
   return (
     <Card title="Права" description="Узкие права рядом с ролью.">
-      {applicable.length > 0 ? <div className="registry-rights">{applicable.map((right) => (
-        <Switch
-          key={right.right}
-          label={right.label}
-          hint={right.hint}
-          checked={held.has(right.right)}
-          pending={update.isPending}
-          onChange={(on) => toggle(right, on)}
-        />
-      ))}</div> : (
+      {applicable.length > 0 ? (
+        <div className="registry-rights">
+          {applicable.map((right) => (
+            <Switch
+              key={right.right}
+              label={right.label}
+              hint={right.hint}
+              checked={held.has(right.right)}
+              pending={update.isPending}
+              onChange={(on) => toggle(right, on)}
+            />
+          ))}
+        </div>
+      ) : (
         <p className="access-text">{RIGHT_SWITCHES.filter((right) => held.has(right.right)).map((right) => right.held).join(" ") || "Узких прав нет."}</p>
       )}
     </Card>
   );
 }
 
-// ── the windows of change
+// ── the window that changes the record ───────────────────────────────────────
 
 export function PersonModal({ person, onClose }: { person: RegistryPerson; onClose: () => void }) {
   const update = useUpdatePerson(person.code);

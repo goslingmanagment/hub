@@ -1,5 +1,5 @@
 import type { useDashboardShell } from "@/components/layout/DashboardShellContext";
-import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
+import { PLATFORM_WORDS } from "@agency_hub_core/look/words";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { matches, METRICS } from "./report";
 import { FIELDS } from "./fanslyReport";
@@ -32,7 +32,7 @@ export function groupPages(pages: Account[]): Model[] {
 export function visibleModels(models: Model[], platform: string, search: string): Model[] {
   return models.flatMap((model) => {
     const pages = model.pages.filter((page) => (!platform || page.platform === platform)
-      && matches(search, model.name, model.slug, page.label, accountName(page), PLATFORM_WORD[page.platform]));
+      && matches(search, model.name, model.slug, page.label, accountName(page), PLATFORM_WORDS[page.platform]));
     return pages.length ? [{ ...model, pages }] : [];
   });
 }

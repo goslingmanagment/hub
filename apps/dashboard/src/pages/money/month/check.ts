@@ -11,7 +11,7 @@ import { millsToWholeCents } from "@agency_hub_core/shared";
  *   the ledger's own cut is a discrepancy in a month that goes on too (a page that fell out of the ledger's sync),
  *   never «the hour of lag».
  */
-export type MonthCheck =
+type MonthCheck =
   | { kind: "equal" }
   | { kind: "equal_so_far"; cut: string }
   | { kind: "differs"; deltaMills: number; cut: string | null };

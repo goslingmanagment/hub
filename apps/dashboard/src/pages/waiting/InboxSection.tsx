@@ -260,9 +260,9 @@ export function InboxSection({ section, items, now, context, proposals, onShowAl
         <Icon size={18} aria-hidden />
         <h2 id={`queue-${section}`}>{SECTION_NAMES[section]}</h2>
         <span className="queue-size">{inboxCount(items)}</span>
-        {onShowAll && <button type="button" className="link" onClick={onShowAll}>Всё важное</button>}
+        {onShowAll && <button type="button" className="ui-link" onClick={onShowAll}>Всё важное</button>}
       </header>
-      <div className="card queue-sheet">
+      <div className="ui-card queue-sheet">
         {topicsOf(items).map(({ key, ...topic }) => <Topic key={key} {...topic} now={now} context={context} proposals={proposals} />)}
       </div>
     </section>

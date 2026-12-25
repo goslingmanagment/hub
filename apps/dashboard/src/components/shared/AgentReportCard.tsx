@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-
+import { Segmented, StatusBadge } from "@agency_hub_core/ui";
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
 import { Markdown } from "@agency_hub_core/ui/components/Markdown";
 import { moscowDayOf } from "@agency_hub_core/look/moscow";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAgo, formatDateTimeMsk, formatTimeMsk } from "@agency_hub_core/look/format";
 import { AGENT_REPORT_STATUS } from "@agency_hub_core/ui/statusWords";
 
@@ -25,12 +23,12 @@ export const AGENT_REPORT_SECTION_WORD: Readonly<Record<AgentReportSection, stri
 };
 
 /** «в 09:40 по Москве» today, «11 нояб., 09:40 по Москве» before. */
-export function reportMoment(at: string, now: number): string {
+function reportMoment(at: string, now: number): string {
   return moscowDayOf(at) === moscowDayOf(now) ? `в ${formatTimeMsk(at)}` : formatDateTimeMsk(at);
 }
 
 /** «Обновлено в 09:40 по Москве, 3 ч назад». */
-export function reportPublishedLine(report: Pick<AgentReportMeta, "publishedAt">, now: number): string {
+function reportPublishedLine(report: Pick<AgentReportMeta, "publishedAt">, now: number): string {
   return `Обновлено ${reportMoment(report.publishedAt, now)}, ${formatAgo(report.publishedAt, now)}`;
 }
 
@@ -56,23 +54,23 @@ export function AgentReportCard({ report, body, now, titled = true }: {
     !titled && heading.trim() === report.title.trim() ? "" : line);
   const by = report.publishedBy === null ? null : `агент «${report.publishedBy.name}»`;
   return (
-    <section className="card hub-report min-w-0" aria-label={titleOnCard ? undefined : report.title} aria-labelledby={titleOnCard ? `report-${report.slug}` : undefined}>
-      <header className="card-header">
+    <section className="ui-card hub-report min-w-0" aria-label={titleOnCard ? undefined : report.title} aria-labelledby={titleOnCard ? `report-${report.slug}` : undefined}>
+      <header className="ui-card__head">
         <div className="min-w-0">
-          {titleOnCard && <h2 id={`report-${report.slug}`} className="card-title">{report.title}</h2>}
-          <p className="card-description">
+          {titleOnCard && <h2 id={`report-${report.slug}`} className="ui-card__title">{report.title}</h2>}
+          <p className="ui-card__desc">
             {reportPublishedLine(report, now)}
             {by && ` · ${by}`}
           </p>
           {report.stale && report.staleAt !== null && report.validHours !== null && (
-            <p className="card-description">
+            <p className="ui-card__desc">
               Агент обновляет страницу каждые {report.validHours} ч: новая должна была прийти {reportMoment(report.staleAt, now)}.
             </p>
           )}
         </div>
         {report.stale && <StatusBadge status={AGENT_REPORT_STATUS.stale} />}
       </header>
-      <div className="card-body">
+      <div className="ui-card__body">
         {narrow && (
           <div className="hub-report-modes">
             <Segmented label="Вид таблиц в отчёте" value={layout} onChange={setLayout}

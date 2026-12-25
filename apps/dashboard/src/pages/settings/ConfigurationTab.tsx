@@ -1,18 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
-import { Search, RefreshCw, X } from "lucide-react";
-import { Link, useInRouterContext, useLocation, useParams } from "react-router";
+import { RefreshCw, X } from "lucide-react";
+import { Link, useLocation } from "react-router";
 import type { ConfigItem, ConfigViewResponse } from "@agency_hub_core/contracts";
 import { useAdminConfig } from "@/api/adminConfig";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Badge, Button, Card, Disclosure, EmptyState, ErrorState, Notice, SearchInput, Segmented, Select } from "@agency_hub_core/ui";
 import { formatAiUsd, formatCount, formatDateTime } from "@agency_hub_core/look/format";
-import { CONFIG_COPY_RU, SUBSYSTEM_COPY_RU } from "@/pages/settings/configCopyRu";
-import { findHubFeature, featureReturnHref, type HubFeature } from "./featureCatalog.js";
+import { CONFIG_COPY_RU, SUBSYSTEM_COPY_RU } from "./configCopyRu.js";
+import type { HubFeature } from "./featureCatalog.js";
 import { CONFIG_MODE_CHOICES, humanConfigValue } from "./configurationChoices.js";
-
 import { ConfigEditor, BooleanConfigEditor, liveEditorKind } from "./ConfigurationEditors.js";
-import { CONFIG_FILTERS, CONFIG_SUBSYSTEM_LABELS, configRiskBadges, configSubsystemOrder, matchesConfigFilter, matchesConfigSearch, runningDiffersFromDefault, type ConfigFilter } from "./configurationView.js";
+import { CONFIG_FILTERS, CONFIG_SUBSYSTEM_LABELS, configRiskBadges, configSubsystemOrder, HUB_ROLE_LABELS, matchesConfigFilter, matchesConfigSearch, runningDiffersFromDefault, type ConfigFilter } from "./configurationView.js";
 
 function formatScalar(value: string | number | boolean | null): string {
   if (value === null) return "—";
@@ -28,13 +26,6 @@ function settingTitle(item: ConfigItem): string {
   return CONFIG_COPY_RU[item.key]?.title ?? item.label;
 }
 
-const ROLE_LABELS: Record<string, string> = { api: "Интерфейс", worker: "Обработка данных", scheduler: "Расписание", sync: "Сбор данных" };
-
-/** `tone` is a ui.css badge modifier ("badge-warning", …) or "" for neutral. */
-function Badge({ tone, children }: { tone: string; children: ReactNode }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
-}
-
 const ROLE_STATUS_RU: Record<string, string> = {
   active: "активен",
   stale: "устарел",
@@ -43,12 +34,23 @@ const ROLE_STATUS_RU: Record<string, string> = {
   missing: "нет данных",
 };
 
+function featureRank(feature: HubFeature, item: ConfigItem): number {
+  const index = feature.keys.indexOf(item.key);
+  return index < 0 ? feature.keys.length : index;
+}
+
 // Sort within a subsystem so the actionable (editable) rows surface to the top, then
 // plain read-only, then secrets — without losing subsystem grouping.
 function rowRank(item: ConfigItem): number {
   if (item.editability === "editable" && item.runtimeApply !== "none") return 0;
   if (item.secret) return 2;
   return 1;
+}
+
+function SecretState({ state }: { state: ConfigItem["running"][number]["state"] }) {
+  if (state === "set") return <Badge tone="success">задан</Badge>;
+  if (state === "unknown") return <Badge tone="warning">нет данных</Badge>;
+  return <Badge>не задан</Badge>;
 }
 
 export function RunningCell({ item, friendly = false }: { item: ConfigItem; friendly?: boolean }) {
@@ -60,8 +62,6 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
   }
 
   if (item.secret || item.running[0]?.masked) {
-    const stateTone = (state: string | null) =>
-      state === "set" ? "badge-success" : state === "unknown" ? "badge-warning" : "";
     // When live processes disagree on set/unset, show each one — a key set in api
     // but unset in worker is an operationally important drift.
     if (item.drift || item.running.some((running) => running.state === "unknown")) {
@@ -69,15 +69,14 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
         <div className="flex flex-col gap-0.5">
           {item.running.map((r) => (
             <span key={`${r.role}:${r.instanceId}`} className="text-13">
-              <span className="text-ink-3">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
-              <Badge tone={stateTone(r.state)}>{r.state === "set" ? "задан" : r.state === "unknown" ? "нет данных" : "не задан"}</Badge>
+              <span className="text-ink-3">{HUB_ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
+              <SecretState state={r.state} />
             </span>
           ))}
         </div>
       );
     }
-    const state = item.running[0]?.state ?? "unset";
-    return <Badge tone={stateTone(state)}>{state === "set" ? "задан" : state === "unknown" ? "нет данных" : "не задан"}</Badge>;
+    return <SecretState state={item.running[0]!.state} />;
   }
 
   // An instance reporting under an older/mismatched snapshot shape shows as "unknown
@@ -89,7 +88,7 @@ export function RunningCell({ item, friendly = false }: { item: ConfigItem; frie
       <div className="flex flex-col gap-0.5">
         {item.running.map((r) => (
           <span key={`${r.role}:${r.instanceId}`} className="text-13">
-            <span className="text-ink-3">{ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
+            <span className="text-ink-3">{HUB_ROLE_LABELS[r.role] ?? r.role}:</span>{" "}
             {r.state === "unknown" ? (
               <span className="text-warn-text">Нет актуального значения</span>
             ) : (
@@ -125,58 +124,39 @@ function SettingLabel({ item }: { item: ConfigItem }) {
         {configRiskBadges(item).map((badge) => <Badge key={badge.text} tone={badge.tone}>{badge.text}</Badge>)}
       </div>
       {item.destructive && <p className="mt-1 text-13 text-ink-2">Снижение или очистка безвозвратно удаляет данные.</p>}
-      <details className="help mt-2">
-        <summary aria-label={`Подробнее: ${settingTitle(item)}`}>Подробнее</summary>
-        <div className="help-body">
-          {copy?.long && <p>{copy.long}</p>}
-          {item.costWarning && <p className="text-warn-text">{copy?.warning ?? item.costWarning}</p>}
-          <details className="help">
-            <summary>Подробнее</summary>
-            <div className="help-body text-13">
-              <p>{item.label}</p>
-              {item.note && <p>{item.note}</p>}
-              <div className="break-all font-mono">{item.envName}</div>
-              {runningDiffersFromDefault(item) && <p>Исходное значение программы: <span className="font-mono">{item.default}</span>. Настройка сервера может отличаться.</p>}
-            </div>
-          </details>
-        </div>
-      </details>
+      <Disclosure className="mt-2" summary={<>Подробнее<span className="sr-only">: {settingTitle(item)}</span></>}>
+        {copy?.long && <p>{copy.long}</p>}
+        {item.costWarning && <p className="text-warn-text">{copy?.warning ?? item.costWarning}</p>}
+        <Disclosure summary="Подробнее">
+          <p>{item.label}</p>
+          {item.note && <p>{item.note}</p>}
+          <p className="break-all font-mono">{item.envName}</p>
+          {runningDiffersFromDefault(item) && <p>Исходное значение программы: <span className="font-mono">{item.default}</span>. Настройка сервера может отличаться.</p>}
+        </Disclosure>
+      </Disclosure>
     </>
   );
 }
 
-function SettingRow({ item, friendly = false, alwaysConfirm = false }: { item: ConfigItem; friendly?: boolean; alwaysConfirm?: boolean }) {
-  // Number/string live keys get the scalar editor; boolean live keys get the
-  // on/off switch. Other kinds stay read-only — see liveEditorKind.
+/** `ofFeature`: a row of the feature this screen is about. Its page lists are ticks, and its switches always ask a second press. */
+function SettingRow({ item, ofFeature }: { item: ConfigItem; ofFeature: boolean }) {
   const editorKind = liveEditorKind(item);
-
+  const unit = CONFIG_COPY_RU[item.key]?.unit;
   return (
-    <div
-      id={`config-${item.key}`}
-      tabIndex={-1}
-      className="config-setting"
-    >
-      <div className="config-setting-main">
-        <SettingLabel item={item} />
-      </div>
+    <div id={`config-${item.key}`} tabIndex={-1} className="config-setting">
+      <div className="min-w-0"><SettingLabel item={item} /></div>
       <div className="config-setting-control">
         <div className="config-setting-current">
-          <span>Сейчас:</span><RunningCell item={item} friendly={friendly} />
-          {CONFIG_COPY_RU[item.key]?.unit && !isMicroDollars(item.key) && <span>{CONFIG_COPY_RU[item.key]?.unit}</span>}
+          <span>Сейчас:</span><RunningCell item={item} friendly={ofFeature} />
+          {unit && !isMicroDollars(item.key) && <span>{unit}</span>}
         </div>
-
-        {editorKind === "number" && (
-          <ConfigEditor item={item} friendly={friendly} />
-        )}
-        {editorKind === "string" && (
-          <ConfigEditor item={item} friendly={friendly} />
-        )}
-        {editorKind === "boolean" && (
-          <BooleanConfigEditor item={item} alwaysConfirm={alwaysConfirm} />
-        )}
-        {!editorKind && <p className="text-13 leading-[1.625] text-ink-3">Меняется в настройках сервера.</p>}
+        {editorKind === null
+          ? <p className="text-13 text-ink-3">Меняется в настройках сервера.</p>
+          : editorKind === "boolean"
+            ? <BooleanConfigEditor item={item} alwaysConfirm={ofFeature} />
+            : <ConfigEditor item={item} friendly={ofFeature} />}
         {editorKind && item.runtimeApply === "boot" && (
-          <p className="text-13 leading-[1.625] text-ink-3">
+          <p className="text-13 text-ink-3">
             {item.pendingApply ? "Сохранено. Начнёт работать после перезапуска Hub." : "Новое значение начинает работать после перезапуска Hub."}
           </p>
         )}
@@ -197,86 +177,46 @@ function RestartPendingBanner({ data, onReveal }: { data: ConfigViewResponse; on
   if (pendingRestart.length === 0 && skipped.length === 0) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="settings-notices">
       {pendingRestart.length > 0 && (
-        <div className="notice notice-warning">
-          <div className="min-w-0">
-            <div className="font-medium">Сохранено: нужен перезапуск Hub: {pendingRestart.length}</div>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-              {pendingRestart.map((item) => <a key={item.key} href={`#config-${item.key}`} onClick={() => onReveal(item.key)} className="underline underline-offset-2">{settingTitle(item)}</a>)}
-            </div>
+        <Notice tone="warning" title={`Сохранено: нужен перезапуск Hub: ${pendingRestart.length}`}>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            {pendingRestart.map((item) => <a key={item.key} href={`#config-${item.key}`} onClick={() => onReveal(item.key)} className="ui-link">{settingTitle(item)}</a>)}
           </div>
-        </div>
+        </Notice>
       )}
       {skipped.length > 0 && (
-        <div className="notice notice-danger">
-          <div className="min-w-0">
-            <div className="font-semibold">Некоторые настройки не удалось применить при запуске:</div>
-            <ul className="mt-1 list-disc pl-5">
-              {skipped.map((s) => {
-                const skippedItem = allItems.find((it) => it.key === s.key);
-                return (
-                  <li key={`${s.role}:${s.key}`}>
-                    {skippedItem ? settingTitle(skippedItem) : s.key} · {ROLE_LABELS[s.role] ?? s.role}
-                  </li>
-                );
-              })}
+        <Notice tone="danger" title="Некоторые настройки не удалось применить при запуске:">
+          <ul className="list-disc pl-5">
+            {skipped.map((s) => {
+              const skippedItem = allItems.find((it) => it.key === s.key);
+              return (
+                <li key={`${s.role}:${s.key}`}>
+                  {skippedItem ? settingTitle(skippedItem) : s.key} · {HUB_ROLE_LABELS[s.role] ?? s.role}
+                </li>
+              );
+            })}
+          </ul>
+          <Disclosure summary="Подробнее">
+            <ul className="break-all font-mono text-13">
+              {skipped.map((s) => <li key={`${s.role}:${s.key}`}>{s.role}: {s.key} — {s.reason}</li>)}
             </ul>
-            <details className="help mt-2">
-              <summary>Подробнее</summary>
-              <ul className="help-body break-all font-mono text-13">
-                {skipped.map((s) => <li key={`${s.role}:${s.key}`}>{s.role}: {s.key} — {s.reason}</li>)}
-              </ul>
-            </details>
-          </div>
-        </div>
+          </Disclosure>
+        </Notice>
       )}
     </div>
   );
 }
 
-export function ConfigurationTab() {
-  const routed = useInRouterContext();
-  return routed ? <RoutedConfiguration /> : <ConfigurationView hash="" />;
-}
-
-function RoutedConfiguration() {
-  const { hash, state } = useLocation();
-  const { featureId } = useParams<{ featureId?: string }>();
-  const feature = findHubFeature(featureId) ?? null;
-  // Scope is a filter on this form. Remounting it would discard reviewed drafts
-  // and the write receipts that its editors retain until a successful readback.
-  return (
-    <ConfigurationView
-      hash={hash}
-      feature={feature}
-      navigationState={state}
-      allSettingsHref="/system/dev#config"
-      {...(feature ? { featureBackTo: featureReturnHref(feature) } : {})}
-    />
-  );
-}
-
 /**
- * The parameters of Hub: all of them, or one feature's. `featureHeader={false}`
- * (a feature's own screen, «Функции ИИ → …»): the screen draws the feature's name
- * and what switching it off does, the rows sit in one card «Параметры» and the
- * scope line goes to the bottom. `alwaysConfirm`: every switch asks a second press,
- * not only the costly ones. Requests and checks are the same.
+ * The parameters of Hub: all of them («Разработчик → Все параметры»), or one
+ * feature's under its own head («Функции ИИ → …»), where the rows sit in one
+ * card «Параметры» and the scope line goes to the bottom.
  */
-export function ConfigurationView({ hash, feature = null, featureBackTo, allSettingsHref, navigationState, featureHeader = true, alwaysConfirm = false }: {
-  hash: string;
-  feature?: HubFeature | null;
-  featureBackTo?: string;
-  allSettingsHref?: string;
-  navigationState?: unknown;
-  featureHeader?: boolean;
-  alwaysConfirm?: boolean;
-}) {
+export function ConfigurationTab({ feature = null }: { feature?: HubFeature | null }) {
+  const { hash, state: navigationState } = useLocation();
   const { data, isLoading, isError, isFetching, refetch } = useAdminConfig();
-  const searchRef = useRef<HTMLInputElement>(null);
   const filtersStart = useRef<HTMLDivElement>(null);
-  const featureBackRef = useRef<HTMLAnchorElement>(null);
   const [query, setQuery] = useState("");
   const [subsystem, setSubsystem] = useState("");
   // The full list opens on what can be changed here; one feature's view on all of its settings.
@@ -319,11 +259,9 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
   }, [pendingAnchor, visibleKeys]);
 
   if (!data) {
-    return <div role={isError ? "alert" : "status"} className="card empty">
-      <p className="empty-title">{isLoading ? "Загружаем настройки…" : "Hub не ответил"}</p>
-      {!isLoading && <p className="empty-text">Настройки не пришли. Это не ноль: значения есть, просто экран их не получил.</p>}
-      {isError && <div className="empty-actions"><button type="button" onClick={() => void refetch()} className="btn">Повторить</button></div>}
-    </div>;
+    return isLoading
+      ? <Card role="status"><EmptyState compact title="Загружаем настройки…" /></Card>
+      : <Card><ErrorState compact onRetry={refetch}>Настройки не пришли. Это не ноль: значения есть, просто экран их не получил.</ErrorState></Card>;
   }
 
   const filterCounts = Object.fromEntries(CONFIG_FILTERS.map((entry) => [entry.key, searchMatches.filter((item) => matchesConfigFilter(item, entry.key)).length]));
@@ -332,93 +270,50 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
   return (
     <div className="config-screen space-y-6">
       {!feature && <PageHeader fresh={{ at: data.generatedAt, refreshing: isFetching, onRefresh: () => void refetch() }} />}
-      {feature && featureHeader && (
-        <div className="card card-body">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-14">
-            <Link
-              ref={featureBackRef}
-              className="link"
-              to={featureBackTo ?? `/settings/ai/features?view=all&feature=${feature.id}`}
-            >
-              ← К возможностям
-            </Link>
-            <Link
-              className="link"
-              to={allSettingsHref ?? "/system/dev#config"}
-              state={navigationState}
-            >
-              Все настройки
-            </Link>
-          </div>
-          <h3 className="section-title mt-3">{feature.title}</h3>
-          <p className="mt-1 max-w-[768px] text-14 text-ink-2">
-            <strong className="font-medium text-ink">Если отключить:</strong> {feature.consequence}
-          </p>
-          <p className="mt-2 text-13 text-ink-3">
-            {scopeExpanded
-              ? "Показаны также связанные настройки, необходимые для проверки зависимостей."
-              : "Здесь собраны только настройки этой возможности. Сохраняйте изменения по одному."}
-          </p>
-        </div>
-      )}
       {isError && (
-        <div role="alert" className="notice notice-warning flex-wrap items-center justify-between">
-          <span>Не удалось обновить. Показаны значения на {formatSeen(data.generatedAt)}.</span>
-          <button type="button" className="btn btn-sm" disabled={isFetching} onClick={() => void refetch()}>Повторить</button>
-        </div>
+        <Notice tone="warning" role="alert" action={<Button size="sm" disabled={isFetching} onClick={() => void refetch()}>Повторить</Button>}>
+          Не удалось обновить. Показаны значения на {formatSeen(data.generatedAt)}.
+        </Notice>
       )}
-
       {offline.length > 0 && (
-        <div role="status" className="notice notice-warning">
-          {offline.map((role) => `${ROLE_LABELS[role.role] ?? role.role}: ${ROLE_STATUS_RU[role.status] ?? role.status}`).join(" · ")}
+        <Notice tone="warning" role="status">
+          {offline.map((role) => `${HUB_ROLE_LABELS[role.role] ?? role.role}: ${ROLE_STATUS_RU[role.status] ?? role.status}`).join(" · ")}
           {". Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить."}
-        </div>
+        </Notice>
       )}
       {!feature && <div ref={filtersStart} className="m-0" aria-hidden />}
-      <div className={feature ? "space-y-3" : "space-y-3 hub-config-filters"} hidden={feature !== null && !scopeExpanded}
+      <div
+        className={feature ? "space-y-3" : "space-y-3 hub-config-filters"}
+        hidden={feature !== null && !scopeExpanded}
         onChangeCapture={() => {
           const top = filtersStart.current;
           if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
-        }}>
+        }}
+      >
         <div className="config-find">
-          <label className="relative">
-            <span className="sr-only">Поиск настроек</span>
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
-            <input
-              ref={searchRef}
-              type="search"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                if (event.target.value) setFilter("all");
-              }}
-              placeholder={subsystem ? "Поиск в выбранном разделе" : "Найти настройку…"}
-              className="input pl-9"
-            />
-          </label>
-          <label className="w-full sm:w-56">
-            <span className="sr-only">Раздел</span>
-            <select value={subsystem} onChange={(event) => setSubsystem(event.target.value)} className="select">
-              <option value="">Все разделы</option>
-              {groups.map((group) => <option key={group.subsystem} value={group.subsystem}>{CONFIG_SUBSYSTEM_LABELS[group.subsystem] ?? group.subsystem}</option>)}
-            </select>
-          </label>
+          <SearchInput
+            aria-label="Поиск настроек"
+            placeholder={subsystem ? "Поиск в выбранном разделе" : "Найти настройку…"}
+            value={query}
+            onChange={(next) => { setQuery(next); if (next) setFilter("all"); }}
+          />
+          <Select aria-label="Раздел" value={subsystem} onChange={(event) => setSubsystem(event.target.value)}>
+            <option value="">Все разделы</option>
+            {groups.map((group) => <option key={group.subsystem} value={group.subsystem}>{CONFIG_SUBSYSTEM_LABELS[group.subsystem] ?? group.subsystem}</option>)}
+          </Select>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="sys-seg-scroll"><Segmented
+        <div className="hub-filters justify-between">
+          <Segmented
             label="Какие настройки"
             value={filter}
             options={CONFIG_FILTERS.map((entry) => ({ value: entry.key, label: entry.label, count: filterCounts[entry.key] }))}
-            onChange={(key) => setFilter(key)}
-          /></div>
+            onChange={setFilter}
+          />
           <div className="flex flex-wrap items-center gap-2 text-13 text-ink-2">
-            <span className="shrink-0" role="status" aria-live="polite">Показано {visibleKeys.size} из {allItems.length}</span>
-            {(query || subsystem || filter !== defaultFilter) && <button type="button" onClick={resetFilters} className="btn btn-ghost btn-sm"><X size={14} aria-hidden="true" />Сбросить фильтры</button>}
+            <span role="status">Показано {visibleKeys.size} из {allItems.length}</span>
+            {(query || subsystem || filter !== defaultFilter) && <Button variant="ghost" size="sm" icon={X} onClick={resetFilters}>Сбросить фильтры</Button>}
             {feature && (
-              <button type="button" onClick={() => void refetch()} disabled={isFetching} className="btn btn-ghost btn-sm">
-                <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} aria-hidden="true" />
-                {isFetching ? "Обновляем…" : "Обновить"}
-              </button>
+              <Button variant="ghost" size="sm" icon={RefreshCw} loading={isFetching} onClick={() => void refetch()}>{isFetching ? "Обновляем…" : "Обновить"}</Button>
             )}
           </div>
         </div>
@@ -428,88 +323,85 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
       <RestartPendingBanner data={data} onReveal={reveal} />
 
       {visibleKeys.size === 0 && (
-        <div className="card empty">
-          <p className="empty-title">{query ? "По этому запросу ничего не нашлось" : filter === "attention" ? "Всё в порядке" : "Здесь пока нет таких настроек"}</p>
-          <p className="empty-text">{query ? "Попробуйте более короткое название или ключ настройки." : filter === "attention" ? "Среди выбранных настроек нет ожидающих применения или требующих проверки." : filter === "editable" ? "Посмотрите настройки, которые меняются только на сервере." : "Выберите другой раздел или откройте полный список."}</p>
-          <div className="empty-actions empty:hidden">
-            {query && subsystem ? <button type="button" onClick={() => { setSubsystem(""); setFilter("all"); }} className="btn btn-sm">Искать во всех разделах</button>
-              : filter !== "all" && <button type="button" onClick={() => setFilter("all")} className="btn btn-sm">Показать все настройки</button>}
-          </div>
-        </div>
+        <Card>
+          <EmptyState
+            compact
+            title={query ? "По этому запросу ничего не нашлось" : filter === "attention" ? "Всё в порядке" : "Здесь пока нет таких настроек"}
+            action={query && subsystem
+              ? <Button size="sm" onClick={() => { setSubsystem(""); setFilter("all"); }}>Искать во всех разделах</Button>
+              : filter !== "all" ? <Button size="sm" onClick={() => setFilter("all")}>Показать все настройки</Button> : undefined}
+          >
+            {query
+              ? "Попробуйте более короткое название или ключ настройки."
+              : filter === "attention"
+                ? "Среди выбранных настроек нет ожидающих применения или требующих проверки."
+                : filter === "editable" ? "Посмотрите настройки, которые меняются только на сервере." : "Выберите другой раздел или откройте полный список."}
+          </EmptyState>
+        </Card>
       )}
 
       {/* Hide rather than unmount: searching and filtering must not discard a draft. */}
       <div className="space-y-6">
-        {groups.map((group) => (
-          <section className="card overflow-clip" key={group.subsystem} hidden={!group.items.some((item) => visibleKeys.has(item.key))}>
-            {feature && !featureHeader && !scopeExpanded ? (
-              <div className="card-header">
-                <h2 className="card-title">Параметры</h2>
-              </div>
-            ) : (
-            <div className="card-header bg-hover-soft">
-              <div className="min-w-0">
-                <h3 className="card-title">
+        {groups.map((group) => {
+          const own = feature !== null && !scopeExpanded;
+          return (
+            <Card
+              key={group.subsystem}
+              hidden={!group.items.some((item) => visibleKeys.has(item.key))}
+              className={own ? "config-group" : "config-group config-subsystem"}
+              padding="none"
+              as={own ? "h2" : "h3"}
+              title={own ? "Параметры" : (
+                <>
                   {CONFIG_SUBSYSTEM_LABELS[group.subsystem] ?? group.subsystem}
-                  <span className="ml-2 text-13 font-normal tabular-nums text-ink-3">
-                    {group.items.filter((item) => visibleKeys.has(item.key)).length}
-                  </span>
-                </h3>
-                {SUBSYSTEM_COPY_RU[group.subsystem] && <p className="card-description">{SUBSYSTEM_COPY_RU[group.subsystem]}</p>}
-              </div>
-            </div>
-            )}
-            <div className="config-group-items">
+                  <span className="ml-2 text-13 font-normal tabular-nums text-ink-3">{group.items.filter((item) => visibleKeys.has(item.key)).length}</span>
+                </>
+              )}
+              description={own ? undefined : SUBSYSTEM_COPY_RU[group.subsystem]}
+            >
               {[...group.items]
-                .sort((a, b) => feature && !scopeExpanded
-                  ? (feature.keys.indexOf(a.key) < 0 ? 1000 : feature.keys.indexOf(a.key)) - (feature.keys.indexOf(b.key) < 0 ? 1000 : feature.keys.indexOf(b.key))
-                  : rowRank(a) - rowRank(b))
+                .sort((a, b) => own ? featureRank(feature, a) - featureRank(feature, b) : rowRank(a) - rowRank(b))
                 .map((item) => (
                   <div key={item.key} hidden={!visibleKeys.has(item.key)}>
-                    <SettingRow item={item} friendly={feature !== null && feature.keys.includes(item.key)} alwaysConfirm={alwaysConfirm && feature !== null && feature.keys.includes(item.key)} />
+                    <SettingRow item={item} ofFeature={feature?.keys.includes(item.key) ?? false} />
                   </div>
                 ))}
-            </div>
-          </section>
-        ))}
+            </Card>
+          );
+        })}
       </div>
-      {feature && !featureHeader && (
+      {feature && (
         <div className="settings-bottom">
           <p className="text-14 text-ink-2">
             {scopeExpanded
               ? "Показаны также связанные настройки, необходимые для проверки зависимостей."
               : "Здесь собраны только настройки этой функции. Сохраняйте изменения по одному."}
           </p>
-          <Link className="link settings-bottom-link" to={allSettingsHref ?? "/system/dev#config"} state={navigationState}>Все параметры</Link>
+          <Link className="ui-link text-14" to="/system/dev#config" state={navigationState}>Все параметры</Link>
         </div>
       )}
-      <details className="help">
-        <summary>
-          Связь с сервером · {data.roleStatuses.length > 0 && data.roleStatuses.every((role) => role.status === "active") ? "все части Hub на связи" : "требует проверки"}
-        </summary>
-        <div className="help-body">
-          {data.instances.length === 0 && <p>Процессы ещё не сообщили свои значения.</p>}
-          {data.instances.length > 0 && (
+      <Disclosure
+        summary={`Связь с сервером · ${data.roleStatuses.length > 0 && offline.length === 0 ? "все части Hub на связи" : "требует проверки"}`}
+      >
+        {data.instances.length === 0 ? <p>Процессы ещё не сообщили свои значения.</p> : (
+          <>
             <ul className="space-y-1">
               {data.instances.map((instance) => (
                 <li key={`${instance.role}:${instance.instanceId}`}>
-                  <span className="font-medium text-ink">{ROLE_LABELS[instance.role] ?? instance.role}</span> · {ROLE_STATUS_RU[instance.status] ?? instance.status} · сигнал {formatSeen(instance.lastSeenAt)}
+                  <span className="font-medium text-ink">{HUB_ROLE_LABELS[instance.role] ?? instance.role}</span> · {ROLE_STATUS_RU[instance.status] ?? instance.status} · сигнал {formatSeen(instance.lastSeenAt)}
                 </li>
               ))}
             </ul>
-          )}
-          {data.instances.length > 0 && (
-            <details className="help">
-              <summary>Подробнее</summary>
-              <ul className="help-body break-all font-mono text-13">
+            <Disclosure summary="Подробнее">
+              <ul className="break-all font-mono text-13">
                 {data.instances.map((instance) => (
                   <li key={`${instance.role}:${instance.instanceId}`}>{instance.role} · {instance.instanceId}{instance.imageTag ? ` · ${instance.imageTag}` : ""}</li>
                 ))}
               </ul>
-            </details>
-          )}
-        </div>
-      </details>
+            </Disclosure>
+          </>
+        )}
+      </Disclosure>
     </div>
   );
 }

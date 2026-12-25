@@ -4,21 +4,15 @@ import type { AdminAiChatterLimit } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE, previousBusinessDate, toBusinessDate } from "@agency_hub_core/shared";
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
 import { useListState } from "@/components/layout/ListHistory";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton, StatCardSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
+import { Bar, Button, cx, Disclosure, EmptyState, ErrorState, QueryNotice, SearchInput, Segmented, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { Initials } from "@/components/ui/Initials";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { personHref } from "@/lib/workboard";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DayNav } from "@/components/ui/PeriodStepper";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Stat, StatGrid, StatGridSkeleton } from "@/components/ui/StatGrid";
 import { formatAiUsd, formatBusinessDateShort } from "@agency_hub_core/look/format";
 import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/statusWords";
-import { StaleNotice } from "../StaleNotice.js";
 import { LimitWindow } from "./LimitWindow.js";
 
 const ROLE_WORDS: Record<string, string> = { owner: "владелец", team_lead: "тимлид", chatter: "чаттер" };
@@ -43,11 +37,8 @@ function useLimitsDay() {
 function LimitBar({ person }: { person: AdminAiChatterLimit }) {
   const limit = person.dayLimitMicroUsd;
   if (limit === null) return null;
-  const share = limit > 0 ? Math.min(person.spentMicroUsd / limit, 1) : 1;
   return (
-    <span className={`limit-bar ${person.blocked ? "is-blocked" : ""}`} aria-hidden="true">
-      <span style={{ width: `${share * 100}%` }} />
-    </span>
+    <Bar tone="accent" className={cx("limit-bar", person.blocked && "is-blocked")} value={limit > 0 ? person.spentMicroUsd / limit : 1} />
   );
 }
 
@@ -87,7 +78,7 @@ export function AiLimitsPage() {
     <PageHeader
       actions={(
         <>
-          {!live && <button type="button" className="btn btn-sm" onClick={() => go(today)}>Сегодня</button>}
+          {!live && <Button size="sm" onClick={() => go(today)}>Сегодня</Button>}
           <DayNav day={day} today={today} onChange={go} />
         </>
       )}
@@ -100,7 +91,7 @@ export function AiLimitsPage() {
     return (
       <>
         {header}
-        <div className="stack"><StatCardSkeleton count={3} /><div className="card"><TableSkeleton rows={4} columns={4} /></div></div>
+        <div className="stack"><StatGridSkeleton count={3} /><div className="ui-card"><TableSkeleton rows={4} columns={4} /></div></div>
       </>
     );
   }
@@ -108,12 +99,7 @@ export function AiLimitsPage() {
     return (
       <>
         {header}
-        <StatusPanel
-          tone="error"
-          title="Hub не ответил"
-          description="Лимиты не пришли. Это не ноль."
-          action={<button type="button" className="btn btn-sm" onClick={() => void refetch()}>Повторить</button>}
-        />
+        <div className="stack"><ErrorState onRetry={refetch}>Лимиты не пришли. Это не ноль.</ErrorState></div>
       </>
     );
   }
@@ -130,8 +116,8 @@ export function AiLimitsPage() {
     <>
       {header}
       <div className="stack">
-        {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} />}
-        <StatGrid className="settings-pool">
+        <QueryNotice error={isError} stale at={dataUpdatedAt} retry={refetch} />
+        <StatGrid className="max-md:grid-cols-1">
           <Stat
             label="Остаток общего запаса"
             value={formatAiUsd(pool.remainingMicroUsd)}
@@ -142,27 +128,28 @@ export function AiLimitsPage() {
         </StatGrid>
 
         {data.chatters.length === 0 ? (
-          <StatusPanel title="Сотрудников пока нет" description="Лимиты появятся, когда в команде будут люди." />
+          <EmptyState title="Сотрудников пока нет">Лимиты появятся, когда в команде будут люди.</EmptyState>
         ) : (
-          <div className="card">
-            <div className="card-header hub-filters">
+          <div className="ui-card">
+            <div className="ui-card__head hub-filters">
               <Segmented label="Расход лимита" value={cut} onChange={setCut} options={[
                 { value: "all", label: "Все", count: matching.length },
                 { value: "pool", label: "Из запаса", count: usingPool.length },
                 { value: "blocked", label: "Лимит исчерпан", count: blocked.length },
               ]} />
-              <FindField label="Логин или роль" value={query} onChange={setQuery} />
+              <SearchInput placeholder="Логин или роль" value={query} onChange={setQuery} />
             </div>
-            {rows.length === 0 && <SearchFallback title="Нет подходящих сотрудников" count={term ? matching.length : 0}
-              widen={() => setCut("all")} reset={reset} />}
-            <div className="table-wrap" hidden={!rows.length}>
-              <table className="data-table settings-limits-table">
+            {rows.length === 0 && (
+              <SearchFallback title="Нет подходящих сотрудников" count={term ? matching.length : 0} widen={() => setCut("all")} reset={reset} />
+            )}
+            <div className="ui-table-wrap" hidden={!rows.length}>
+              <table className="ui-table settings-limits-table">
                 <thead>
                   <tr>
                     <th>Сотрудник</th>
-                    <th className="num">{dataLive ? "Сегодня" : dayLabel}</th>
-                    <th className="num">{dataLive ? "Вчера" : formatBusinessDateShort(previousBusinessDate(data.day))}</th>
-                    <th className="num">{dataLive ? "Лимит в день" : "Лимит сейчас"}</th>
+                    <th className="ui-table__num">{dataLive ? "Сегодня" : dayLabel}</th>
+                    <th className="ui-table__num">{dataLive ? "Вчера" : formatBusinessDateShort(previousBusinessDate(data.day))}</th>
+                    <th className="ui-table__num">{dataLive ? "Лимит в день" : "Лимит сейчас"}</th>
                     <th><span className="sr-only">Действия</span></th>
                   </tr>
                 </thead>
@@ -175,7 +162,7 @@ export function AiLimitsPage() {
                     return (
                       <tr key={person.userId} id={`person-${person.userId}`} className={lit === person.userId ? "settings-row-flash" : undefined}>
                         <td>
-                          <div className="settings-person">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <Link to={personHref(person.userId, false)} className="settings-link hub-person">
                               <Initials name={person.username} />
                               <span>{person.username}<small className="hub-meta">{ROLE_WORDS[person.role] ?? person.role}</small></span>
@@ -183,28 +170,26 @@ export function AiLimitsPage() {
                             {badge && <StatusBadge status={badge} />}
                           </div>
                         </td>
-                        <td className="num" data-label={dataLive ? "Сегодня" : dayLabel}>
+                        <td className="ui-table__num" data-label={dataLive ? "Сегодня" : dayLabel}>
                           <div>
                             {formatAiUsd(person.spentMicroUsd)}
-                            {person.dayLimitMicroUsd !== null && <span className="muted"> из {formatAiUsd(person.dayLimitMicroUsd)}</span>}
+                            {person.dayLimitMicroUsd !== null && <span className="ui-table__muted"> из {formatAiUsd(person.dayLimitMicroUsd)}</span>}
                           </div>
                           <LimitBar person={person} />
                           {fromPool > 0 && <div className="settings-second">из запаса {formatAiUsd(fromPool)}</div>}
                         </td>
-                        <td className="num" data-label={dataLive ? "Вчера" : formatBusinessDateShort(previousBusinessDate(data.day))}>
+                        <td className="ui-table__num" data-label={dataLive ? "Вчера" : formatBusinessDateShort(previousBusinessDate(data.day))}>
                           <div>{formatAiUsd(person.dayBeforeMicroUsd)}</div>
                           {person.intoPoolMicroUsd !== null && person.intoPoolMicroUsd > 0 && (
                             <div className="settings-second">в запас +{formatAiUsd(person.intoPoolMicroUsd)}</div>
                           )}
                         </td>
-                        <td className="num" data-label={dataLive ? "Лимит в день" : "Лимит сейчас"}>
-                          {person.dailyLimitMicroUsd === null ? <span className="muted">нет</span> : formatAiUsd(person.dailyLimitMicroUsd)}
+                        <td className="ui-table__num" data-label={dataLive ? "Лимит в день" : "Лимит сейчас"}>
+                          {person.dailyLimitMicroUsd === null ? <span className="ui-table__muted">нет</span> : formatAiUsd(person.dailyLimitMicroUsd)}
                         </td>
                         <td>
                           <div className="settings-actions">
-                            <button type="button" className="btn btn-sm" onClick={() => setEditing(person)}>
-                              {person.dailyLimitMicroUsd === null ? "Задать" : "Изменить"}
-                            </button>
+                            <Button size="sm" onClick={() => setEditing(person)}>{person.dailyLimitMicroUsd === null ? "Задать" : "Изменить"}</Button>
                           </div>
                         </td>
                       </tr>
@@ -221,7 +206,7 @@ export function AiLimitsPage() {
           <p>Дошёл до своего лимита: дальше тратит из общего запаса. Запас кончился: у него не работает весь ИИ до 00:00.</p>
           <p>
             «Нет»: личного лимита нет, остаётся{" "}
-            <Link className="link" to="/settings/ai/features/ai-core#config-chatMuseAiGatewayDailyMicroUsdLimit">общий потолок на страницу</Link>.
+            <Link className="ui-link" to="/settings/ai/features/ai-core#config-chatMuseAiGatewayDailyMicroUsdLimit">общий потолок на страницу</Link>.
           </p>
           <p>За прошлый день лимиты и запас показаны такими, какими были в тот день.</p>
         </Disclosure>

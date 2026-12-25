@@ -1,6 +1,6 @@
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 import type { OfLink, OfLinksResponse } from "@agency_hub_core/contracts";
-import { formatAgo, formatDate, formatDateTime } from "@agency_hub_core/look/format";
+import { formatCount, formatDate, formatDateTime } from "@agency_hub_core/look/format";
 
 // «Ссылки OnlyFans»: what the owner reads in each cell of the links table,
 // and the warning lines above it. Pure: the time is a parameter.
@@ -18,35 +18,24 @@ export function moscowDateTime(iso: string): string {
   return formatDateTime(iso, { yearUnlessCurrent: true });
 }
 
-/** «5 мин назад», «7 ч назад», «2 дня назад». */
-export function agoText(iso: string, now: number): string {
-  return formatAgo(iso, now);
-}
-
 const money = (mills: number) => formatUsdFromMills(mills);
-export const count = (value: number) => value.toLocaleString("ru-RU");
 
 export const linkKindLabels = { tracking: "Трекинг-ссылка", trial: "Пробная ссылка" } as const;
 const kindTitles = { tracking: "Трекинг-ссылки", trial: "Пробные ссылки" } as const;
 
-export type Tone = "ok" | "muted" | "warn";
-
-/** The badge class of a tone. Everything of the links froze with the API: grey (fans-page.md §9.6). */
-export const toneBadge: Record<Tone, string> = { ok: "badge badge-off", muted: "badge badge-off", warn: "badge badge-off" };
-
-export function linkStateView(link: Pick<OfLink, "state" | "linkEndsAt">): { label: string; detail: string; tone: Tone } {
+export function linkStateView(link: Pick<OfLink, "state" | "linkEndsAt">): { label: string; detail: string } {
   if (link.state === "expired") {
-    return { label: "Истекла", detail: link.linkEndsAt ? moscowShortDate(link.linkEndsAt) : "", tone: "muted" };
+    return { label: "Истекла", detail: link.linkEndsAt ? moscowShortDate(link.linkEndsAt) : "" };
   }
   if (link.state === "finished") {
-    return { label: "Завершена", detail: link.linkEndsAt ? `срок до ${moscowShortDate(link.linkEndsAt)}` : "", tone: "muted" };
+    return { label: "Завершена", detail: link.linkEndsAt ? `срок до ${moscowShortDate(link.linkEndsAt)}` : "" };
   }
-  return { label: "Активна", detail: link.linkEndsAt ? `до ${moscowShortDate(link.linkEndsAt)}` : "без срока", tone: "ok" };
+  return { label: "Активна", detail: link.linkEndsAt ? `до ${moscowShortDate(link.linkEndsAt)}` : "без срока" };
 }
 
 export function fansView(link: Pick<OfLink, "fans" | "fansMetric">): { value: string; metric: string } {
   return {
-    value: link.fans === null ? "—" : count(link.fans),
+    value: formatCount(link.fans),
     metric: link.fansMetric === "claims" ? "активации" : "подписчики",
   };
 }
@@ -91,8 +80,8 @@ export function hubMoneyView(link: Pick<OfLink, "hubMoney">): { amount: string |
   if (hub.state !== "available" || hub.netMills === null) {
     return { amount: null, note: hub.reason === null ? "нет данных" : hubReasons[hub.reason] };
   }
-  const pending = hub.pendingMills ? ` · ещё ${money(hub.pendingMills)} в ожидании` : "";
-  return { amount: money(hub.netMills), note: (hub.floorAt ? `с ${moscowShortDate(hub.floorAt)}` : "") + pending };
+  const note = [hub.floorAt && `с ${moscowShortDate(hub.floorAt)}`, hub.pendingMills && `ещё ${money(hub.pendingMills)} в ожидании`];
+  return { amount: money(hub.netMills), note: note.filter(Boolean).join(", ") };
 }
 
 const comparisonLabels = {
@@ -111,7 +100,7 @@ export interface DifferenceView {
   /** Over which stretch: the difference is of the money in it, never of the
    *  totals shown beside it. "за период с 08.10.26" */
   period: string;
-  /** What is compared: "OnlyFans $52.50 · Hub $52.50" (the OnlyFans figure's
+  /** What is compared: "OnlyFans $52.50, Hub $52.50" (the OnlyFans figure's
    *  increase over the period, Hub's figure over the same period). */
   figures: string;
   /** The comparison's state, in the owner's words. */
@@ -148,7 +137,7 @@ export function differenceView(link: Pick<OfLink, "comparison">): DifferenceView
   return {
     amount,
     period: since ? `за период с ${since}` : "",
-    figures: figures.replace(" · ", ", "),
+    figures,
     note: comparisonLabels[comparison.state],
   };
 }

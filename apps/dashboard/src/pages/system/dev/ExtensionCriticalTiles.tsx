@@ -1,5 +1,6 @@
 import type { AdminClientHealthResponse } from "@agency_hub_core/contracts";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
+import { Badge } from "@agency_hub_core/ui";
 import { formatCount } from "@agency_hub_core/look/format";
 
 /** The four critical counters, the same number as the row of «Ждут вас» at 7 days. */
@@ -22,7 +23,7 @@ export function ExtensionCriticalTiles({ data }: { data: AdminClientHealthRespon
             key={code}
             label={label}
             value={total === null ? "—" : formatCount(total)}
-            meta={total === null ? "Hub не ответил" : total > 0 ? <span className="badge badge-bare badge-danger">нужно разобрать</span> : "за период не было"}
+            meta={total === null ? "Hub не ответил" : total > 0 ? <Badge tone="danger" bare>нужно разобрать</Badge> : "за период не было"}
           />
         );
       })}

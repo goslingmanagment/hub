@@ -2,16 +2,10 @@ import { Link, useNavigate } from "react-router";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { useModelApplications } from "@/api/modelApplications";
 import { useListState } from "@/components/layout/ListHistory";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { FindField } from "@/components/ui/FindField";
+import { Disclosure, EmptyState, ErrorState, QueryNotice, SearchInput, Segmented, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime, formatMomentAgo } from "@agency_hub_core/look/format";
 import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { MODEL_APPLICATION_STATUS } from "@agency_hub_core/ui/statusWords";
@@ -50,9 +44,9 @@ export function ModelApplicationsPage() {
 
   if (!data) {
     return (
-      <div className="team-screen">
+      <div className="stack">
         {header}
-        {isLoading ? <TableSkeleton rows={6} columns={6} /> : <NoAnswerPanel retry={refetch} />}
+        {isLoading ? <TableSkeleton rows={6} columns={6} /> : <ErrorState onRetry={refetch} />}
       </div>
     );
   }
@@ -68,28 +62,28 @@ export function ModelApplicationsPage() {
   };
 
   return (
-    <div className="team-screen">
+    <div className="stack">
       {header}
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       {data.items.length === 0 ? (
-        <StatusPanel title="Анкет пока нет" description="Как только модель начнёт заполнять анкету на сайте, она появится здесь." />
+        <EmptyState title="Анкет пока нет">Как только модель начнёт заполнять анкету на сайте, она появится здесь.</EmptyState>
       ) : (
-        <section className="card hub-applications" aria-label="Последние анкеты">
-          <div className="card-header hub-filters">
+        <section className="ui-card hub-applications" aria-label="Последние анкеты">
+          <div className="ui-card__head hub-filters">
             <Segmented label="Состояние анкеты" value={cut} onChange={setCut} options={[
               { value: "all", label: "Все", count: matches.length },
               { value: "filling", label: "Заполняют", count: count("filling") },
               { value: "sent", label: "Отправлены", count: count("sent") },
               { value: "abandoned", label: "Брошены", count: count("abandoned") },
             ]} />
-            <FindField label="Имя, номер или раздел" value={query} onChange={setQuery} />
+            <SearchInput placeholder="Имя, номер или раздел" value={query} onChange={setQuery} />
           </div>
           {rows.length === 0 ? (
             <SearchFallback title="Нет подходящих анкет" count={term ? matches.length : 0}
               widen={() => setCut("all")} reset={() => { setCut("all"); setQuery(""); }} />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table team-sticky-first">
+            <div className="ui-table-wrap">
+              <table className="ui-table">
                 <thead>
                   <tr>
                     <th scope="col">Имя</th>
@@ -102,17 +96,17 @@ export function ModelApplicationsPage() {
                 </thead>
                 <tbody>
                   {rows.map((item) => (
-                    <tr key={item.ref} className="team-row-link" onClick={(event) => open(event, item.ref)}>
+                    <tr key={item.ref} className="cursor-pointer" onClick={(event) => open(event, item.ref)}>
                       <td>
-                        <Link to={`/team/applications/${item.ref}`} className="hub-person team-link">
+                        <Link to={`/team/applications/${item.ref}`} className="hub-person ui-quiet-link">
                           <Initials name={item.name || "?"} />
                           {item.name ?? "Без имени"}
                         </Link>
                       </td>
                       <td><FillingProgress item={item} /></td>
-                      <td className="team-text-cell">{item.section ?? <span className="team-muted">—</span>}</td>
-                      <td className="muted">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
-                      <td className="muted" title={formatDateTime(item.updatedAt)}>{formatMomentAgo(item.updatedAt, now)}</td>
+                      <td>{item.section ?? <span className="ui-table__muted">—</span>}</td>
+                      <td className="ui-table__muted">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
+                      <td className="ui-table__muted" title={formatDateTime(item.updatedAt)}>{formatMomentAgo(item.updatedAt, now)}</td>
                       <td className="status-col"><StatusBadge status={applicationStatusWord(item)} /></td>
                     </tr>
                   ))}

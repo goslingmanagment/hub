@@ -20,7 +20,7 @@ export function Notice({ tone = "info", title, children, action, actionPlacement
   /** `end` (default): the button on the right. `below`: under the words — in a narrow panel, so the words keep the width. */
   actionPlacement?: "end" | "below";
   role?: "alert" | "status";
-  className?: string;
+  className?: string | undefined;
 }) {
   const Icon = ICONS[tone];
   const below = actionPlacement === "below";

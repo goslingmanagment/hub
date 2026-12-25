@@ -7,7 +7,7 @@ import { peerOriginOf, siteOf, silentSignInNamesOf } from "@agency_hub_core/ui/s
 export { NO_SILENT_SIGNIN, contentopsEntryHref, peerOriginOf, signInHopHref, silentSignInHref, workboardEntryHref } from "@agency_hub_core/ui/sites";
 
 /** What the browser tab is called there (sign-in, the invitation, the password link): the product the person opens, Workboard. */
-export const CHATTER_SITE_TITLE = "Workboard";
+const CHATTER_SITE_TITLE = "Workboard";
 
 /** On the team's name (Workboard's, or the chatters' site that was it).
  *  Guarded: the settings tree also renders server-side in tests, where there

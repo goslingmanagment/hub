@@ -1,9 +1,6 @@
 import { useNotificationsSettings, useSendTestMessage, useUpdateNotificationsSettings } from "@/api/adminNotifications";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Card, ErrorState, Notice, Skeleton, staleDataText } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { StaleNotice } from "../StaleNotice.js";
 import { AlertsCard } from "./AlertsCard.js";
 import { DailyReportCard } from "./DailyReportCard.js";
 import { TelegramCard } from "./TelegramCard.js";
@@ -12,12 +9,11 @@ function CardsSkeleton() {
   return (
     <div className="stack" aria-hidden="true">
       {[2, 3, 2].map((lines, index) => (
-        <div key={index} className="card">
-          <div className="card-header"><Skeleton width={180} /></div>
-          <div className="card-body space-y-4">
+        <Card key={index} title={<Skeleton width={180} />}>
+          <div className="space-y-4">
             {Array.from({ length: lines }, (_, line) => <Skeleton key={line} width={line === 0 ? 420 : 300} />)}
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   );
@@ -38,17 +34,12 @@ export function NotificationsPage() {
     <PageHeader fresh={dataUpdatedAt ? { at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching } : undefined} />
   );
 
-  if (isLoading && !settings) return <>{header}<CardsSkeleton /></>;
+  if (isLoading) return <>{header}<CardsSkeleton /></>;
   if (!settings) {
     return (
       <>
         {header}
-        <StatusPanel
-          tone="error"
-          title="Hub не ответил"
-          description="Настройки оповещений не пришли."
-          action={<button type="button" className="btn btn-sm" disabled={isFetching} onClick={() => void refetch()}>Повторить</button>}
-        />
+        <div className="stack"><ErrorState onRetry={refetch} retrying={isFetching}>Настройки оповещений не пришли.</ErrorState></div>
       </>
     );
   }
@@ -56,9 +47,13 @@ export function NotificationsPage() {
   return (
     <>
       {header}
-      <div className="stack hub-notifications">
-        {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} extra="Введённое сохранено." />}
-        <div className="settings-telegram">
+      <div className="stack">
+        {isError && (
+          <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => void refetch()}>Повторить</Button>}>
+            {staleDataText(dataUpdatedAt)} Введённое сохранено.
+          </Notice>
+        )}
+        <div className="grid gap-2">
           <TelegramCard settings={settings} isError={isError} update={update} sendTest={sendTest} />
           {!settings.enabled && (
             <Notice tone="off">
@@ -67,8 +62,8 @@ export function NotificationsPage() {
           )}
         </div>
         <div className="hub-notification-kinds">
-          <DailyReportCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
-          <AlertsCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
+          <DailyReportCard settings={settings} writesUnavailable={writesUnavailable} update={update} />
+          <AlertsCard settings={settings} writesUnavailable={writesUnavailable} update={update} />
         </div>
       </div>
     </>

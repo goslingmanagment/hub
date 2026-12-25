@@ -1,12 +1,8 @@
 import { useState } from "react";
 import { useAdminDbStats } from "@/api/dev";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Card, ErrorState, QueryNotice, SearchInput, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid, StatGridSkeleton } from "@/components/ui/StatGrid";
 import { formatBytes, formatCount, formatDateTime } from "@agency_hub_core/look/format";
 import { freshOf } from "../shared.js";
 
@@ -18,86 +14,77 @@ const MIGRATIONS_SHOWN = 10;
 function ShowAll({ total, shown, open, onToggle }: { total: number; shown: number; open: boolean; onToggle: () => void }) {
   if (total <= shown) return null;
   return (
-    <div className="card-footer">
-      <span className="text-ink-2">{open ? `Показаны все: ${total}` : `Показано ${shown} из ${total}`}</span>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={onToggle} aria-expanded={open}>
-        {open ? "Свернуть" : "Показать все"}
-      </button>
+    <div className="ui-card__foot">
+      {open ? `Показаны все: ${total}` : `Показано ${shown} из ${total}`}
+      <Button variant="ghost" size="sm" onClick={onToggle} aria-expanded={open}>{open ? "Свернуть" : "Показать все"}</Button>
     </div>
   );
 }
 
-const formatSize = (bytes: number | null | undefined) => formatBytes(bytes, { digits: 1 });
+const formatSize = (bytes: number) => formatBytes(bytes, { digits: 1 });
 
 /** System → «База данных»: table sizes and the migrations applied. */
 export function DbStatsPage() {
   const query = useAdminDbStats();
-  const { data, isLoading, isError } = query;
+  const { data } = query;
   const [tableFilter, setTableFilter] = useState("");
   const [migrationFilter, setMigrationFilter] = useState("");
   const [allTables, setAllTables] = useState(false);
   const [allMigrations, setAllMigrations] = useState(false);
 
-  if (isLoading || !data) {
+  if (!data) {
     return (
       <div className="space-y-6 sys-screen">
-        {isLoading ? (
+        {query.isLoading ? (
           <>
-            <StatCardSkeleton count={3} />
-            <div className="card"><TableSkeleton rows={8} columns={4} /></div>
+            <StatGridSkeleton count={3} />
+            <Card padding="none"><TableSkeleton rows={8} columns={4} /></Card>
           </>
         ) : (
-          <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
+          <Card padding="none"><ErrorState onRetry={query.refetch} /></Card>
         )}
       </div>
     );
   }
 
-  const tables = data.tables ?? [];
-  const migrations = data.migrations ?? [];
+  const { tables, migrations } = data;
   const foundTables = tables.filter((row) => row.table.toLowerCase().includes(tableFilter.trim().toLowerCase()));
   const shownTables = allTables ? foundTables : foundTables.slice(0, TABLES_SHOWN);
   // The latest first: the one applied last is what a deploy is checked against.
   const latestFirst = [...migrations].reverse();
-  const foundMigrations = latestFirst.filter((row) => (row.name ?? "").toLowerCase().includes(migrationFilter.trim().toLowerCase()));
+  const foundMigrations = latestFirst.filter((row) => row.name.toLowerCase().includes(migrationFilter.trim().toLowerCase()));
   const shownMigrations = allMigrations ? foundMigrations : foundMigrations.slice(0, MIGRATIONS_SHOWN);
 
-  // A size is not money: the sum is the bytes' own, for show only. An unknown table size stays out, never a zero.
-  const known = tables.map((t) => t.totalBytes).filter((bytes): bytes is number => bytes != null && bytes >= 0 && Number.isFinite(bytes));
-  const total = known.length === 0 ? null : known.reduce((sum, bytes) => sum + bytes, 0);
+  const total = tables.reduce((sum, row) => sum + row.totalBytes, 0);
   const lastMigration = latestFirst[0];
 
   return (
     <div className="space-y-6 sys-screen">
       <PageHeader fresh={freshOf(query)} />
-      {isError && (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-          {staleDataText(query.dataUpdatedAt)}
-        </Notice>
-      )}
+      <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
       <StatGrid className="sys-tiles-3">
-        <Stat label="Размер базы" value={formatSize(total)} meta={known.length < tables.length ? "без таблиц с неизвестным размером" : "все таблицы"} />
+        <Stat label="Размер базы" value={formatSize(total)} meta="все таблицы" />
         <Stat label="Таблиц" value={formatCount(tables.length)} />
         <Stat
           label="Миграций"
           value={formatCount(migrations.length)}
-          meta={lastMigration?.appliedAt ? `последняя ${formatDateTime(lastMigration.appliedAt, { yearUnlessCurrent: true })}` : undefined}
+          meta={lastMigration ? `последняя ${formatDateTime(lastMigration.appliedAt, { yearUnlessCurrent: true })}` : undefined}
         />
       </StatGrid>
 
-      <section className="card" aria-labelledby="db-tables-title">
-        <div className="card-header">
-          <h2 id="db-tables-title" className="card-title">Таблицы <span className="hub-count">{foundTables.length}</span></h2>
-          <FindField label="Название таблицы" value={tableFilter} onChange={setTableFilter} />
-        </div>
-        <div className="table-wrap">
-          <table className="data-table hub-records">
+      <Card
+        padding="none"
+        title={<>Таблицы <span className="hub-count">{foundTables.length}</span></>}
+        actions={<SearchInput placeholder="Название таблицы" value={tableFilter} onChange={setTableFilter} />}
+      >
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-records">
             <thead>
               <tr>
                 <th>Таблица</th>
-                <th className="num">Строк (оценка)</th>
-                <th className="num">Всего</th>
-                <th className="num">Индексы</th>
+                <th className="ui-table__num">Строк (оценка)</th>
+                <th className="ui-table__num">Всего</th>
+                <th className="ui-table__num">Индексы</th>
               </tr>
             </thead>
             <tbody>
@@ -109,32 +96,30 @@ export function DbStatsPage() {
               {shownTables.map((t) => (
                 <tr key={t.table}>
                   <td><span className="sys-code sys-code-strong">{t.table}</span></td>
-                  <td data-field="Строк, оценка" className="num">{t.rowEstimate != null ? Number(t.rowEstimate).toLocaleString("ru-RU") : "—"}</td>
-                  <td data-field="Всего" className="num">
+                  <td data-field="Строк, оценка" className="ui-table__num">{formatCount(t.rowEstimate)}</td>
+                  <td data-field="Всего" className="ui-table__num">
                     <div className="hub-storage">
-                      {total !== null && total > 0 && t.totalBytes != null && t.totalBytes >= 0 && (
-                        <meter min={0} max={total} value={t.totalBytes}
-                          aria-label="Доля в известном объёме базы" title={`${(100 * t.totalBytes / total).toFixed(1)}%`} />
-                      )}
+                      <meter min={0} max={total} value={t.totalBytes}
+                        aria-label="Доля в известном объёме базы" title={`${(100 * t.totalBytes / total).toFixed(1)}%`} />
                       {formatSize(t.totalBytes)}
                     </div>
                   </td>
-                  <td data-field="Индексы" className="num">{formatSize(t.indexBytes)}</td>
+                  <td data-field="Индексы" className="ui-table__num">{formatSize(t.indexBytes)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <ShowAll total={foundTables.length} shown={TABLES_SHOWN} open={allTables} onToggle={() => setAllTables((value) => !value)} />
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="db-migrations-title">
-        <div className="card-header">
-          <h2 id="db-migrations-title" className="card-title">Миграции <span className="hub-count">{foundMigrations.length}</span></h2>
-          <FindField label="Название миграции" value={migrationFilter} onChange={setMigrationFilter} />
-        </div>
-        <div className="table-wrap">
-          <table className="data-table hub-records">
+      <Card
+        padding="none"
+        title={<>Миграции <span className="hub-count">{foundMigrations.length}</span></>}
+        actions={<SearchInput placeholder="Название миграции" value={migrationFilter} onChange={setMigrationFilter} />}
+      >
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-records">
             <thead>
               <tr>
                 <th>Миграция</th>
@@ -148,21 +133,16 @@ export function DbStatsPage() {
                 </tr>
               )}
               {shownMigrations.map((m) => (
-                <tr key={m.name ?? "unknown-migration"}>
-                  <td><span className="sys-code sys-code-strong">{m.name ?? "—"}</span></td>
-                  <td data-field="Применена" data-cell="wide" className="muted md:whitespace-nowrap">{m.appliedAt ? formatDateTime(m.appliedAt, { yearUnlessCurrent: true }) : "—"}</td>
+                <tr key={m.name}>
+                  <td><span className="sys-code sys-code-strong">{m.name}</span></td>
+                  <td data-field="Применена" data-cell="wide" className="ui-table__muted md:whitespace-nowrap">{formatDateTime(m.appliedAt, { yearUnlessCurrent: true })}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <ShowAll
-          total={foundMigrations.length}
-          shown={MIGRATIONS_SHOWN}
-          open={allMigrations}
-          onToggle={() => setAllMigrations((value) => !value)}
-        />
-      </section>
+        <ShowAll total={foundMigrations.length} shown={MIGRATIONS_SHOWN} open={allMigrations} onToggle={() => setAllMigrations((value) => !value)} />
+      </Card>
     </div>
   );
 }

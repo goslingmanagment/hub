@@ -16,7 +16,7 @@ const NBSP = "\u00a0";
 
 /** No word from the operator for longer than this: the engine's own bound
  *  for `browser_down` (`SYNC_BROWSER_STATE_SILENT_MS`). */
-export const BROWSER_SILENT_MS = 2 * 60_000;
+const BROWSER_SILENT_MS = 2 * 60_000;
 
 const STEP_WORDS: Record<string, string> = {
   exit_closed: "выход закрыт",
@@ -94,24 +94,24 @@ const PROXY_PROBLEM_WORDS: Record<string, string> = {
   exit_ip_changed: "выходной IP не совпадает с закреплённым",
 };
 
-export function browserStepWords(step: string | null): string {
+function browserStepWords(step: string | null): string {
   return step === null ? "нет данных" : STEP_WORDS[step] ?? step;
 }
 
-export function browserStopWords(reason: string): string {
+function browserStopWords(reason: string): string {
   return STOP_WORDS[reason] ?? reason;
 }
 
-export function browserAlertWords(kind: string): string {
+function browserAlertWords(kind: string): string {
   return ALERT_WORDS[kind] ?? kind;
 }
 
-export function browserAlarmWords(kind: string): string {
+function browserAlarmWords(kind: string): string {
   return ALARM_WORDS[kind] ?? kind;
 }
 
 /** What the browser is now, in one word and its tone. */
-export type BrowserHeadline =
+type BrowserHeadline =
   | { kind: "silent"; text: string; tone: "warn" }
   | { kind: "stopped"; text: string; tone: "warn" }
   | { kind: "halted"; text: string; tone: "danger" }

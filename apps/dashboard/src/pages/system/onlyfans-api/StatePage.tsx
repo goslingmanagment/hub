@@ -1,14 +1,10 @@
 import { Link } from "react-router";
 import { useAdminOfapiWebhookStatus } from "@/api/adminOfapiCollection";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Disclosure, EmptyState, ErrorState, KeyValue, Notice, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { buildPageRoute } from "@/lib/navigation";
-import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/statusWords";
+import { OFAPI_FROZEN_NOTE, OFAPI_OFF_REASON } from "@agency_hub_core/ui/statusWords";
 import { freshOf, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { CreditsHealthCard } from "./CreditsHealthCard.js";
 import { WebhookCard } from "./WebhookCard.js";
@@ -26,27 +22,23 @@ function PagesCard({ off }: { off: boolean }) {
   const pages = query.data?.pages ?? [];
   const linked = pages.filter((page) => page.ofapiAccountId).length;
   return (
-    <section className="card" aria-labelledby="of-pages-heading">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="of-pages-heading">
+      <div className="ui-card__head">
         <div className="min-w-0">
-          <h2 id="of-pages-heading" className="card-title">Страницы OnlyFans</h2>
-          {query.data && <p className="card-description">Привязано страниц: {linked} из {pages.length}</p>}
+          <h2 id="of-pages-heading" className="ui-card__title">Страницы OnlyFans</h2>
+          {query.data && <p className="ui-card__desc">Привязано страниц: {linked} из {pages.length}</p>}
         </div>
       </div>
       {query.isLoading && !query.data ? (
         <TableSkeleton rows={2} columns={3} />
       ) : !query.data ? (
-        <StatusPanel
-          title="Hub не ответил"
-          description="Числа не пришли. Это не ноль: данные могут быть, просто экран их не получил."
-          action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}
-        />
+        <ErrorState onRetry={query.refetch} />
       ) : pages.length === 0 ? (
-        <StatusPanel title="Страниц OnlyFans нет" />
+        <EmptyState title="Страниц OnlyFans нет" />
       ) : (
         <>
-          <div className="table-wrap">
-            <table className="data-table hub-records">
+          <div className="ui-table-wrap">
+            <table className="ui-table hub-records">
               <thead>
                 <tr>
                   <th>Страница</th>
@@ -61,8 +53,8 @@ function PagesCard({ off }: { off: boolean }) {
                       <Link to={buildPageRoute(page.label)} className="sys-row-link">{page.label}</Link>
                       {page.username && <span className="cell-second">@{page.username}</span>}
                     </td>
-                    <td data-field="Подключение" className="muted">{connectionText(page.ofapiAuthStatus, page.ofapiAuthChangedAt)}</td>
-                    <td data-field="Последнее событие" className="muted">
+                    <td data-field="Подключение" className="ui-table__muted">{connectionText(page.ofapiAuthStatus, page.ofapiAuthChangedAt)}</td>
+                    <td data-field="Последнее событие" className="ui-table__muted">
                       {page.lastEventAt ? formatDateTime(page.lastEventAt, { yearUnlessCurrent: true }) : "—"}
                       {off && page.lastEventAt && <span className="cell-second">{OFAPI_FROZEN_NOTE}</span>}
                     </td>
@@ -71,19 +63,18 @@ function PagesCard({ off }: { off: boolean }) {
               </tbody>
             </table>
           </div>
-          <div className="card-body sys-card-tail">
-            <Disclosure label="Подробнее">
-              {pages.map((page) => (
-                <KeyValue
-                  key={page.pageId}
-                  rows={[
+          <div className="ui-card__body sys-card-tail">
+            <Disclosure summary="Подробнее">
+              <div className="sys-stack-16">
+                {pages.map((page) => (
+                  <KeyValue key={page.pageId} items={[
                     { label: "Страница", value: page.label },
                     { label: "Аккаунт OnlyFans API", value: page.ofapiAccountId ? <span className="sys-code">{page.ofapiAccountId}</span> : null },
                     { label: "Версия привязки", value: String(page.bindingGeneration) },
                     { label: "Состояние у OnlyFans API", value: page.ofapiAuthStatus ? <span className="sys-code">{page.ofapiAuthStatus}</span> : null },
-                  ]}
-                />
-              ))}
+                  ]} />
+                ))}
+              </div>
             </Disclosure>
           </div>
         </>
@@ -95,12 +86,11 @@ function PagesCard({ off }: { off: boolean }) {
 /** What is said once above every section of «OnlyFans API»: switched off since 1 November, or on, or not known (§8). */
 export function OfapiStateNotice() {
   const ofapi = useOfapi();
-
   return (
     <>
       {ofapi.status === "off" && (
         <Notice tone="off">
-          <b className="font-medium">OnlyFans API выключен с 1 ноября.</b> Hub ничего не покупает и не отправляет через него. Настройки и собранные данные сохранены.
+          <b className="font-medium">{OFAPI_OFF_REASON}.</b> Hub ничего не покупает и не отправляет через него. Настройки и собранные данные сохранены.
         </Notice>
       )}
       {ofapi.status === "on" && <Notice>OnlyFans API подключён. Hub покупает данные по правилам сбора.</Notice>}

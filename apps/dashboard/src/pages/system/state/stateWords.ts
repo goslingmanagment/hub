@@ -6,12 +6,13 @@
 import type { CopyState, RoutineState, SystemPlace, SystemStateRoutine } from "@agency_hub_core/contracts";
 import { formatAgo, formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import type { Tone } from "@agency_hub_core/ui";
+import { capitalized } from "@agency_hub_core/ui/people/words";
+import type { StatusWord } from "@agency_hub_core/ui/statusWords";
 
 export const PLACE_TITLE: Readonly<Record<SystemPlace, string>> = { server: "Сервер", mac: "Мак", pc: "ПК" };
 export const PLACES: readonly SystemPlace[] = ["server", "mac", "pc"];
 
-export const ROUTINE_WORD: Readonly<Record<RoutineState, { word: string; tone: Tone }>> = {
+export const ROUTINE_WORD: Readonly<Record<RoutineState, StatusWord>> = {
   silent: { word: "Молчит", tone: "danger" },
   failing: { word: "Сбои подряд", tone: "danger" },
   empty_long: { word: "Пустой вход", tone: "danger" },
@@ -24,7 +25,7 @@ export const ROUTINE_WORD: Readonly<Record<RoutineState, { word: string; tone: T
   ok: { word: "Работает", tone: "success" },
 };
 
-export const COPY_WORD: Readonly<Record<CopyState, { word: string; tone: Tone }>> = {
+export const COPY_WORD: Readonly<Record<CopyState, StatusWord>> = {
   stale: { word: "Устарела", tone: "danger" },
   unchecked: { word: "Не проверено", tone: "off" },
   fresh: { word: "Свежая", tone: "success" },
@@ -74,17 +75,17 @@ export function routineLine(routine: SystemStateRoutine, now: number = Date.now(
     case "silent":
       return ran ? `Последний запуск ${ran}, а ждали ${period}.` : `Ни одного запуска, а ждали ${period}.`;
     case "failing":
-      return `Сбоев подряд: ${routine.failedStreak}.${detail} ${capital(success)}.`;
+      return `Сбоев подряд: ${routine.failedStreak}.${detail} ${capitalized(success)}.`;
     case "failed_once":
-      return `Последний запуск со сбоем${ran ? `, ${ran}` : ""}.${detail} ${capital(success)}.`;
+      return `Последний запуск со сбоем${ran ? `, ${ran}` : ""}.${detail} ${capitalized(success)}.`;
     case "empty_long":
     case "empty": {
       const since = routine.emptySince ?? routine.lastRunAt;
       const limit = routine.emptyThresholdSeconds === null ? "" : `, порог ${spanWords(routine.emptyThresholdSeconds * 1000)}`;
-      return `${since ? `Работает, но на входе пусто уже ${spanWords(now - Date.parse(since))}` : "На входе пусто"}${limit}. ${capital(success)}.`;
+      return `${since ? `Работает, но на входе пусто уже ${spanWords(now - Date.parse(since))}` : "На входе пусто"}${limit}. ${capitalized(success)}.`;
     }
     case "unchecked":
-      return `Не проверено: состояние не пришло. ${capital(success)}.`;
+      return `Не проверено: состояние не пришло. ${capitalized(success)}.`;
     case "outcome_unknown":
       return `Запуск ${ran ?? ""}, итог отсюда не виден · ${period}`;
     case "pending":
@@ -92,10 +93,6 @@ export function routineLine(routine: SystemStateRoutine, now: number = Date.now(
     case "skipped":
       return `Делать было нечего${ran ? `, проверка ${ran}` : ""} · ${period}`;
     case "ok":
-      return `${capital(success)} · ${period}`;
+      return `${capitalized(success)} · ${period}`;
   }
-}
-
-function capital(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }

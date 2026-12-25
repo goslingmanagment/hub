@@ -3,10 +3,8 @@ import { useNavigate } from "react-router";
 import type { AdminAiPersonaCreateBody } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { useAdminCreateAiPersona } from "@/api/adminAiPersonas";
-import { Field } from "@/components/shared/Field";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Field, Notice, TextInput } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
 import { DISPLAY_NAME_MAX, PERSONA_KEY_PATTERN, PersonaFields, useLeaveGuard } from "./PersonaFields.js";
 import { personaRoute } from "./PersonasPage.js";
@@ -62,10 +60,9 @@ export function NewPersonaPage() {
         title="Новая персона"
         description="Новый образ для ответов ИИ."
         actions={(
-          <button type="button" className="btn btn-primary" disabled={!filled || create.isPending} onClick={() => void handleSubmit()}>
-            {create.isPending && <Spinner />}
+          <Button variant="primary" loading={create.isPending} disabled={!filled} onClick={() => void handleSubmit()}>
             {create.isPending ? "Сохраняем…" : "Добавить персону"}
-          </button>
+          </Button>
         )}
       />
       <div className="stack">
@@ -85,16 +82,17 @@ export function NewPersonaPage() {
               hint="Латинские буквы, цифры, двоеточие, дефис или подчёркивание. По нему приложения узнают персону, изменить его потом нельзя."
               error={keyError}
             >
-              <input
-                value={key}
-                maxLength={DISPLAY_NAME_MAX}
-                aria-invalid={keyError !== undefined}
-                onChange={(event) => { setKey(event.target.value); if (error === "taken") setError(null); }}
-                placeholder="например, custom:milly"
-                autoComplete="off"
-                spellCheck={false}
-                className="input"
-              />
+              {(control) => (
+                <TextInput
+                  {...control}
+                  value={key}
+                  maxLength={DISPLAY_NAME_MAX}
+                  onChange={(event) => { setKey(event.target.value); if (error === "taken") setError(null); }}
+                  placeholder="например, custom:milly"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              )}
             </Field>
           )}
         />

@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import type { AdminAiPersona } from "@agency_hub_core/contracts";
 import { useAdminArchiveAiPersona } from "@/api/adminAiPersonas";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { Confirm } from "@agency_hub_core/ui";
 import { isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 
 /**
@@ -15,36 +15,34 @@ export function ArchivePersonaConfirm({ persona, onClose, onArchived }: {
 }) {
   const archive = useAdminArchiveAiPersona(persona.key);
 
-  async function handleConfirm() {
-    try {
-      await archive.mutateAsync(persona.version);
-      toast.success("Персона в архиве");
-      onClose();
-      onArchived?.();
-    } catch {
-      // The refusal stays in the window.
-    }
+  function handleConfirm() {
+    archive.mutate(persona.version, {
+      onSuccess: () => {
+        toast.success("Персона в архиве");
+        onClose();
+        onArchived?.();
+      },
+    });
   }
 
-  const error = archive.error
-    ? isConflict(archive.error)
+  const error = archive.error && (
+    isConflict(archive.error)
       ? "Персону успели изменить в другом окне. Список обновлён, откройте её снова."
       : isUnknownOutcome(archive.error)
         ? `${UNKNOWN_OUTCOME} Обновите список и проверьте.`
         : "Не удалось убрать персону в архив."
-    : undefined;
+  );
 
   return (
-    <ConfirmModal
+    <Confirm
       title={`Убрать «${persona.displayName}» в архив?`}
       message="Персона останется в списке как архивная, но чаттеры больше не смогут её выбрать."
       facts={[{ label: "Отменить", value: "Нельзя: вернуть персону из архива в консоли пока нельзя" }]}
       confirmLabel="В архив"
       pendingLabel="Убираем…"
-      initialFocus="cancel"
       error={error}
       isPending={archive.isPending}
-      onConfirm={() => void handleConfirm()}
+      onConfirm={handleConfirm}
       onClose={onClose}
     />
   );

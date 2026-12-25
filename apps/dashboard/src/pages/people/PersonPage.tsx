@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
-import { Card, EmptyState, ErrorState, LinkButton, Skeleton, Tabs, toast } from "@agency_hub_core/ui";
+import { Card, EmptyState, ErrorState, LinkButton, Skeleton, toast } from "@agency_hub_core/ui";
 import { PersonStateBadge } from "@agency_hub_core/ui/people/PersonMeta";
 import { SectionTabs } from "@/components/ui/SectionTabs";
 import { Initials } from "@/components/ui/Initials";
 import { PERSON_ROLE_WORD } from "@agency_hub_core/ui/people/words";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { HUB_PERSON_TABS, hubPersonPath, teamPersonHref, type HubPersonTab } from "@agency_hub_core/contracts";
-import { lastSeenOf, slotSummary, liveLogins, personOfLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
+import { lastSeenOf, slotSummary, liveLogins, personOfLogin, type Proposal, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { TeamRolesCard } from "@agency_hub_core/ui/people/TeamRoles";
 import { formatDay } from "@agency_hub_core/look/format";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -19,7 +19,7 @@ import { PersonAccess } from "./PersonAccess";
 import { DecidedBlock, PersonBlock, PersonModal, RightsBlock, WaitingBlock } from "./PersonBlocks";
 import { useOwnerCard, useSetTeamRole, useTeamPeople, useTeamRoles } from "./registry";
 
-/** The card's tabs (products plan §2.2): who the person is and what they may. Their work is Workboard «Команда». */
+/** The card's tabs: who the person is and what they may. Their work is Workboard «Команда». */
 const TAB_LABEL: Readonly<Record<HubPersonTab, string>> = {
   person: "Профиль",
   logins: "Входы и устройства",
@@ -53,11 +53,19 @@ function LoginAddress({ userId, tab }: { userId: number; tab: HubPersonTab }) {
   return <LoginCard userId={userId} tab={tab === "pages" ? "pages" : "logins"} />;
 }
 
+function WorkboardLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <a className="access-link" href={workboardHere(to)}>
+      {children} <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
+    </a>
+  );
+}
+
 /**
- * A person of the registry (products plan §4.3): one card whatever logins the person holds. «Человек» is the record
- * and what waits about it; «Входы и устройства» and «Доступ к страницам» every login with every control Workboard's
- * «Доступ» had; «Команды и права» the narrow rights and the team records; «История» what was decided. The person's
- * work — shifts, sales, the schedule and the pay terms — is Workboard «Команда»: the link «Работа в Workboard».
+ * A person of the registry: one card whatever logins the person holds. «Профиль» is the record and what waits about
+ * it; «Входы и устройства» and «Доступ к страницам» every login; «Команды и права» the narrow rights and the team
+ * records; «История» what was decided. The person's work — shifts, sales, the schedule and the pay terms — is
+ * Workboard «Команда»: the link «Работа в Workboard».
  */
 function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
   const list = useTeamPeople();
@@ -96,11 +104,7 @@ function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
     <>
       <PageHeader
         title={person?.displayName ?? "Человек"}
-        actions={works ? (
-          <a className="access-link" href={workboardHere(teamPersonHref(code))}>
-            Работа в Workboard <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
-          </a>
-        ) : undefined}
+        actions={works && <WorkboardLink to={teamPersonHref(code)}>Работа в Workboard</WorkboardLink>}
         fresh={owner.dataUpdatedAt ? { at: owner.dataUpdatedAt, onRefresh: refresh, refreshing: list.isFetching || owner.isFetching } : undefined}
       />
       <div className="hub-profile">
@@ -141,7 +145,7 @@ function ProfileStrip({ person }: { person: RegistryPerson }) {
   const slot = slotSummary(person);
   const pages = person.workingPages.map((page) => page.pageLabel);
   return (
-    <div className="card profile-strip">
+    <div className="ui-card profile-strip">
       <div className="hub-person">
         <Initials name={person.displayName} />
         <div>
@@ -164,21 +168,16 @@ function ProfileStrip({ person }: { person: RegistryPerson }) {
   );
 }
 
-/**
- * The working pages, read here: the pages a person works make their teams (products package T); they are changed with
- * the schedule in Workboard «Команда» → «График и условия», where they belong to the work.
- */
+/** The working pages, read here: they are changed with the schedule in Workboard «Команда» → «График и условия». */
 function WorkPagesNote({ person }: { person: RegistryPerson }) {
   if (person.kind !== "human") return null;
   return (
     <Card
       title={<>Рабочие страницы <span className="access-count">{person.workingPages.length}</span></>}
       description="Назначения меняются вместе с графиком в Workboard."
-      actions={liveLogins(person).length > 0 || person.workingPages.length > 0 ? (
-        <a className="access-link" href={workboardHere(teamPersonHref(person.code, "schedule"))}>
-          График и условия <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
-        </a>
-      ) : undefined}
+      actions={liveLogins(person).length > 0 || person.workingPages.length > 0
+        ? <WorkboardLink to={teamPersonHref(person.code, "schedule")}>График и условия</WorkboardLink>
+        : undefined}
     >
       {person.workingPages.length === 0 ? <p className="access-text">Рабочих страниц нет.</p> : (
         <ol className="registry-order registry-order--read">
@@ -220,7 +219,7 @@ function TeamsTab({ person }: { person: RegistryPerson }) {
 }
 
 /** «История»: when the person came and left, the logins that were deleted, and what was settled and decided about them. */
-function HistoryTab({ person, proposals, failed }: { person: RegistryPerson; proposals: RegistryProposals; failed: boolean }) {
+function HistoryTab({ person, proposals, failed }: { person: RegistryPerson; proposals: readonly Proposal[] | null; failed: boolean }) {
   const deleted = person.logins.filter((login) => login.state === "deleted");
   return (
     <div className="registry-tab">
@@ -252,8 +251,6 @@ function HistoryTab({ person, proposals, failed }: { person: RegistryPerson; pro
   );
 }
 
-type RegistryProposals = Parameters<typeof DecidedBlock>[0]["proposals"] | null;
-
 /**
  * The card of a LOGIN no person of the registry holds (`/people/:userId`): a test or service login, or one not linked
  * yet. Its sign-in, devices and pages, as a person's; its numbers are Workboard's («Работа в Workboard»).
@@ -265,19 +262,16 @@ function LoginCard({ userId, tab }: { userId: number; tab: "logins" | "pages" })
     <>
       <PageHeader
         title={login?.username ?? "Вход"}
-        actions={(
-          <a className="access-link" href={workboardHere(teamPersonHref(userId))}>
-            Работа в Workboard <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
-          </a>
-        )}
+        actions={<WorkboardLink to={teamPersonHref(userId)}>Работа в Workboard</WorkboardLink>}
       />
       <div className="hub-profile">
         <p className="people-note">Вход Hub, которого нет ни у кого в реестре людей.</p>
-        <Tabs
+        <SectionTabs
           label="Разделы карточки"
-          items={(["logins", "pages"] as const).map((item) => ({ to: hubPersonPath(userId, item), label: TAB_LABEL[item], end: true }))}
+          current={hubPersonPath(userId, tab)}
+          items={(["logins", "pages"] as const).map((item) => ({ to: hubPersonPath(userId, item), label: TAB_LABEL[item] }))}
         />
-        <PersonAccess userId={userId} part={tab} onChanged={() => void list.refetch()} onDeleted={() => void list.refetch()} />
+        <PersonAccess userId={userId} part={tab} onChanged={() => void list.refetch()} />
       </div>
     </>
   );

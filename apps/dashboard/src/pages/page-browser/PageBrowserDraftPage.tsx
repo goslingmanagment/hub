@@ -1,16 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PageBrowserDraftView, PageBrowserEnvBody, PageBrowserProxyCheckBody } from "@agency_hub_core/contracts";
 import type { PastedProxyOrder } from "@agency_hub_core/shared";
+import { Button, Card, Field, LinkButton, Notice, Select, TextInput } from "@agency_hub_core/ui";
 
 import { savePageBrowserDraft, usePageBrowserDrafts } from "@/api/pageBrowserDrafts";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { ServerAdminCommand } from "@/components/shared/ServerAdminCommand";
 import { ConnectSteps } from "./ConnectSteps.js";
-import { Card } from "./loginParts.js";
 import { pageBrowserErrorText } from "./pageBrowserErrors.js";
 import { EnvForm, ProxyCheckPanel, ProxyPasteField, useProxyCheck } from "./proxyEntryParts.js";
 import {
@@ -20,6 +18,7 @@ import {
   envLine,
   envOfFields,
   maskedLine,
+  pastedProxyOf,
   proxyPreviewOf,
   type EnvFields,
 } from "./proxyEntryView.js";
@@ -34,7 +33,6 @@ import {
 // then the field is emptied; Hub keeps it sealed and never sends it back.
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
-const errorText = (error: unknown) => pageBrowserErrorText(error);
 
 function sameEnv(fields: EnvFields, env: PageBrowserEnvBody | null): boolean {
   if (env === null) return false;
@@ -89,6 +87,7 @@ export function PageBrowserDraftPage() {
     ? "Название — строчные латинские буквы, цифры и дефис (как у страниц: mia-2)"
     : null;
   const env = envOfFields(fields);
+  const envTyped = Object.values(fields).some((value) => value.trim() !== "");
   const proxyReady = kind === "existing" ? chosenPage?.proxy != null : pasting ? preview.kind === "parsed" && preview.problem === null : storedProxy !== null;
   // Saved only after a check of the proxy as it stands that logged in
   // through it: the address it connected to is the one stored.
@@ -97,7 +96,7 @@ export function PageBrowserDraftPage() {
 
   const source = (): PageBrowserProxyCheckBody["source"] | null => {
     if (kind === "existing") return pageLabel === "" ? null : { kind: "page", pageLabel };
-    if (pasting) return preview.kind === "parsed" ? { kind: "text", proxy: { text, ...(order === null ? {} : { order }) } } : null;
+    if (pasting) return preview.kind === "parsed" ? { kind: "text", proxy: pastedProxyOf(text, order) } : null;
     return editing === null ? null : { kind: "draft", name: editing };
   };
   const runCheck = () => {
@@ -106,7 +105,7 @@ export function PageBrowserDraftPage() {
     void check.run(what).then((answer) => {
       if (answer?.env == null) return;
       // The proposal fills the fields the owner has not typed himself.
-      if (sameEnv(fields, proposal) || Object.values(fields).every((value) => value.trim() === "")) setFields(envFieldsOf(answer.env));
+      if (sameEnv(fields, proposal) || !envTyped) setFields(envFieldsOf(answer.env));
       setProposal(answer.env);
     });
   };
@@ -116,8 +115,7 @@ export function PageBrowserDraftPage() {
     if (!canSave || env.env === null || checkId === null) return;
     setPending(true);
     setProblem(null);
-    const proxy = pasting ? { text, ...(order === null ? {} : { order }) } : undefined;
-    savePageBrowserDraft(qc, browserName, { existingPage: kind === "existing", ...(proxy === undefined ? {} : { proxy }), env: env.env, checkId, expectedRevision })
+    savePageBrowserDraft(qc, browserName, { existingPage: kind === "existing", ...(pasting ? { proxy: pastedProxyOf(text, order) } : {}), env: env.env, checkId, expectedRevision })
       .then((answer) => {
         // The proxy's password leaves this page: Hub keeps it sealed.
         setText("");
@@ -126,7 +124,7 @@ export function PageBrowserDraftPage() {
         check.reset();
         setExpectedRevision(answer.revision);
         setSaved(answer);
-      }, (error: unknown) => setProblem(errorText(error)))
+      }, (error: unknown) => setProblem(pageBrowserErrorText(error)))
       .finally(() => setPending(false));
   };
 
@@ -135,30 +133,29 @@ export function PageBrowserDraftPage() {
       <div className="connect-page">
         <PageHeader title={`Браузер ${saved.name}: черновик сохранён`} />
         <ConnectSteps states={["done", "current", "locked", "locked", "locked"]} />
-        <div className="connect-column">
-          <Card title="Что дальше">
-            <ol className="connect-next">
-              <li>
-                <p>Администратор сервера создаёт браузер по этому черновику: прокси и окружение он возьмёт отсюда.</p>
-                <ServerAdminCommand text="Команда на рабочей машине, прокси и окружение вводить не нужно:" command={saved.command} />
-              </li>
+        <Card title="Что дальше" className="max-w-[768px]">
+          <ol className="connect-next">
+            <li>
+              <p>Администратор сервера создаёт браузер по этому черновику: прокси и окружение он возьмёт отсюда.</p>
+              <ServerAdminCommand text="Команда на рабочей машине, прокси и окружение вводить не нужно:" command={saved.command} />
+            </li>
+            <li>
               {saved.page === null
-                ? <li><p>Браузер появится в «Настройки → Модели и страницы» в блоке «Незавершённые подключения»: там выходной IP, вход в Fansly, проверка аккаунта и создание страницы.</p></li>
-                : <li><p>Браузер сразу привяжется к странице {saved.page.label}. Дальше её выходной IP и переход на браузер.</p></li>}
-            </ol>
-            {saved.proxy !== null && <p className="field-hint">Прокси: <span className="font-mono">{maskedLine(saved.proxy)}</span>. Пароль хранится зашифрованным и сюда не возвращается.</p>}
-          </Card>
-          <div className="connect-actions">
-            <Link to="/settings/pages" className="btn btn-primary">К моделям и страницам</Link>
-            <button type="button" className="btn" onClick={() => setSaved(null)}>Изменить черновик</button>
-          </div>
+                ? "Браузер появится в «Настройки → Модели и страницы» в блоке «Незавершённые подключения»: там выходной IP, вход в Fansly, проверка аккаунта и создание страницы."
+                : `Браузер сразу привяжется к странице ${saved.page.label}. Дальше её выходной IP и переход на браузер.`}
+            </li>
+          </ol>
+          {saved.proxy !== null && <p className="ui-field__hint">Прокси: <span className="font-mono">{maskedLine(saved.proxy)}</span>. Пароль хранится зашифрованным и сюда не возвращается.</p>}
+        </Card>
+        <div className="connect-actions">
+          <LinkButton variant="primary" to="/settings/pages">К моделям и страницам</LinkButton>
+          <Button onClick={() => setSaved(null)}>Изменить черновик</Button>
         </div>
       </div>
     );
   }
 
-  const envReady = env.env !== null;
-  const showEnvForm = envOpen || (env.problem !== null && Object.values(fields).some((value) => value.trim() !== ""));
+  const showEnvForm = envOpen || (env.problem !== null && envTyped);
   return (
     <div className="connect-page">
       <PageHeader
@@ -167,80 +164,92 @@ export function PageBrowserDraftPage() {
       />
       <ConnectSteps states={["current", "locked", "locked", "locked", "locked"]} />
       {editing !== null && drafts.isError && !drafts.data && (
-        <Notice tone="warning" action={<button type="button" className="btn btn-sm" onClick={() => void drafts.refetch()}>Повторить</button>}>
+        <Notice tone="warning" action={<Button size="sm" onClick={() => void drafts.refetch()}>Повторить</Button>}>
           Не удалось загрузить черновик. Показана пустая форма.
         </Notice>
       )}
-      <form onSubmit={submit} autoComplete="off" className="connect-column">
+      <form onSubmit={submit} autoComplete="off" className="connect-cards">
         <Card title="Страница">
-          <div className="connect-fields">
-            <div className="connect-radios" role="radiogroup" aria-label="Тип подключения">
-              <label><input type="radio" checked={kind === "new"} onChange={() => { setKind("new"); check.reset(); }} disabled={editing !== null} /> Новая страница</label>
-              <label><input type="radio" checked={kind === "existing"} onChange={() => { setKind("existing"); check.reset(); }} disabled={editing !== null} /> Уже есть в Hub</label>
-            </div>
-            {kind === "new" ? (
-              <div>
-                <label htmlFor="pb-draft-name" className="field-label">Название страницы</label>
-                <input id="pb-draft-name" value={name} onChange={(event) => setName(event.target.value.toLowerCase())} placeholder="mia-2" className="input connect-input" disabled={editing !== null} spellCheck={false} />
-                {nameProblem !== null
-                  ? <p className="field-error">{nameProblem}</p>
-                  : <p className="field-hint">Так же будет называться браузер на сервере.</p>}
-              </div>
-            ) : (
-              <div>
-                <label htmlFor="pb-draft-page" className="field-label">Страница</label>
-                <select id="pb-draft-page" value={pageLabel} onChange={(event) => { setPageLabel(event.target.value); check.reset(); }} className="select connect-input" disabled={editing !== null}>
+          <div className="connect-radios" role="radiogroup" aria-label="Тип подключения">
+            <label><input type="radio" checked={kind === "new"} onChange={() => { setKind("new"); check.reset(); }} disabled={editing !== null} /> Новая страница</label>
+            <label><input type="radio" checked={kind === "existing"} onChange={() => { setKind("existing"); check.reset(); }} disabled={editing !== null} /> Уже есть в Hub</label>
+          </div>
+          {kind === "new" ? (
+            <Field label="Название страницы" hint={nameProblem === null ? "Так же будет называться браузер на сервере." : undefined} error={nameProblem} className="connect-input">
+              {(control) => (
+                <TextInput
+                  {...control}
+                  value={name}
+                  onChange={(event) => setName(event.target.value.toLowerCase())}
+                  placeholder="mia-2"
+                  disabled={editing !== null}
+                  spellCheck={false}
+                />
+              )}
+            </Field>
+          ) : (
+            <Field label="Страница" className="connect-input">
+              {(control) => (
+                <Select {...control} value={pageLabel} onChange={(event) => { setPageLabel(event.target.value); check.reset(); }} disabled={editing !== null}>
                   <option value="">Выберите страницу</option>
                   {pages.map((page) => <option key={page.pageId} value={page.label}>{page.label}</option>)}
-                </select>
-              </div>
-            )}
-          </div>
+                </Select>
+              )}
+            </Field>
+          )}
         </Card>
 
         <Card title="Прокси">
-          <div className="connect-fields">
-            {kind === "existing" ? (
-              chosenPage === null ? (
-                <p className="login-text">Выберите страницу: браузер выйдет через её собственную прокси.</p>
-              ) : chosenPage.proxy == null ? (
-                <p role="alert" className="field-error">У страницы {chosenPage.label} нет прокси, а задать его из консоли сейчас нельзя. Это делает администратор сервера.</p>
-              ) : (
-                <p className="login-text">
-                  Прокси страницы: <span className="font-mono text-ink">{maskedLine(chosenPage.proxy)}</span>. Браузер выйдет через неё.
-                </p>
-              )
+          {kind === "existing" ? (
+            chosenPage === null ? (
+              <p className="login-text">Выберите страницу: браузер выйдет через её собственную прокси.</p>
+            ) : chosenPage.proxy === null ? (
+              <p role="alert" className="ui-field__error">У страницы {chosenPage.label} нет прокси, а задать его из консоли сейчас нельзя. Это делает администратор сервера.</p>
             ) : (
-              <>
-                {storedProxy !== null && (
-                  <div className="connect-saved">
-                    <span>Сохранена: <span className="font-mono text-ink">{maskedLine(storedProxy)}</span></span>
-                    <button type="button" className="btn btn-sm" onClick={() => { setReplacing(!replacing); setText(""); check.reset(); }}>{replacing ? "Оставить сохранённую" : "Заменить"}</button>
-                  </div>
-                )}
-                {pasting && (
-                  <ProxyPasteField id="pb-draft-proxy" label="Прокси новой страницы" text={text} onText={(value) => { setText(value); check.reset(); setProposal(null); }} order={order} onOrder={setOrder} disabled={pending} />
-                )}
-              </>
-            )}
-            <ProxyCheckPanel
-              check={check}
-              onCheck={runCheck}
-              disabled={source() === null}
-              onUseAsSocks5={pasting ? () => {
-                const socks = asSocks5Text(text, order);
-                if (socks !== null) {
-                  setText(socks);
-                  check.reset();
-                }
-              } : undefined}
-            />
-          </div>
+              <p className="login-text">
+                Прокси страницы: <span className="font-mono text-ink">{maskedLine(chosenPage.proxy)}</span>. Браузер выйдет через неё.
+              </p>
+            )
+          ) : (
+            <>
+              {storedProxy !== null && (
+                <div className="connect-line">
+                  <span>Сохранена: <span className="font-mono text-ink">{maskedLine(storedProxy)}</span></span>
+                  <Button size="sm" onClick={() => { setReplacing(!replacing); setText(""); check.reset(); }}>
+                    {replacing ? "Оставить сохранённую" : "Заменить"}
+                  </Button>
+                </div>
+              )}
+              {pasting && (
+                <ProxyPasteField
+                  label="Прокси новой страницы"
+                  text={text}
+                  onText={(value) => { setText(value); check.reset(); setProposal(null); }}
+                  order={order}
+                  onOrder={setOrder}
+                  disabled={pending}
+                />
+              )}
+            </>
+          )}
+          <ProxyCheckPanel
+            check={check}
+            onCheck={runCheck}
+            disabled={source() === null}
+            onUseAsSocks5={pasting ? () => {
+              const socks = asSocks5Text(text, order);
+              if (socks !== null) {
+                setText(socks);
+                check.reset();
+              }
+            } : undefined}
+          />
         </Card>
 
         <Card
           title="Окружение браузера"
-          aside={!showEnvForm && envReady ? <button type="button" className="btn btn-sm" onClick={() => setEnvOpen(true)}>Изменить</button> : undefined}
+          className="connect-wide"
+          actions={!showEnvForm && env.env !== null ? <Button size="sm" onClick={() => setEnvOpen(true)}>Изменить</Button> : undefined}
         >
           {showEnvForm ? (
             <EnvForm
@@ -248,28 +257,26 @@ export function PageBrowserDraftPage() {
               onFields={setFields}
               proposal={proposal}
               onTake={proposal !== null && !sameEnv(fields, proposal) ? () => setFields(envFieldsOf(proposal)) : undefined}
-              problem={Object.values(fields).every((value) => value.trim() === "") ? null : env.problem}
+              problem={envTyped ? env.problem : null}
             />
-          ) : envReady && env.env !== null ? (
+          ) : env.env !== null ? (
             <div>
               <p className="connect-env">{envLine(env.env)}</p>
-              <p className="field-hint">{proposal !== null && sameEnv(fields, proposal) ? "Подставлено по выходу прокси." : "Заполнено вручную."}</p>
+              <p className="ui-field__hint">{sameEnv(fields, proposal) ? "Подставлено по выходу прокси." : "Заполнено вручную."}</p>
             </div>
           ) : (
-            <div className="connect-saved">
-              <span className="login-text">Hub предложит значения после проверки прокси.</span>
-              <button type="button" className="btn btn-sm" onClick={() => setEnvOpen(true)}>Заполнить вручную</button>
+            <div className="connect-line">
+              Hub предложит значения после проверки прокси.
+              <Button size="sm" onClick={() => setEnvOpen(true)}>Заполнить вручную</Button>
             </div>
           )}
         </Card>
 
-        <div className="connect-save">
-          <button type="submit" className="btn btn-primary" disabled={!canSave} data-draft-save>
-            {pending ? <><Spinner /> Сохраняем…</> : "Сохранить черновик"}
-          </button>
-          {checkId === null && <p className="field-hint" data-draft-needs-check>Сохранить можно после успешной проверки прокси: сохраняется адрес, к которому подключилась проверка.</p>}
-          <p className="field-hint">Пароль прокси уйдёт в Hub один раз и будет храниться зашифрованным. На этот экран он не возвращается.</p>
-          {problem !== null && <p role="alert" className="field-error">{problem}</p>}
+        <div className="connect-save connect-wide">
+          <Button variant="primary" type="submit" loading={pending} disabled={!canSave}>{pending ? "Сохраняем…" : "Сохранить черновик"}</Button>
+          {checkId === null && <p className="ui-field__hint">Сохранить можно после успешной проверки прокси: сохраняется адрес, к которому подключилась проверка.</p>}
+          <p className="ui-field__hint">Пароль прокси уйдёт в Hub один раз и будет храниться зашифрованным. На этот экран он не возвращается.</p>
+          {problem !== null && <p role="alert" className="ui-field__error">{problem}</p>}
         </div>
       </form>
     </div>

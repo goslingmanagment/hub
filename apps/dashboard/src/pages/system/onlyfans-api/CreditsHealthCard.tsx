@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { formatUsdFromMills } from "@agency_hub_core/shared";
-import { ChevronDown } from "lucide-react";
 import { Link } from "react-router";
 import { useAdminOfapiCreditsSummary, useAdminOfapiSpendComparison } from "@/api/adminOfapiCredits";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { Badge, Disclosure, KeyValue, Skeleton } from "@agency_hub_core/ui";
+import { DisclosureCard } from "@/components/ui/DisclosureCard";
+import { ReadFailed } from "../shared.js";
 import { formatDateTime, formatDay } from "@agency_hub_core/look/format";
 import { credits, creditsToUsd, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
 import { ruPlural } from "@agency_hub_core/look/plural";
@@ -26,7 +25,7 @@ const COMPARISON_LABELS: Readonly<Record<string, string>> = {
 const BENIGN = new Set(["matched", "skipped", "ppv_estimated", "tips_blocked", "tips_signal", "blocked"]);
 
 function ConfigLink({ configKey, children }: { configKey: string; children: string }) {
-  return <Link className="link" to={`/system/dev#config-${configKey}`}>{children}</Link>;
+  return <Link className="ui-link" to={`/system/dev#config-${configKey}`}>{children}</Link>;
 }
 
 /** «Точность оценки выручки»: read only when opened. */
@@ -35,12 +34,7 @@ function SpendComparison() {
   const data = query.data;
   if (query.isLoading) return <Skeleton width={320} />;
   if (!data) {
-    return (
-      <div className="sys-pause-missing">
-        <span>Hub не ответил.</span>
-        <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>
-      </div>
-    );
+    return <ReadFailed onRetry={query.refetch}>Hub не ответил.</ReadFailed>;
   }
   if (data.summary.length === 0 && data.byPage.length === 0 && data.samples.length === 0) {
     return <p>Пока нечего сравнивать: за последние 7 дней оценка ничего не считала. Она оценивает выручку по событиям до прихода данных сбора.</p>;
@@ -50,22 +44,22 @@ function SpendComparison() {
   return (
     <div className="sys-stack-16">
       <div className="sys-chips">
-        <span className="badge">{fmtCredits(matched)} совпало · {fmtCredits(drift)} {ruPlural(drift, "расхождение", "расхождения", "расхождений")}</span>
+        <Badge>{fmtCredits(matched)} совпало · {fmtCredits(drift)} {ruPlural(drift, "расхождение", "расхождения", "расхождений")}</Badge>
         {data.summary.filter((row) => row.status !== "matched").map((row) => (
-          <span key={row.status} className="badge">{COMPARISON_LABELS[row.status] ?? row.status.replace(/_/g, " ")} · {fmtCredits(row.count)}</span>
+          <Badge key={row.status}>{COMPARISON_LABELS[row.status] ?? row.status.replace(/_/g, " ")} · {fmtCredits(row.count)}</Badge>
         ))}
       </div>
       {data.samples.length > 0 && (
-        <div className="table-wrap">
-          <table className="data-table">
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
                 <th>Статус</th>
                 <th>Страница</th>
                 <th>Время</th>
                 <th>Событие</th>
-                <th className="num">Оценка, после комиссии</th>
-                <th className="num">Сбор, после комиссии</th>
+                <th className="ui-table__num">Оценка, после комиссии</th>
+                <th className="ui-table__num">Сбор, после комиссии</th>
               </tr>
             </thead>
             <tbody>
@@ -73,10 +67,10 @@ function SpendComparison() {
                 <tr key={sample.projectionId}>
                   <td>{COMPARISON_LABELS[sample.comparisonStatus] ?? sample.comparisonStatus.replace(/_/g, " ")}</td>
                   <td>{sample.pageLabel}</td>
-                  <td className="muted whitespace-nowrap">{formatDateTime(sample.occurredAt, { yearUnlessCurrent: true })}</td>
-                  <td className="muted"><span className="sys-code">{sample.sourceEventType}</span></td>
-                  <td className="num">{sample.creatorNetAmountMills !== null ? formatUsdFromMills(sample.creatorNetAmountMills) : "—"}</td>
-                  <td className="num">{sample.coreCreatorNetAmountMills !== null ? formatUsdFromMills(sample.coreCreatorNetAmountMills) : "—"}</td>
+                  <td className="ui-table__muted whitespace-nowrap">{formatDateTime(sample.occurredAt, { yearUnlessCurrent: true })}</td>
+                  <td className="ui-table__muted"><span className="sys-code">{sample.sourceEventType}</span></td>
+                  <td className="ui-table__num">{sample.creatorNetAmountMills !== null ? formatUsdFromMills(sample.creatorNetAmountMills) : "—"}</td>
+                  <td className="ui-table__num">{sample.coreCreatorNetAmountMills !== null ? formatUsdFromMills(sample.coreCreatorNetAmountMills) : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -110,80 +104,68 @@ export function CreditsHealthCard({ ofapi }: { ofapi: OfapiStatus }) {
   }, [on, needsAttention]);
 
   const badge = !on
-    ? <span className="badge badge-off">Выключено</span>
+    ? <Badge tone="off">Выключено</Badge>
     : !summary
       ? null
       : needsAttention
-        ? <span className={urgent ? "badge badge-danger" : "badge badge-warning"}>Нужно посмотреть</span>
-        : <span className="badge badge-bare badge-success">В порядке</span>;
+        ? <Badge tone={urgent ? "danger" : "warning"}>Нужно посмотреть</Badge>
+        : <Badge tone="success" bare>В порядке</Badge>;
   const microUsdPerCredit = summary?.pricing?.microUsdPerCredit ?? 0;
   const pending = summary?.accrual.pendingToday ?? null;
   const drift = summary?.reconciliation.lastDriftCredits ?? 0;
 
   return (
-    <details className="card sys-fold" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="sys-fold-summary">
-        <span className="min-w-0 flex-1">
-          <span className="sys-fold-head">
-            <span className="card-title">Учёт кредитов</span>
-            {badge}
-          </span>
-          {summary?.reconciliation.lastRunAt && (
-            <span className="card-description block">баланс сверен {formatDateTime(summary.reconciliation.lastRunAt, { yearUnlessCurrent: true })}</span>
-          )}
-        </span>
-        <ChevronDown size={18} aria-hidden="true" className="sys-fold-chevron" />
-      </summary>
+    <DisclosureCard
+      title={<span className="flex flex-wrap items-center gap-x-3 gap-y-2">Учёт кредитов{badge}</span>}
+      description={summary?.reconciliation.lastRunAt ? `баланс сверен ${formatDateTime(summary.reconciliation.lastRunAt, { yearUnlessCurrent: true })}` : undefined}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <div className="sys-fold-body sys-stack-16">
         {query.isLoading && !summary ? (
           <Skeleton width={320} />
         ) : !summary ? (
-          <div className="sys-pause-missing">
-            <span>Hub не ответил.</span>
-            <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>
-          </div>
+          <ReadFailed onRetry={query.refetch}>Hub не ответил.</ReadFailed>
         ) : (
           <>
-            <KeyValue
-              rows={[
-                {
-                  label: "Сверка баланса",
-                  value: summary.reconciliation.lastRunAt
-                    ? `Сверен с OnlyFans API ${formatDateTime(summary.reconciliation.lastRunAt, { yearUnlessCurrent: true })}: ${drift === 0 ? "последнее окно без расхождений." : `расхождение ${credits(drift)}; источник изменения не подтверждён.`}`
-                    : "Ещё не выполнялась. Приложение периодически сверяет свой журнал с реальным балансом.",
-                },
-                {
-                  label: "Начисления за события",
-                  value: (
-                    <>
-                      {summary.accrual.lastPostedDay ? `Проведены по ${formatDay(summary.accrual.lastPostedDay)}.` : "Ещё ничего не проведено."}
-                      {pending && pending.eventCount > 0 && (
-                        ` Сегодня: ≈ ${credits(pending.estimatedCredits)} за ${fmtCredits(pending.eventCount)} ${ruPlural(pending.eventCount, "событие", "события", "событий")}: спишутся в полночь UTC, в 03:00 по Москве.`
-                      )}
-                    </>
-                  ),
-                },
-                {
-                  label: "Скорость трат",
-                  value: burn ? (
-                    <>
-                      {credits(burn.total)} за последние {burn.windowMinutes} мин
-                      {microUsdPerCredit > 0 ? ` (≈ ${creditsToUsd(burn.total, microUsdPerCredit)})` : ""}
-                      {burn.threshold > 0 ? ` · тревога выше ${credits(burn.threshold)} в час` : " · тревога выключена"}
-                      {(burn.topOperations.length > 0 || burn.topPages.length > 0) && (
-                        <span className="block text-ink-2">
-                          больше всего тратят: {[
-                            ...burn.topOperations.map((op) => `${op.operation ? operationLabel(op.operation) : "без атрибуции"} · ${fmtCredits(op.credits)}`),
-                            ...burn.topPages.map((page) => `${page.pageLabel} · ${fmtCredits(page.credits)}`),
-                          ].join(", ")}
-                        </span>
-                      )}
-                    </>
-                  ) : "За последний час трат нет.",
-                },
-              ]}
-            />
-            <Disclosure label="Подробнее">
+            <KeyValue items={[
+              {
+                label: "Сверка баланса",
+                value: summary.reconciliation.lastRunAt
+                  ? `Сверен с OnlyFans API ${formatDateTime(summary.reconciliation.lastRunAt, { yearUnlessCurrent: true })}: ${drift === 0 ? "последнее окно без расхождений." : `расхождение ${credits(drift)}; источник изменения не подтверждён.`}`
+                  : "Ещё не выполнялась. Приложение периодически сверяет свой журнал с реальным балансом.",
+              },
+              {
+                label: "Начисления за события",
+                value: (
+                  <>
+                    {summary.accrual.lastPostedDay ? `Проведены по ${formatDay(summary.accrual.lastPostedDay)}.` : "Ещё ничего не проведено."}
+                    {pending && pending.eventCount > 0 && (
+                      ` Сегодня: ≈ ${credits(pending.estimatedCredits)} за ${fmtCredits(pending.eventCount)} ${ruPlural(pending.eventCount, "событие", "события", "событий")}: спишутся в полночь UTC, в 03:00 по Москве.`
+                    )}
+                  </>
+                ),
+              },
+              {
+                label: "Скорость трат",
+                value: burn ? (
+                  <>
+                    {credits(burn.total)} за последние {burn.windowMinutes} мин
+                    {microUsdPerCredit > 0 ? ` (≈ ${creditsToUsd(burn.total, microUsdPerCredit)})` : ""}
+                    {burn.threshold > 0 ? ` · тревога выше ${credits(burn.threshold)} в час` : " · тревога выключена"}
+                    {(burn.topOperations.length > 0 || burn.topPages.length > 0) && (
+                      <span className="block text-ink-2">
+                        больше всего тратят: {[
+                          ...burn.topOperations.map((op) => `${op.operation ? operationLabel(op.operation) : "без атрибуции"} · ${fmtCredits(op.credits)}`),
+                          ...burn.topPages.map((page) => `${page.pageLabel} · ${fmtCredits(page.credits)}`),
+                        ].join(", ")}
+                      </span>
+                    )}
+                  </>
+                ) : "За последний час трат нет.",
+              },
+            ]} />
+            <Disclosure summary="Подробнее">
               <p>
                 Тревога по тратам меняется в списке параметров и применяется сразу. Цена кредита, дневные бюджеты и порог автостопа
                 задаются при настройке сервера:{" "}
@@ -195,13 +177,11 @@ export function CreditsHealthCard({ ofapi }: { ofapi: OfapiStatus }) {
                 {" · "}
                 <ConfigLink configKey="ofapiCreditMicroUsdPrice">цена кредита</ConfigLink>
               </p>
-              <Disclosure label="Точность оценки выручки: оценка против данных сбора за 7 дней" lazy>
-                <SpendComparison />
-              </Disclosure>
+              <Disclosure summary="Точность оценки выручки: оценка против данных сбора за 7 дней" lazy><SpendComparison /></Disclosure>
             </Disclosure>
           </>
         )}
       </div>
-    </details>
+    </DisclosureCard>
   );
 }

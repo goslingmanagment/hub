@@ -4,7 +4,7 @@ import type {
 } from "@agency_hub_core/contracts";
 import type { PageSort } from "@/lib/overviewNavigation";
 
-export type CatalogPage = OverviewResponse["pages"][number];
+type CatalogPage = OverviewResponse["pages"][number];
 export type RevenuePage = OverviewRevenueResponse["pages"][number];
 export type PageRow = RevenuePage & { catalog: CatalogPage | undefined };
 
@@ -56,4 +56,3 @@ export function biggestMovers(pages: RevenuePage[]) {
     decline: last && last.deltaNetMills! < 0 ? last : undefined,
   };
 }
-

@@ -4,7 +4,7 @@ import { useAuthMe } from "@/api/auth";
 import { usePages } from "@/api/pages";
 import { KernelApiError } from "@/api/sdk";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { Button, QueryNotice } from "@agency_hub_core/ui";
 import { CABINET_PATH, buildLoginRoute, contentopsExit, hasHub, leavesTheConsole, opensContentopsOnly, workboardExit } from "@/lib/navigation";
 import { isChatterSite } from "@/lib/sites";
 import { LeaveForWorkboard } from "@/routes/ToWorkboard";
@@ -39,8 +39,8 @@ function ConsoleLayout() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-bg">
-        <div role="status" className="text-ink-3 text-14">Проверяем вход…</div>
+      <div className="flex min-h-screen items-center justify-center bg-bg">
+        <div role="status" className="text-14 text-ink-3">Проверяем вход…</div>
       </div>
     );
   }
@@ -48,13 +48,19 @@ function ConsoleLayout() {
   if (error instanceof KernelApiError && error.status === 401) {
     return <Navigate to={buildLoginRoute(`${location.pathname}${location.search}${location.hash}`)} replace />;
   }
-  if (isError || !data) return <div className="flex min-h-screen items-center justify-center bg-bg p-6">
-    <div role="alert" className="card card-body max-w-[448px]">
-      <h1 className="card-title">Не удалось проверить вход</h1>
-      <p className="mt-2 text-14 text-ink-2">Hub не подтвердил состояние сессии. Повторите запрос, когда связь восстановится.</p>
-      <button type="button" disabled={isFetching} onClick={() => void refetch()} className="btn btn-primary mt-4">{isFetching ? "Проверяем…" : "Повторить"}</button>
-    </div>
-  </div>;
+  if (isError || !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bg p-6">
+        <div role="alert" className="ui-card ui-card__body max-w-[448px]">
+          <h1 className="ui-card__title">Не удалось проверить вход</h1>
+          <p className="mt-2 text-14 text-ink-2">Hub не подтвердил состояние сессии. Повторите запрос, когда связь восстановится.</p>
+          <Button variant="primary" className="mt-4" disabled={isFetching} onClick={() => void refetch()}>
+            {isFetching ? "Проверяем…" : "Повторить"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   // Hub is the owner's place (products plan §2.2): a team lead and a chatter
   // have Workboard alone. Send them to its home — another product: a page
@@ -90,7 +96,12 @@ function ConsoleLayout() {
       <ConsoleFrame user={data.user} products={data.products} searchOpen={paletteOpen} setSearchOpen={setPaletteOpen}>
         <main className="app-main">
           <div className="app-content">
-            {isPageCatalogError && <div className="mb-6"><p className="mb-1 text-14 font-medium text-ink">Каталог страниц</p><QueryNotice error stale={Boolean(pages)} retry={refetchPages} /></div>}
+            {isPageCatalogError && (
+              <div className="mb-6">
+                <p className="mb-1 font-medium">Каталог страниц</p>
+                <QueryNotice error stale={Boolean(pages)} retry={refetchPages} />
+              </div>
+            )}
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet />
             </ErrorBoundary>

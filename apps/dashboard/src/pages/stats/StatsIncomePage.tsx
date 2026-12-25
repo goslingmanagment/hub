@@ -1,3 +1,5 @@
+import { Disclosure } from "@agency_hub_core/ui";
+
 import { useCreatorStats } from "@/api/creator-stats";
 import { useFanslyMonths } from "@/api/insights";
 import { IncomeTiles, MismatchPanel, MonthsPanel, RevenueByDayPanel } from "@/components/creator-stats/IncomePanels";
@@ -10,15 +12,14 @@ import {
   todayUtc,
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
+import { StatGridSkeleton } from "@/components/ui/StatGrid";
 import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 
 import {
   CardSkeleton,
-  HowCounted,
   QueryGate,
   StatsHeader,
   StatsNotices,
-  TilesSkeleton,
   incompleteGoesQuiet,
   incompleteText,
 } from "./StatsScreen.js";
@@ -44,7 +45,7 @@ export function StatsIncomePage() {
   const notices = { pageLabel, freshness: reads, incomplete, substituted };
 
   return (
-    <div className="stats-screen">
+    <div className="stack">
       <StatsHeader
         window={window}
         compare
@@ -60,15 +61,15 @@ export function StatsIncomePage() {
         extraNote={incompleteGoesQuiet(notices) ? incomplete : null}
       />
       <StatsNotices {...notices} />
-      <div className="stats-stack">
+      <div className="stack">
         <QueryGate
           query={stats}
           pageLabel={pageLabel}
           neverCollected={neverCollected}
-          skeleton={<div className="stats-stack"><TilesSkeleton /><CardSkeleton wide height={300} /></div>}
+          skeleton={<div className="stack"><StatGridSkeleton /><CardSkeleton height={300} /></div>}
         >
           {(data) => (
-            <div className="stats-stack">
+            <div className="stack">
               <IncomeTiles stats={data} view={check} pageLabel={pageLabel} />
               {check.check.kind === "differs" && (
                 <MismatchPanel key={`${pageLabel}-${days}`} check={check.check} pageLabel={pageLabel} today={today} hubDays={check.hubDays} />
@@ -79,7 +80,7 @@ export function StatsIncomePage() {
         </QueryGate>
         <MonthsPanel months={months} pageLabel={pageLabel} />
       </div>
-      <HowCounted>
+      <Disclosure>
         <p>Здесь данные самого Fansly: его дневные ряды и выписки. Виды дохода тоже его: платные медиа, наборы, чаевые, подписки. В Hub виды другие, поэтому разбивки не совпадают, а итог должен сходиться.</p>
         <p>Доход по данным Fansly — продажи минус возвраты. Возврат у Fansly — отдельная строка дня без продажи: Fansly называет, сколько вернули после комиссии, но не какую продажу. До комиссии сумму возврата Fansly часто не отдаёт — тогда в таблице «—», Hub её не выдумывает.</p>
         <p>Сверка — по продажам без возвратов с обеих сторон: дневные продажи Fansly за даты периода против операций Hub за те же даты, кроме строк возвратов. Сутки — по UTC, с 03:00 по Москве. Сегодняшний день ещё идёт, а Hub читает Fansly раз в час, поэтому сегодня (и в первый час после полуночи по UTC — вчера) продажи могут ненадолго разойтись: это «Продажи досчитываются».</p>
@@ -87,7 +88,7 @@ export function StatsIncomePage() {
         <p>Если Hub начал собирать доход страницы позже начала периода, сверка идёт с первого собранного дня — это сказано под плиткой Hub.</p>
         <p>Главный учёт денег — на Главной, по операциям Hub. «До комиссии» и «после комиссии» — две разные базы, они никогда не складываются.</p>
         <p>«Последние 30 дней по Fansly» под итогами по месяцам — скользящий итог выписок Fansly, а не отдельный месяц: те же дни входят в месяцы, если сложить, доход посчитается дважды.</p>
-      </HowCounted>
+      </Disclosure>
     </div>
   );
 }

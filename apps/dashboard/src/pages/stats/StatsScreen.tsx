@@ -1,13 +1,8 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
 
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { EmptyState, ErrorState, LinkButton, Notice, QueryNotice, Skeleton, cx } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
 import { buildPageCollectionRoute } from "@/lib/navigation";
 import {
@@ -22,7 +17,7 @@ import {
 } from "@/components/creator-stats/creator-stats-model";
 
 export function CollectionLink({ pageLabel }: { pageLabel: string }) {
-  return <Link className="btn btn-sm" to={buildPageCollectionRoute(pageLabel)}>Сбор данных страницы</Link>;
+  return <LinkButton size="sm" to={buildPageCollectionRoute(pageLabel)}>Сбор данных страницы</LinkButton>;
 }
 
 /** A note beside the dates ends without its dot: the header puts one sentence's end itself. */
@@ -125,7 +120,7 @@ export function StatsNotices(input: StatsNoticeInput) {
   const quietIncomplete = incompleteGoesQuiet(input);
   if (staleLine === null && (incomplete === null || quietIncomplete)) return null;
   return (
-    <div className="stats-notices">
+    <div className="grid gap-2">
       {staleLine && (
         <Notice tone="warning" role="status" action={<CollectionLink pageLabel={pageLabel} />}>
           {staleLine}
@@ -159,16 +154,14 @@ export function QueryGate<T>({ query, pageLabel, neverCollected, skeleton, child
   children: (data: T) => ReactNode;
 }) {
   if (query.data === undefined) {
-    if (query.isError) return <NoAnswerPanel retry={() => query.refetch()} />;
+    if (query.isError) return <ErrorState onRetry={() => query.refetch()} />;
     return <>{skeleton}</>;
   }
   if (neverCollected?.(query.data)) {
     return (
-      <StatusPanel
-        title={`Hub ещё не собирал статистику ${pageLabel}`}
-        description="Как только сбор прочитает страницу, числа появятся здесь."
-        action={<CollectionLink pageLabel={pageLabel} />}
-      />
+      <EmptyState title={`Hub ещё не собирал статистику ${pageLabel}`} action={<CollectionLink pageLabel={pageLabel} />}>
+        Как только сбор прочитает страницу, числа появятся здесь.
+      </EmptyState>
     );
   }
   return (
@@ -179,32 +172,12 @@ export function QueryGate<T>({ query, pageLabel, neverCollected, skeleton, child
   );
 }
 
-/** A strip of tiles on its way: the same four places. */
-export function TilesSkeleton() {
-  return (
-    <div className="stat-grid" aria-hidden="true">
-      {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="stat">
-          <Skeleton width={96} />
-          <div className="mt-2"><Skeleton width={120} className="stats-skeleton-value" /></div>
-          <div className="mt-2"><Skeleton width={80} /></div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** A card with a chart on its way. */
+/** A card with a chart on its way; `wide`: both columns of its grid. */
 export function CardSkeleton({ height = 260, wide = false }: { height?: number; wide?: boolean }) {
   return (
-    <div className={`card${wide ? " stats-wide" : ""}`} aria-hidden="true">
-      <div className="card-header"><Skeleton width={180} /></div>
-      <div className="card-body"><Skeleton width="100%" className="stats-skeleton-chart" /><div style={{ height: height - 12 }} /></div>
+    <div className={cx("ui-card", wide && "xl:col-span-2")} aria-hidden="true">
+      <div className="ui-card__head"><Skeleton width={180} /></div>
+      <div className="ui-card__body"><div style={{ height }}><Skeleton /></div></div>
     </div>
   );
-}
-
-/** «Как это считается» at the bottom of a tab, closed. */
-export function HowCounted({ children }: { children: ReactNode }) {
-  return <Disclosure label="Как это считается">{children}</Disclosure>;
 }

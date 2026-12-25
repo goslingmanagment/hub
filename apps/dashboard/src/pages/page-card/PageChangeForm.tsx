@@ -1,11 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { toast } from "sonner";
 import type { PageChangeDesired, PageManageState } from "@agency_hub_core/contracts";
 import { usePreparePageChange } from "@/api/page-changes";
-import { Field } from "@/components/shared/Field";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { Button, Checkbox, Field, IconButton, Notice, Select, Textarea, TextInput, toast } from "@agency_hub_core/ui";
 import { KIND_LABEL, KIND_ORDER, shortPost, triggerLabel, writeError } from "./pageManageWords.js";
 import type { Names } from "./PageChangeSets.js";
 
@@ -43,7 +40,7 @@ interface Values {
 }
 
 const byPos = <T extends { id: string; pos: number | null }>(items: readonly T[]) => [...items].sort((a, b) => (a.pos ?? Number.MAX_SAFE_INTEGER) - (b.pos ?? Number.MAX_SAFE_INTEGER)).map((item) => item.id);
-const pinsOf = (facts: Facts, wallId: string) => facts.pins.filter((pin) => pin.wallId === wallId).sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map((pin) => pin.postId);
+export const pinsOf = (facts: Facts, wallId: string) => facts.pins.filter((pin) => pin.wallId === wallId).sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map((pin) => pin.postId);
 const trigger = (value: number | null): Values["triggerType"] => (value === 3 ? "3" : value === 15 ? "15" : "0");
 
 /** The form's fields as the page shows the thing now. `id` null: the first one Hub may change; "": a new rule or wall. */
@@ -150,16 +147,33 @@ function OrderEditor({ ids, name, onChange, label }: { ids: string[]; name: (id:
     onChange(next);
   };
   return (
-    <ol className="pm-order-editor" aria-label={label}>
-      {ids.map((id, index) => (
-        <li key={id}>
-          <span className="pm-order-number">{index + 1}</span>
-          <span className="pm-order-name">{name(id)}</span>
-          <button type="button" className="btn btn-sm btn-icon" aria-label={`Выше: ${String(index + 1)}`} disabled={index === 0} onClick={() => move(index, index - 1)}><ArrowUp size={16} aria-hidden="true" /></button>
-          <button type="button" className="btn btn-sm btn-icon" aria-label={`Ниже: ${String(index + 1)}`} disabled={index === ids.length - 1} onClick={() => move(index, index + 1)}><ArrowDown size={16} aria-hidden="true" /></button>
-        </li>
-      ))}
-    </ol>
+    <div className="ui-field">
+      <span className="ui-field__label">{label}</span>
+      <ol className="pm-order-editor" aria-label={label}>
+        {ids.map((id, index) => (
+          <li key={id}>
+            <span className="w-5 text-ink-3 tabular-nums">{index + 1}</span>
+            <span className="min-w-0 flex-1">{name(id)}</span>
+            <IconButton
+              icon={ArrowUp}
+              label={`Выше: ${index + 1}`}
+              variant="secondary"
+              size="sm"
+              disabled={index === 0}
+              onClick={() => move(index, index - 1)}
+            />
+            <IconButton
+              icon={ArrowDown}
+              label={`Ниже: ${index + 1}`}
+              variant="secondary"
+              size="sm"
+              disabled={index === ids.length - 1}
+              onClick={() => move(index, index + 1)}
+            />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -199,75 +213,102 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
   }
 
   return (
-    <section id="pm-form" className="card" aria-labelledby="pm-form-title">
-      <div className="card-header">
+    <section id="pm-form" className="ui-card" aria-labelledby="pm-form-title">
+      <div className="ui-card__head">
         <div>
-          <h2 id="pm-form-title" className="card-title">Изменить страницу</h2>
-          <p className="card-description">Ничего не уходит на Fansly, пока набор не утверждён.</p>
+          <h2 id="pm-form-title" className="ui-card__title">Изменить страницу</h2>
+          <p className="ui-card__desc">Ничего не уходит на Fansly, пока набор не утверждён.</p>
         </div>
       </div>
-      <form className="card-body pm-form" onSubmit={(event) => void submit(event)}>
+      <form className="ui-card__body pm-form" onSubmit={(event) => void submit(event)}>
         <Field label="Что меняем">
-          <select className="select pm-narrow" value={values.kind} onChange={(event) => pick(event.target.value as Kind, null)}>
-            {KIND_ORDER.map((kind) => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}
-          </select>
+          {(control) => (
+            <Select {...control} className="max-w-90" value={values.kind} onChange={(event) => pick(event.target.value as Kind, null)}>
+              {KIND_ORDER.map((kind) => <option key={kind} value={kind}>{KIND_LABEL[kind]}</option>)}
+            </Select>
+          )}
         </Field>
 
         {values.kind === "display_name" && (
           <Field label="Имя" hint={facts.displayName ? `Сейчас: ${facts.displayName}` : undefined}>
-            <input className="input pm-narrow" value={values.displayName} maxLength={64} onChange={(event) => set("displayName", event.target.value)} />
+            {(control) => (
+              <TextInput
+                {...control}
+                className="max-w-90"
+                value={values.displayName}
+                maxLength={64}
+                onChange={(event) => set("displayName", event.target.value)}
+              />
+            )}
           </Field>
         )}
 
         {values.kind === "bio" && (
           <Field label="Описание">
-            <textarea className="textarea" rows={5} value={values.about} maxLength={2000} onChange={(event) => set("about", event.target.value)} />
+            {(control) => <Textarea {...control} rows={5} value={values.about} maxLength={2000} onChange={(event) => set("about", event.target.value)} />}
           </Field>
         )}
 
         {values.kind === "tags" && (
           <Field label="Теги — весь список, как должен быть" hint="Через запятую или с новой строки, без #. До 30.">
-            <textarea className="textarea" rows={3} value={values.tags} onChange={(event) => set("tags", event.target.value)} />
+            {(control) => <Textarea {...control} rows={3} value={values.tags} onChange={(event) => set("tags", event.target.value)} />}
           </Field>
         )}
 
         {values.kind === "automated_message" && (
           <>
             <Field label="Автосообщение">
-              <select className="select" value={values.ruleId} onChange={(event) => pick("automated_message", event.target.value)}>
-                {facts.automatedMessages.map((rule) => (
-                  <option key={rule.id} value={rule.id}>
-                    {triggerLabel(rule.triggerType)}{rule.tierId ? ` · ${names.tier(rule.tierId)}` : ""} — {(rule.content ?? "").slice(0, 48)}{rule.attachments > 0 ? " (вложения сохранятся)" : ""}
-                  </option>
-                ))}
-                <option value="">+ Новое автосообщение</option>
-              </select>
+              {(control) => (
+                <Select {...control} value={values.ruleId} onChange={(event) => pick("automated_message", event.target.value)}>
+                  {facts.automatedMessages.map((rule) => (
+                    <option key={rule.id} value={rule.id}>
+                      {triggerLabel(rule.triggerType)}{rule.tierId ? ` · ${names.tier(rule.tierId)}` : ""} — {(rule.content ?? "").slice(0, 48)}{rule.attachments > 0 ? " (вложения сохранятся)" : ""}
+                    </option>
+                  ))}
+                  <option value="">+ Новое автосообщение</option>
+                </Select>
+              )}
             </Field>
             <div className="pm-grid">
               <Field label="Когда">
-                <select className="select" value={values.triggerType} onChange={(event) => set("triggerType", event.target.value as Values["triggerType"])}>
-                  <option value="3">{triggerLabel(3)}</option>
-                  <option value="15">{triggerLabel(15)}</option>
-                  <option value="0">{triggerLabel(0)}</option>
-                </select>
+                {(control) => (
+                  <Select
+                    {...control}
+                    value={values.triggerType}
+                    onChange={(event) => set("triggerType", event.target.value as Values["triggerType"])}
+                  >
+                    <option value="3">{triggerLabel(3)}</option>
+                    <option value="15">{triggerLabel(15)}</option>
+                    <option value="0">{triggerLabel(0)}</option>
+                  </Select>
+                )}
               </Field>
               {values.triggerType === "15" && (
                 <Field label="Тир">
-                  <select className="select" value={values.tierFilter} onChange={(event) => set("tierFilter", event.target.value)}>
-                    <option value="">Любой</option>
-                    {facts.tiers.filter((tier) => tier.active).map((tier) => <option key={tier.id} value={tier.id}>{tier.name ?? tier.id}</option>)}
-                  </select>
+                  {(control) => (
+                    <Select {...control} value={values.tierFilter} onChange={(event) => set("tierFilter", event.target.value)}>
+                      <option value="">Любой</option>
+                      {facts.tiers.filter((tier) => tier.active).map((tier) => <option key={tier.id} value={tier.id}>{tier.name ?? tier.id}</option>)}
+                    </Select>
+                  )}
                 </Field>
               )}
               <Field label="Задержка, с">
-                <input className="input" inputMode="numeric" value={values.delaySeconds} onChange={(event) => set("delaySeconds", event.target.value)} />
+                {(control) => <TextInput {...control} inputMode="numeric" value={values.delaySeconds} onChange={(event) => set("delaySeconds", event.target.value)} />}
               </Field>
               <Field label="Не чаще раза в, с">
-                <input className="input" inputMode="numeric" value={values.cooldownSeconds} onChange={(event) => set("cooldownSeconds", event.target.value)} />
+                {(control) => (
+                  <TextInput
+                    {...control}
+                    inputMode="numeric"
+                    value={values.cooldownSeconds}
+                    onChange={(event) => set("cooldownSeconds", event.target.value)}
+                  />
+                )}
               </Field>
             </div>
             <Field label="Текст">
-              <textarea className="textarea" rows={4} value={values.content} maxLength={5000} onChange={(event) => set("content", event.target.value)} />
+              {(control) => <Textarea {...control} rows={4} value={values.content} maxLength={5000} onChange={(event) => set("content", event.target.value)} />}
             </Field>
           </>
         )}
@@ -275,86 +316,107 @@ export function PageChangeForm({ pageLabel, facts, names, request, canPrepare, o
         {values.kind === "tier" && (
           <>
             <Field label="Тир">
-              <select className="select pm-narrow" value={values.tierId} onChange={(event) => pick("tier", event.target.value)}>
-                {facts.tiers.map((tier) => <option key={tier.id} value={tier.id} disabled={!tier.active}>{tier.name ?? tier.id}{tier.active ? "" : " (не продаётся: не меняется)"}</option>)}
-              </select>
+              {(control) => (
+                <Select {...control} className="max-w-90" value={values.tierId} onChange={(event) => pick("tier", event.target.value)}>
+                  {facts.tiers.map((tier) => <option key={tier.id} value={tier.id} disabled={!tier.active}>{tier.name ?? tier.id}{tier.active ? "" : " (не продаётся: не меняется)"}</option>)}
+                </Select>
+              )}
             </Field>
             <div className="pm-grid">
               <Field label="Название">
-                <input className="input" value={values.tierName} maxLength={120} onChange={(event) => set("tierName", event.target.value)} />
+                {(control) => <TextInput {...control} value={values.tierName} maxLength={120} onChange={(event) => set("tierName", event.target.value)} />}
               </Field>
               <Field label="Цвет">
-                <span className="pm-color">
-                  <input type="color" aria-label="Цвет тира" value={/^#[0-9A-Fa-f]{6}$/.test(values.tierColor) ? values.tierColor : "#000000"} onChange={(event) => set("tierColor", event.target.value.toUpperCase())} />
-                  <input className="input" value={values.tierColor} maxLength={7} onChange={(event) => set("tierColor", event.target.value)} />
-                </span>
+                {(control) => (
+                  <span className="pm-color">
+                    <input
+                      type="color"
+                      aria-label="Цвет тира"
+                      value={/^#[0-9A-Fa-f]{6}$/.test(values.tierColor) ? values.tierColor : "#000000"}
+                      onChange={(event) => set("tierColor", event.target.value.toUpperCase())}
+                    />
+                    <TextInput {...control} value={values.tierColor} maxLength={7} onChange={(event) => set("tierColor", event.target.value)} />
+                  </span>
+                )}
               </Field>
             </div>
             <Field label="Преимущества" hint="По одному в строке. Цены и планы тира Hub не меняет.">
-              <textarea className="textarea" rows={4} value={values.tierBenefits} onChange={(event) => set("tierBenefits", event.target.value)} />
+              {(control) => <Textarea {...control} rows={4} value={values.tierBenefits} onChange={(event) => set("tierBenefits", event.target.value)} />}
             </Field>
           </>
         )}
 
         {values.kind === "tier_order" && (
-          <div>
-            <span className="field-label">Порядок тиров</span>
-            <OrderEditor label="Порядок тиров" ids={values.tierOrder} name={names.tier} onChange={(ids) => set("tierOrder", ids)} />
-          </div>
+          <OrderEditor label="Порядок тиров" ids={values.tierOrder} name={names.tier} onChange={(ids) => set("tierOrder", ids)} />
         )}
 
         {values.kind === "wall" && (
           <>
             <Field label="Стена">
-              <select className="select pm-narrow" value={values.wallId} onChange={(event) => pick("wall", event.target.value)}>
-                {facts.walls.map((wall) => <option key={wall.id} value={wall.id} disabled={wall.main}>{wall.name ?? wall.id}{wall.main ? " (главная: не меняется)" : ""}</option>)}
-                <option value="">+ Новая стена</option>
-              </select>
+              {(control) => (
+                <Select {...control} className="max-w-90" value={values.wallId} onChange={(event) => pick("wall", event.target.value)}>
+                  {facts.walls.map((wall) => <option key={wall.id} value={wall.id} disabled={wall.main}>{wall.name ?? wall.id}{wall.main ? " (главная: не меняется)" : ""}</option>)}
+                  <option value="">+ Новая стена</option>
+                </Select>
+              )}
             </Field>
             <Field label="Название">
-              <input className="input pm-narrow" value={values.wallName} maxLength={32} onChange={(event) => set("wallName", event.target.value)} />
+              {(control) => (
+                <TextInput
+                  {...control}
+                  className="max-w-90"
+                  value={values.wallName}
+                  maxLength={32}
+                  onChange={(event) => set("wallName", event.target.value)}
+                />
+              )}
             </Field>
-            <label className="pm-check">
-              <input type="checkbox" checked={values.wallHidden} onChange={(event) => set("wallHidden", event.target.checked)} />
-              Скрыта от фанов
-            </label>
+            <Checkbox label="Скрыта от фанов" checked={values.wallHidden} onChange={(hidden) => set("wallHidden", hidden)} />
           </>
         )}
 
         {values.kind === "wall_order" && (
-          <div>
-            <span className="field-label">Порядок стен</span>
-            <OrderEditor label="Порядок стен" ids={values.wallOrder} name={names.wall} onChange={(ids) => set("wallOrder", ids)} />
-          </div>
+          <OrderEditor label="Порядок стен" ids={values.wallOrder} name={names.wall} onChange={(ids) => set("wallOrder", ids)} />
         )}
 
         {values.kind === "pins" && (
           <>
             <Field label="Стена">
-              <select className="select pm-narrow" value={values.pinsWall} onChange={(event) => pick("pins", event.target.value)}>
-                {facts.walls.map((wall) => <option key={wall.id} value={wall.id}>{wall.name ?? wall.id}</option>)}
-              </select>
+              {(control) => (
+                <Select {...control} className="max-w-90" value={values.pinsWall} onChange={(event) => pick("pins", event.target.value)}>
+                  {facts.walls.map((wall) => <option key={wall.id} value={wall.id}>{wall.name ?? wall.id}</option>)}
+                </Select>
+              )}
             </Field>
-            <Field label="Закреплённые посты — сверху вниз" hint={`Номера постов, по одному в строке, до 10. Сейчас: ${pinsOf(facts, values.pinsWall).map(shortPost).join(", ") || "ничего"}.`}>
-              <textarea className="textarea pm-mono" rows={4} value={values.pinsPosts} onChange={(event) => set("pinsPosts", event.target.value)} />
+            <Field
+              label="Закреплённые посты — сверху вниз"
+              hint={`Номера постов, по одному в строке, до 10. Сейчас: ${pinsOf(facts, values.pinsWall).map(shortPost).join(", ") || "ничего"}.`}
+            >
+              {(control) => <Textarea {...control} className="font-mono" rows={4} value={values.pinsPosts} onChange={(event) => set("pinsPosts", event.target.value)} />}
             </Field>
           </>
         )}
 
         <Field label="Зачем">
-          <textarea className="textarea" rows={2} value={reason} maxLength={500} placeholder="пару слов: зачем это" onChange={(event) => { setReason(event.target.value); setInvalid(null); }} />
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={2}
+              value={reason}
+              maxLength={500}
+              placeholder="пару слов: зачем это"
+              onChange={(event) => { setReason(event.target.value); setInvalid(null); }}
+            />
+          )}
         </Field>
 
-        {invalid && <p className="field-error" role="alert">{invalid}</p>}
-        {error && <Notice tone="danger" role="alert" detail={error.detail}>{error.text}</Notice>}
+        {invalid && <p className="ui-field__error" role="alert">{invalid}</p>}
+        {error && <Notice tone="danger" role="alert" title={error.text}>{error.detail}</Notice>}
         {!canPrepare && <Notice tone="off">Управление этой страницей выключено: включите его вверху, чтобы готовить изменения.</Notice>}
 
-        <div className="pm-form-actions">
-          <button type="submit" className="btn btn-primary" disabled={!canPrepare || prepare.isPending}>
-            {prepare.isPending && <Spinner />}
-            {prepare.isPending ? "Готовим…" : "Подготовить"}
-          </button>
-        </div>
+        <Button variant="primary" type="submit" className="justify-self-start" loading={prepare.isPending} disabled={!canPrepare}>
+          {prepare.isPending ? "Готовим…" : "Подготовить"}
+        </Button>
       </form>
     </section>
   );

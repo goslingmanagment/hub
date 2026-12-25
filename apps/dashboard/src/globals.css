@@ -4,15 +4,12 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../../../packages/ui/src/styles.css";
 @import "../../../packages/ui/src/styles/theme.css" layer(theme);
-/* The old console kit, until the last screen leaves it. */
-@import "../../../packages/ui/src/styles/console-tokens.css";
-@import "../../../packages/ui/src/styles/console.css";
-@import "../../../packages/ui/src/styles/console-pages.css";
 @import "../../../packages/ui/src/console/report/report.css" layer(components);
-/* Hub's own: the console kit's classes in Hub's density, the frame, what the screens share, then a file per area. */
-@import "./styles/controls.css";
+/* Hub's own: the kit in Hub's density, the frame, what the screens share, then a file per area. */
+@import "./styles/density.css";
 @import "./styles/frame.css";
 @import "./styles/shared.css";
+@import "./styles/charts.css";
 @import "./styles/home.css";
 @import "./styles/waiting.css";
 @import "./styles/money.css";
@@ -20,6 +17,7 @@
 @import "./styles/traffic.css";
 @import "./styles/people.css";
 @import "./styles/page-card.css";
+@import "./styles/page-browser.css";
 @import "./styles/settings.css";
 @import "./styles/config.css";
 @import "./styles/system.css";

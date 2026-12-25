@@ -1,8 +1,7 @@
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
-import { toast } from "sonner";
 import { useResolveIncident } from "@/api/adminNotifications";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { formatDateTime } from "@agency_hub_core/look/format";
+import { Confirm, toast } from "@agency_hub_core/ui";
 import { failureKindLabel } from "@/lib/failures";
 
 export function CloseFailureDialog({ item, onDone }: {
@@ -14,7 +13,7 @@ export function CloseFailureDialog({ item, onDone }: {
   const title = failureKindLabel(item.kind);
   const where = item.pageLabel === null ? "" : `, ${item.pageLabel}`;
   return (
-    <ConfirmModal
+    <Confirm
       title={item.pageLabel === null ? `Закрыть сбой «${title}»?` : `Закрыть сбой «${title}» на ${item.pageLabel}?`}
       message="Сбой уйдёт из открытых."
       facts={[

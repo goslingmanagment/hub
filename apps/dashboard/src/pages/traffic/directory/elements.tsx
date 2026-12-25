@@ -1,11 +1,11 @@
 import type { CSSProperties } from "react";
 import {
-  ArrowUpRight, AudioLines, ChevronDown, ChevronRight, Film,
+  ArrowUpRight, AudioLines, ChevronRight, Film,
   Globe2, Heart, Instagram, Link2Off, Megaphone, MessagesSquare, Repeat2, SearchX, Send,
   Twitter, Youtube,
 } from "lucide-react";
 import { Link } from "react-router";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Button, Disclosure, EmptyState, Segmented } from "@agency_hub_core/ui";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { METRIC, METRICS, metricText, type Figures, type Metric, type Report, type Series, type Source, type TrafficLink } from "./report";
 import type { Workspace } from "./OnlyFansTraffic";
@@ -62,33 +62,25 @@ export function MiniBars({ series, metric, report }: { series: Series; metric: M
   );
 }
 
-export function Empty({ reset, title = "Ничего не найдено", description }: { reset?: () => void; title?: string; description?: string }) {
+export function Empty({ title, description, reset }: { title: string; description?: string | undefined; reset?: () => void }) {
   return (
-    <div role="status" className="tr-empty">
-      <SearchX size={23} aria-hidden />
-      <strong>{title}</strong>
-      {description && <span>{description}</span>}
-      {reset && <button className="link" type="button" onClick={reset}>Сбросить фильтры</button>}
-    </div>
+    <EmptyState compact icon={SearchX} title={title}
+      action={reset && <Button size="sm" onClick={reset}>Сбросить фильтры</Button>}>
+      {description}
+    </EmptyState>
   );
 }
 
 export function Notes({ report }: { report: Report }) {
   const { dates } = report;
   return (
-    <details className="tr-notes">
-      <summary>
-        <span>Как считаем трафик</span>
-        <span>МСК · {dates.range}<ChevronDown size={14} /></span>
-      </summary>
-      <div>
-        <p>Показываем сумму известных значений за каждый день. Пунктир означает, что части данных нет. Прочерк — нет измерения. Ноль — измерение есть.</p>
-        <p>Фаны — подписки по трекинг-ссылкам и активации пробных ссылок. Один человек может прийти по нескольким ссылкам. Счётчик страницы показываем отдельно.</p>
-        <p>{METRIC.money.description} Суммы выплат подрядчикам берём из журнала за всё время.</p>
-        <p>{dates.today === dates.end ? "Текущий день ещё идёт. Процент изменения появится после завершения дня."
-          : `Сравниваем с ${dates.previous}. Процент показываем только при полных данных и положительном значении в прошлом периоде.`}</p>
-      </div>
-    </details>
+    <Disclosure summary="Как считаем трафик" hint={"МСК · " + dates.range}>
+      <p>Показываем сумму известных значений за каждый день. Пунктир означает, что части данных нет. Прочерк — нет измерения. Ноль — измерение есть.</p>
+      <p>Фаны — подписки по трекинг-ссылкам и активации пробных ссылок. Один человек может прийти по нескольким ссылкам. Счётчик страницы показываем отдельно.</p>
+      <p>{METRIC.money.description} Суммы выплат подрядчикам берём из журнала за всё время.</p>
+      <p>{dates.today === dates.end ? "Текущий день ещё идёт. Процент изменения появится после завершения дня."
+        : `Сравниваем с ${dates.previous}. Процент показываем только при полных данных и положительном значении в прошлом периоде.`}</p>
+    </Disclosure>
   );
 }
 
@@ -124,7 +116,7 @@ export function LinkList({ links, day, metric, report }: {
 export function Counters({ sources, report }: { sources: Source[]; report: Report }) {
   if (!sources.length) return null;
   return (
-    <section className="card tr-counters" aria-label="Счётчики страниц">
+    <section className="ui-card" aria-label="Счётчики страниц">
       {sources.map((source) => (
         <Link className="tr-counter" key={source.key} to={source.to!}>
           <Mark source={source} />

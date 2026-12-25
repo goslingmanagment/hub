@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StatusWord } from "../statusWords.js";
 import { cx } from "./cx.js";
 
 /**
@@ -13,14 +14,16 @@ import { cx } from "./cx.js";
  */
 export type Tone = "success" | "warning" | "danger" | "off" | "info" | "accent";
 
-export function Badge({ tone, bare = false, title, className, children }: {
+interface BadgeProps {
   tone?: Tone | "neutral";
   /** The dot and the word without the ground: for tight rows. */
   bare?: boolean;
-  title?: string;
+  title?: string | undefined;
   className?: string;
   children: ReactNode;
-}) {
+}
+
+export function Badge({ tone, bare = false, title, className, children }: BadgeProps) {
   const kind = tone ?? "neutral";
   return (
     <span title={title} className={cx("ui-badge", kind !== "neutral" && `ui-badge--${kind}`, bare && "ui-badge--bare", className)}>
@@ -28,6 +31,11 @@ export function Badge({ tone, bare = false, title, className, children }: {
       {children}
     </span>
   );
+}
+
+/** A state of the dictionary (statusWords.ts): its word in its tone. What to do about it is a button beside it. */
+export function StatusBadge({ status, ...rest }: { status: StatusWord } & Omit<BadgeProps, "tone" | "children">) {
+  return <Badge tone={status.tone} {...rest}>{status.word}</Badge>;
 }
 
 /** An 8 px dot of a tone; the word next to it says the same (colour never speaks alone). */

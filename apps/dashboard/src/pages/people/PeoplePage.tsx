@@ -1,18 +1,19 @@
-import { ChevronDown, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Badge, Button, Card, EmptyState, ErrorState, PageLabels, Person, Skeleton, Table, toast, type Column, type PersonStatus, type SortState } from "@agency_hub_core/ui";
+import {
+  Badge, Button, Card, EmptyState, ErrorState, PageLabels, Person, QueryNotice, SearchInput, Segmented, Select, Skeleton, Table, toast,
+  type Column, type PersonStatus, type SortState,
+} from "@agency_hub_core/ui";
 import { formatDay } from "@agency_hub_core/look/format";
 import { hubPersonPath } from "@agency_hub_core/contracts";
 import { lastSeenOf, liveLogins, slotSummary, unsettledNotes, type RegistryLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, PERSON_ROLE_WORD, PERSON_STATE_WORD, ROLE_WORD } from "@agency_hub_core/ui/people/words";
 import { useListState } from "@/components/layout/ListHistory";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { FindField } from "@/components/ui/FindField";
+import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { InvitePerson } from "./InvitePerson";
 import { LinkReveal, type RevealedLink } from "./LinkReveal";
 import { ProposalRow } from "./PersonBlocks";
@@ -81,13 +82,12 @@ export function PeoplePage() {
         <div className="hub-people">
           <QueryNotice error={registry.isError} stale retry={registry.refetch} at={registry.dataUpdatedAt} />
           {proposed.length > 0 && (
-            <details className="card hub-proposals">
-              <summary>Предложения агентов <span className="hub-count">{proposed.length}</span><ChevronDown size={17} /></summary>
-              <div className="card-body">
+            <DisclosureCard title={<>Предложения агентов <span className="hub-count bg-warn-soft text-warn-text">{proposed.length}</span></>}>
+              <div className="ui-card__body">
                 <p className="hub-meta">После принятия человек появится в реестре. Приглашение и вход нужно оформить отдельно.</p>
                 <ul className="access-list registry-items">{proposed.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} code={proposal.personCode} />)}</ul>
               </div>
-            </details>
+            </DisclosureCard>
           )}
           {proposals.isError && <ErrorState onRetry={() => void proposals.refetch()} retrying={proposals.isFetching} />}
           <div className="hub-filters">
@@ -100,24 +100,29 @@ export function PeoplePage() {
               ]} />
             ) : <Skeleton width={260} />}
             {(cut === "team" || cut === "invited") && (
-              <select className="select registry-sort" aria-label="Сортировка людей"
+              <Select
+                className="registry-sort"
+                aria-label="Сортировка людей"
                 value={SORTS.findIndex((item) => item.sort?.key === sort?.key && item.sort?.direction === sort?.direction)}
-                onChange={(event) => setSort(SORTS[event.target.selectedIndex]!.sort)}>
+                onChange={(event) => setSort(SORTS[event.target.selectedIndex]!.sort)}
+              >
                 {SORTS.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
-              </select>
+              </Select>
             )}
-            <FindField label="Имя, роль, логин или страница" value={query} onChange={setQuery} />
+            <SearchInput placeholder="Имя, роль, логин или страница" value={query} onChange={setQuery} />
           </div>
           {registry.data && (cut === "left" ? !left.length : cut === "accounts" ? !accounts : !rows.length) && (cut !== "team" || !!term) ? (
             <Card>
-              <EmptyState title={term ? "Никого не нашли в этой группе" : "В этой группе пока пусто"}
+              <EmptyState
+                title={term ? "Никого не нашли в этой группе" : "В этой группе пока пусто"}
                 action={elsewhere.length ? (
                   <div className="flex flex-wrap justify-center gap-2">
                     {elsewhere.map((group) => (
                       <Button key={group.key} onClick={() => setCut(group.key)}>{group.label} · {group.count}</Button>
                     ))}
                   </div>
-                ) : <Button onClick={clear}>Ко всей команде</Button>} />
+                ) : <Button onClick={clear}>Ко всей команде</Button>}
+              />
             </Card>
           ) : cut === "team" || cut === "invited" ? (
             <Table

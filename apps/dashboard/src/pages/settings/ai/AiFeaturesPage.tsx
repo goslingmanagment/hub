@@ -3,19 +3,12 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { ArrowUpRight, AudioLines, BookUser, Bot, ChevronDown, FileKey, Image, Images, MessagesSquare, NotebookPen, Paperclip, Search, type LucideIcon } from "lucide-react";
 import { useAdminConfig } from "@/api/adminConfig";
 import { useListState } from "@/components/layout/ListHistory";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { FindField } from "@/components/ui/FindField";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { cx, Disclosure, ErrorState, KeyValue, Notice, QueryNotice, SearchInput, Segmented, Skeleton, StatusBadge } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { HUB_ROLE_LABELS } from "../configurationView.js";
 import { HUB_FEATURES, featureSettingsHref } from "../featureCatalog.js";
 import { FEATURE_ADVICE_SHORT, featureState, featureStatus } from "../featuresView.js";
-import { StaleNotice } from "../StaleNotice.js";
 import { FeatureTuningTable } from "./FeatureTuningTable.js";
 
 const SYMBOL: Record<string, LucideIcon> = {
@@ -24,24 +17,22 @@ const SYMBOL: Record<string, LucideIcon> = {
   "prompt-debug": FileKey, "agent-read": Search,
 };
 
-const ROLE_LABELS: Record<string, string> = { api: "Интерфейс", worker: "Обработка данных", scheduler: "Расписание", sync: "Сбор данных" };
-
 /** The parts of Hub that did not report lately: their values cannot be confirmed. */
-export function OfflineRolesNotice({ roles }: { roles: readonly { role: string; status: string }[] }) {
+function OfflineRolesNotice({ roles }: { roles: readonly { role: string; status: string }[] }) {
   const offline = roles.filter((role) => role.status !== "active");
   if (offline.length === 0) return null;
   return (
     <Notice tone="warning" role="status">
-      {offline.map((role) => `${ROLE_LABELS[role.role] ?? role.role}: недоступна`).join(", ")}. Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить.
+      {offline.map((role) => `${HUB_ROLE_LABELS[role.role] ?? role.role}: недоступна`).join(", ")}. Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить.
     </Notice>
   );
 }
 
 function FeaturesSkeleton() {
   return (
-    <div className="card" aria-hidden="true">
+    <div className="ui-card" aria-hidden="true">
       {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className="settings-feature-row"><span className="space-y-2"><Skeleton width={200} /><Skeleton width={320} /></span><Skeleton width={90} /></div>
+        <div key={index} className="flex items-center justify-between gap-6 px-6 py-4"><span className="space-y-2"><Skeleton width={200} /><Skeleton width={320} /></span><Skeleton width={90} /></div>
       ))}
     </div>
   );
@@ -79,14 +70,11 @@ export function AiFeaturesPage() {
     return (
       <>
         {header}
-        {query.isLoading ? <FeaturesSkeleton /> : (
-          <StatusPanel
-            tone="error"
-            title="Hub не ответил"
-            description="Настройки не пришли. Это не значит, что всё выключено."
-            action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}
-          />
-        )}
+        <div className="stack">
+          {query.isLoading ? <FeaturesSkeleton /> : (
+            <ErrorState onRetry={query.refetch}>Настройки не пришли. Это не значит, что всё выключено.</ErrorState>
+          )}
+        </div>
       </>
     );
   }
@@ -100,75 +88,75 @@ export function AiFeaturesPage() {
     <>
       {header}
       <div className="stack">
-        {(query.isError || query.data.roleStatuses.some((role) => role.status !== "active")) && (
-          <div className="settings-notices">
-            {query.isError && <StaleNotice at={query.data.generatedAt} retry={() => query.refetch()} />}
-            <OfflineRolesNotice roles={query.data.roleStatuses} />
-          </div>
-        )}
+        <div className="settings-notices">
+          <QueryNotice error={query.isError} stale at={query.data.generatedAt} retry={query.refetch} />
+          <OfflineRolesNotice roles={query.data.roleStatuses} />
+        </div>
 
         <nav className="hub-feature-mode" aria-label="Настройки ИИ">
           <Link to={{ search: params.toString() }} aria-current={tuning ? undefined : "page"}>Доступность функций</Link>
           <Link to={{ search: params.toString(), hash: "#tuning" }} aria-current={tuning ? "page" : undefined}>Модели и параметры</Link>
         </nav>
         {!tuning && (
-          <section className="card" aria-label="Доступность функций">
-            <div className="card-header hub-filters">
+          <section className="ui-card" aria-label="Доступность функций">
+            <div className="ui-card__head hub-filters">
               <Segmented label="Состояние функций" value={cut} onChange={setCut} options={[
                 { value: "all", label: "Все", count: matching.length },
                 { value: "off", label: "Выключены", count: off.length },
               ]} />
-              <FindField label="Название или описание" value={term} onChange={setTerm} />
+              <SearchInput placeholder="Название или описание" value={term} onChange={setTerm} />
             </div>
-            {visible.length === 0 && <SearchFallback title="Нет подходящих функций" count={term.trim() ? matching.length : 0}
-              widen={() => setCut("all")} reset={() => { setTerm(""); setCut("all"); }} />}
-            <div className="settings-feature-list">
-              {visible.map(({ feature, state }) => {
-                const Symbol = SYMBOL[feature.id] ?? Bot;
-                const isOpen = expanded === feature.id;
-                const status = featureStatus(feature, state);
-                return (
-                  <article key={feature.id} className={`settings-feature ${isOpen ? "is-open" : ""}`}>
-                    <div className="hub-feature-line">
-                      <button
-                        type="button"
-                        className="settings-feature-row"
-                        aria-expanded={isOpen}
-                        aria-controls={`feature-detail-${feature.id}`}
-                        onClick={() => toggle(feature.id)}
-                      >
-                        <span className="hub-glyph"><Symbol size={19} aria-hidden /></span>
-                        <span className="settings-feature-text">
-                          <span className="settings-feature-title">{feature.title}</span>
-                          <span className="settings-second">{feature.summary}</span>
-                        </span>
-                        <span className="settings-feature-state">
-                          <StatusBadge status={status.word} />
-                          {status.note && <span className="settings-second">{status.note}</span>}
-                        </span>
-                        <ChevronDown size={18} aria-hidden="true" className="settings-feature-chevron" />
-                      </button>
-                      <Link className="hub-drill" to={featureSettingsHref(feature)} aria-label={`Настроить · ${feature.title}`}>
-                        <span>Настроить</span> <ArrowUpRight size={16} aria-hidden />
-                      </Link>
+            {visible.length === 0 && (
+              <SearchFallback
+                title="Нет подходящих функций"
+                count={term.trim() ? matching.length : 0}
+                widen={() => setCut("all")}
+                reset={() => { setTerm(""); setCut("all"); }}
+              />
+            )}
+            {visible.map(({ feature, state }) => {
+              const Symbol = SYMBOL[feature.id] ?? Bot;
+              const isOpen = expanded === feature.id;
+              const status = featureStatus(feature, state);
+              return (
+                <article key={feature.id} className={cx("settings-feature", isOpen && "is-open")}>
+                  <div className="hub-feature-line">
+                    <button
+                      type="button"
+                      className="settings-feature-row"
+                      aria-expanded={isOpen}
+                      aria-controls={`feature-detail-${feature.id}`}
+                      onClick={() => toggle(feature.id)}
+                    >
+                      <span className="hub-glyph"><Symbol size={19} aria-hidden /></span>
+                      <span className="min-w-0">
+                        <span className="block font-medium">{feature.title}</span>
+                        <span className="settings-second">{feature.summary}</span>
+                      </span>
+                      <span className="settings-feature-state">
+                        <StatusBadge status={status.word} />
+                        {status.note && <span className="settings-second">{status.note}</span>}
+                      </span>
+                      <ChevronDown size={18} aria-hidden="true" className="settings-feature-chevron" />
+                    </button>
+                    <Link className="hub-drill" to={featureSettingsHref(feature)} aria-label={`Настроить · ${feature.title}`}>
+                      <span>Настроить</span> <ArrowUpRight size={16} aria-hidden />
+                    </Link>
+                  </div>
+                  {isOpen && (
+                    <div id={`feature-detail-${feature.id}`} className="settings-feature-detail">
+                      <KeyValue items={[
+                        { label: "Если отключить", value: feature.consequence },
+                        { label: "Совет", value: <><b className="font-medium">{FEATURE_ADVICE_SHORT[feature.advice]}.</b> {feature.reason}</> },
+                        { label: "Как проверить пользу", value: <>{feature.check}{feature.limitation && <span className="mt-1 block text-ink-2">{feature.limitation}</span>}</> },
+                        { label: "Сейчас", value: `${state.label}: ${state.detail}` },
+                      ]} />
+                      <Link className="ui-link justify-self-start" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
                     </div>
-                    {isOpen && (
-                      <div id={`feature-detail-${feature.id}`} className="settings-feature-detail">
-                        <KeyValue rows={[
-                          { label: "Если отключить", value: feature.consequence },
-                          { label: "Совет", value: <><b className="font-medium">{FEATURE_ADVICE_SHORT[feature.advice]}.</b> {feature.reason}</> },
-                          { label: "Как проверить пользу", value: <>{feature.check}{feature.limitation && <span className="settings-second mt-1">{feature.limitation}</span>}</> },
-                          { label: "Сейчас", value: `${state.label}: ${state.detail}` },
-                        ]} />
-                        <div className="settings-feature-links">
-                          <Link className="link" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+                  )}
+                </article>
+              );
+            })}
           </section>
         )}
         {tuning && <FeatureTuningTable data={query.data} stale={query.isError} />}
@@ -180,7 +168,7 @@ export function AiFeaturesPage() {
             <p>Потолок в день: предел трат функции по всем сотрудникам за сутки по UTC, с 03:00 по Москве.</p>
             <p>Включено значит разрешено настройками, а не то, что функцией пользуются. Советы написаны по назначению функций, польза в деньгах не измерена.</p>
           </Disclosure>
-          <Link className="link settings-bottom-link" to="/system/dev#config">Все параметры</Link>
+          <Link className="ui-link text-14" to="/system/dev#config">Все параметры</Link>
         </div>
       </div>
     </>

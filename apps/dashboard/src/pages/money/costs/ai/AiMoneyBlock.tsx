@@ -1,16 +1,8 @@
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Wallet } from "lucide-react";
-import type { AdminAiAccount, AdminVoiceAccountResponse } from "@agency_hub_core/contracts";
+import type { AdminAiAccount } from "@agency_hub_core/contracts";
 import { useAdminAiAccounts, useAdminUpdateAiAccount, useAdminVoiceAccount } from "@/api/adminAiAccounts";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Button, Confirm, cx, Disclosure, ErrorState, KeyValue, Menu, Notice, QueryNotice, StatusBadge, TableSkeleton, TextInput } from "@agency_hub_core/ui";
 import { formatAiUsd, formatCount, formatDate, formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { AI_ACCOUNT_STATUS, VOICE_STATUS } from "@agency_hub_core/ui/statusWords";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
@@ -65,13 +57,13 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
           onSave(Math.round(parsed * 1_000_000));
         }}
       >
-        <span className="ai-balance-label">
+        <span className="text-14 text-ink-2">
           {editing === "topup" ? `Сколько положили на ${account.label}` : `Остаток ${account.label} из консоли Anthropic`}
         </span>
         <span className="flex items-center justify-end gap-2">
           <span className="text-ink-2">$</span>
-          <input
-            className="input w-28 text-right"
+          <TextInput
+            className="w-28 text-right"
             inputMode="decimal"
             autoFocus
             aria-label={editing === "topup"
@@ -80,21 +72,21 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <button type="submit" className="btn btn-sm btn-primary" disabled={!valid || busy}>Сохранить</button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>Отмена</button>
+          <Button variant="primary" size="sm" type="submit" disabled={!valid || busy}>Сохранить</Button>
+          <Button variant="ghost" size="sm" onClick={onCancel}>Отмена</Button>
         </span>
       </form>
     );
   }
   if (!account.balance) {
-    return <button type="button" className="btn btn-sm" onClick={onEdit} disabled={busy}>Указать остаток</button>;
+    return <Button size="sm" onClick={onEdit} disabled={busy}>Указать остаток</Button>;
   }
   const { balance } = account;
   if (balance.unknownTopUp) {
     return (
       <div className="md:text-right">
-        <button type="button" className="btn btn-sm" onClick={onEdit} disabled={busy}>Указать остаток</button>
-        <div className="ai-sub ai-warn">снова работает, сколько положили — неизвестно</div>
+        <Button size="sm" onClick={onEdit} disabled={busy}>Указать остаток</Button>
+        <div className="ai-sub text-warn-text">снова работает, сколько положили — неизвестно</div>
       </div>
     );
   }
@@ -103,7 +95,7 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
       <button type="button" className="ai-balance" title="Уточнить: введите остаток из консоли Anthropic" onClick={onEdit} disabled={busy}>
         ≈ {formatAiUsd(balance.estimatedMicroUsd)}
       </button>
-      <div className={`ai-sub${balance.low ? " ai-warn" : ""}`}>
+      <div className={cx("ai-sub", balance.low && "text-warn-text")}>
         {balance.estimatedMicroUsd === 0
           ? "по расчёту потрачен"
           : balance.daysLeft !== null && `хватит на ${daysLeftLabel(balance.daysLeft)}`}
@@ -113,7 +105,6 @@ function BalanceCell({ account, busy, editing, onEdit, onCancel, onSave }: {
   );
 }
 
-type Voice = AdminVoiceAccountResponse;
 const VOICE_HINT: Readonly<Record<string, string>> = {
   healthy: "Ключ принят, подписка активна, символов хватает",
   characters_low: "Осталось меньше порога: пополните аккаунт или дождитесь сброса",
@@ -127,11 +118,11 @@ const VOICE_HINT: Readonly<Record<string, string>> = {
 /** «Голосовые (ElevenLabs)»: the last line of the sheet, what the 30-minute check saw. */
 function VoiceLine() {
   const query = useAdminVoiceAccount();
-  const data: Voice | undefined = query.data;
+  const data = query.data;
   let content;
   if (!data) {
     content = query.isError
-      ? <span className="text-ink-2">Голосовые: Hub не ответил. <button type="button" className="link" onClick={() => void query.refetch()}>Повторить</button></span>
+      ? <span className="text-ink-2">Голосовые: Hub не ответил. <button type="button" className="ui-link" onClick={() => void query.refetch()}>Повторить</button></span>
       : <span className="text-ink-2">Проверяем…</span>;
   } else if (!data.configured) {
     content = <span className="text-ink-2">Голосовые не настроены на сервере.</span>;
@@ -167,7 +158,7 @@ function VoiceLine() {
   }
   return (
     <div className="ai-voice">
-      <span className="ai-voice-title">Голосовые (ElevenLabs)</span>
+      <span className="shrink-0 font-medium">Голосовые (ElevenLabs)</span>
       {content}
     </div>
   );
@@ -196,12 +187,12 @@ export function AiMoneyBlock() {
   if (isLoading) {
     content = <TableSkeleton rows={3} columns={6} />;
   } else if (!data) {
-    content = <div className="card-body"><NoAnswerPanel retry={refetch} /></div>;
+    content = <ErrorState compact onRetry={refetch} />;
   } else if (data.accounts.length === 0) {
     content = (
-      <div className="card-body space-y-3">
+      <div className="ui-card__body space-y-3">
         <p className="text-ink-2">Ключи Anthropic не заданы на сервере.</p>
-        <Disclosure label="Подробнее"><p>Hub читает ключи из переменных ANTHROPIC_API_KEYS или ANTHROPIC_API_KEY.</p></Disclosure>
+        <Disclosure summary="Подробнее"><p>Hub читает ключи из переменных ANTHROPIC_API_KEYS или ANTHROPIC_API_KEY.</p></Disclosure>
       </div>
     );
   } else {
@@ -216,45 +207,45 @@ export function AiMoneyBlock() {
         <summary className="ai-wallet-summary">
           <span className="hub-glyph"><Wallet size={19} aria-hidden /></span>
           <span className="ai-account-label">
-            <span className="card-title">Счета ИИ <span className="hub-count">{accounts.length}</span></span>
+            <span className="ui-card__title">Счета ИИ <span className="hub-count">{accounts.length}</span></span>
             <small>{accounts.find((account) => account.serving)?.label ?? "Нет активного счёта"}</small>
           </span>
           <span><small>{isError ? `Остаток на ${formatTimeOfDay(dataUpdatedAt)}` : "Остаток сейчас"}</small><b>{known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "Неизвестен"}</b></span>
           <span><small>В день</small><b>{formatAiUsd(burn)}</b></span>
-          <span className={forecast.low || forecast.gap ? "ai-warn" : undefined}>
+          <span className={forecast.low || forecast.gap ? "text-warn-text" : undefined}>
             <small>Хватит на</small><b>{known && days !== null ? daysLeftLabel(days) : "Нет прогноза"}</b>
           </span>
           <ChevronDown size={18} aria-hidden />
         </summary>
-        <div className="card-body ai-account-note">
+        <div className="ui-card__body ai-account-note">
           <p>Hub переходит к следующему счёту, когда на текущем заканчиваются деньги. Остаток рассчитан по кредитам, пополнениям и расходам. Средний расход учитывает от 6 часов до 3 дней.</p>
-          {missing && <p className="ai-warn">{missing}</p>}
+          {missing && <p className="text-warn-text">{missing}</p>}
           {burn === 0 ? <p>За 3 дня трат не было.</p> : known && forecast.runsOutAt && (
             <p>
               По прогнозу денег хватит до {formatDateTime(forecast.runsOutAt)}.
               {forecast.gap
-                ? <span className="ai-warn"> До кредита {forecast.gap.label} (~{formatDate(forecast.gap.untilAt)}) не хватит ≈ {formatAiUsd(forecast.gap.shortfallMicroUsd)}.</span>
+                ? <span className="text-warn-text"> До кредита {forecast.gap.label} (~{formatDate(forecast.gap.untilAt)}) не хватит ≈ {formatAiUsd(forecast.gap.shortfallMicroUsd)}.</span>
                 : forecast.nextCredit && <> Учтён следующий кредит {forecast.nextCredit.label} около {formatDate(forecast.nextCredit.expectedAt)} (+{formatAiUsd(forecast.nextCredit.microUsd)}).</>}
             </p>
           )}
           <p>Пополнение можно отметить в меню счёта. Hub предупредит в Telegram, когда деньги будут заканчиваться.</p>
         </div>
         {error !== null && (
-          <div className="card-body pb-0">
-            <Notice tone="warning" role="alert" detail={<Disclosure label="Подробнее"><p>{errorText(error)}</p></Disclosure>}>
-              <SaveFailure cause={error} />
+          <div className="ui-card__body pb-0">
+            <Notice tone="warning" role="alert" title={<SaveFailure cause={error} />}>
+              <Disclosure summary="Подробнее"><p>{errorText(error)}</p></Disclosure>
             </Notice>
           </div>
         )}
-        <div className="table-wrap">
-          <table className="data-table hub-records" aria-label="Счета Anthropic">
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-records" aria-label="Счета Anthropic">
             <thead>
               <tr>
                 <th scope="col">Счёт</th>
-                <th scope="col" className="num">За сутки</th>
-                <th scope="col" className="num">За 7 дней</th>
-                <th scope="col" className="num">За 30 дней</th>
-                <th scope="col" className="num">Остаток</th>
+                <th scope="col" className="ui-table__num">За сутки</th>
+                <th scope="col" className="ui-table__num">За 7 дней</th>
+                <th scope="col" className="ui-table__num">За 30 дней</th>
+                <th scope="col" className="ui-table__num">Остаток</th>
                 <th scope="col"><span className="sr-only">Действия</span></th>
               </tr>
             </thead>
@@ -285,13 +276,13 @@ export function AiMoneyBlock() {
                           </div>
                         </div>
                       </td>
-                      <td data-field="За сутки" className="num">
+                      <td data-field="За сутки" className="ui-table__num">
                         {formatAiUsd(account.spent.last24hMicroUsd)}
                         <div className="ai-sub">{callsWord(account.requests.last24h)}</div>
                       </td>
-                      <td data-field="За 7 дней" className="num">{formatAiUsd(account.spent.last7dMicroUsd)}</td>
-                      <td data-field="За 30 дней" className="num">{formatAiUsd(account.spent.last30dMicroUsd)}</td>
-                      <td data-field="Остаток" className="num">
+                      <td data-field="За 7 дней" className="ui-table__num">{formatAiUsd(account.spent.last7dMicroUsd)}</td>
+                      <td data-field="За 30 дней" className="ui-table__num">{formatAiUsd(account.spent.last30dMicroUsd)}</td>
+                      <td data-field="Остаток" className="ui-table__num">
                         <BalanceCell
                           key={`${account.id}-${editing?.id === account.id ? editing.mode : "view"}`}
                           account={account}
@@ -306,17 +297,17 @@ export function AiMoneyBlock() {
                           )}
                         />
                       </td>
-                      <td data-cell="action" className="num">
-                        <RowMenu
+                      <td data-cell="action" className="ui-table__num">
+                        <Menu
                           label={`Действия со счётом ${account.label}`}
                           items={[
                             { label: "Поднять в очереди", disabled: index === 0 || update.isPending, onSelect: () => change(account.id, { move: "up" }) },
                             { label: "Опустить в очереди", disabled: index === accounts.length - 1 || update.isPending, onSelect: () => change(account.id, { move: "down" }) },
-                            { label: "Положил деньги…", disabled: update.isPending || !balance, hint: balance ? undefined : "Сначала укажите остаток", onSelect: () => setEditing({ id: account.id, mode: "topup" }) },
+                            { label: "Положил деньги…", disabled: update.isPending || !balance, note: balance ? undefined : "Сначала укажите остаток", onSelect: () => setEditing({ id: account.id, mode: "topup" }) },
                             { label: balance ? "Уточнить остаток из консоли" : "Указать остаток", disabled: update.isPending, onSelect: () => setEditing({ id: account.id, mode: "reading" }) },
                             account.enabled
                               ? { label: "Выключить", danger: true, disabled: update.isPending || !account.configured, onSelect: () => { setDisableError(null); setDisabling(account); } }
-                              : { label: "Включить", disabled: update.isPending || !account.configured, hint: account.configured ? undefined : "Ключа этого счёта нет на сервере", onSelect: () => change(account.id, { enabled: true }) },
+                              : { label: "Включить", disabled: update.isPending || !account.configured, note: account.configured ? undefined : "Ключа этого счёта нет на сервере", onSelect: () => change(account.id, { enabled: true }) },
                           ]}
                         />
                       </td>
@@ -325,38 +316,36 @@ export function AiMoneyBlock() {
                       <tr className="row-detail">
                         <td colSpan={6}>
                           <div className="row-detail-body">
-                            <KeyValue
-                              rows={[
-                                {
-                                  label: "Считаем от",
-                                  value: !balance
-                                    ? null
-                                    : balance.readSource === "credit_refusal"
-                                      ? `$0 — ${formatDateTime(balance.readAt)} Anthropic отказал: денег не было`
-                                      : `${formatAiUsd(balance.readMicroUsd)}: ввели вы ${formatDateTime(balance.readAt)}`,
-                                },
-                                {
-                                  label: "Пришло с тех пор",
-                                  value: balance && balance.credits.length > 0
-                                    ? balance.credits.map((credit) => `${credit.kind === "monthly" ? "кредит" : "докупка"} ${formatAiUsd(credit.microUsd)} ${formatDateTime(credit.at)}`).join("; ")
-                                    : balance ? "ничего" : null,
-                                },
-                                { label: "Потрачено с тех пор", value: balance ? formatAiUsd(balance.spentSinceMicroUsd) : null },
-                                {
-                                  label: "Ежемесячный кредит",
-                                  value: account.monthlyCredit
-                                    ? `${formatAiUsd(account.monthlyCredit.microUsd)}, продление ${account.monthlyCredit.day}-го${account.monthlyCredit.nextExpectedAt ? `, следующий ~${formatDate(account.monthlyCredit.nextExpectedAt)}` : ""}`
-                                    : "не задан (настройка «Anthropic: ежемесячный кредит и день продления»)",
-                                },
-                                ...(balance?.provider ? [{
-                                  label: "По счёту Anthropic",
-                                  value: `≈ ${formatAiUsd(balance.provider.estimatedMicroUsd)}${balance.provider.runsOutAt && balance.provider.estimatedMicroUsd > 0 ? `, до ${formatDateTime(balance.provider.runsOutAt)}` : ""}`,
-                                }] : []),
-                                { label: "Последний вызов", value: account.lastUsedAt ? formatDateTime(account.lastUsedAt) : null },
-                                { label: "Состояние с", value: account.statusChangedAt ? formatDateTime(account.statusChangedAt) : null },
-                              ]}
-                            />
-                            {account.statusReason && <Disclosure label="Подробнее"><p>{account.statusReason}</p></Disclosure>}
+                            <KeyValue items={[
+                              {
+                                label: "Считаем от",
+                                value: !balance
+                                  ? null
+                                  : balance.readSource === "credit_refusal"
+                                    ? `$0 — ${formatDateTime(balance.readAt)} Anthropic отказал: денег не было`
+                                    : `${formatAiUsd(balance.readMicroUsd)}: ввели вы ${formatDateTime(balance.readAt)}`,
+                              },
+                              {
+                                label: "Пришло с тех пор",
+                                value: balance && balance.credits.length > 0
+                                  ? balance.credits.map((credit) => `${credit.kind === "monthly" ? "кредит" : "докупка"} ${formatAiUsd(credit.microUsd)} ${formatDateTime(credit.at)}`).join("; ")
+                                  : balance ? "ничего" : null,
+                              },
+                              { label: "Потрачено с тех пор", value: balance ? formatAiUsd(balance.spentSinceMicroUsd) : null },
+                              {
+                                label: "Ежемесячный кредит",
+                                value: account.monthlyCredit
+                                  ? `${formatAiUsd(account.monthlyCredit.microUsd)}, продление ${account.monthlyCredit.day}-го${account.monthlyCredit.nextExpectedAt ? `, следующий ~${formatDate(account.monthlyCredit.nextExpectedAt)}` : ""}`
+                                  : "не задан (настройка «Anthropic: ежемесячный кредит и день продления»)",
+                              },
+                              ...(balance?.provider ? [{
+                                label: "По счёту Anthropic",
+                                value: `≈ ${formatAiUsd(balance.provider.estimatedMicroUsd)}${balance.provider.runsOutAt && balance.provider.estimatedMicroUsd > 0 ? `, до ${formatDateTime(balance.provider.runsOutAt)}` : ""}`,
+                              }] : []),
+                              { label: "Последний вызов", value: account.lastUsedAt ? formatDateTime(account.lastUsedAt) : null },
+                              { label: "Состояние с", value: account.statusChangedAt ? formatDateTime(account.statusChangedAt) : null },
+                            ]} />
+                            {account.statusReason && <Disclosure summary="Подробнее"><p>{account.statusReason}</p></Disclosure>}
                           </div>
                         </td>
                       </tr>
@@ -369,7 +358,7 @@ export function AiMoneyBlock() {
         </div>
         <VoiceLine />
         {data.unattributed30dMicroUsd > 0 && (
-          <div className="card-footer justify-start">
+          <div className="ui-card__foot justify-start">
             Ещё {formatAiUsd(data.unattributed30dMicroUsd)} за 30 дней потрачено до того, как Hub начал отмечать счёт.
           </div>
         )}
@@ -383,20 +372,20 @@ export function AiMoneyBlock() {
   const next = disabling ? [...order.slice(at + 1), ...order.slice(0, at)].find(working) ?? null : null;
 
   return (
-    <section id="ai-wallet" className="card ai-wallet" aria-label="Счета ИИ">
-      {data && isError && <div className="card-body pb-0"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
+    <section id="ai-wallet" className="ui-card ai-wallet" aria-label="Счета ИИ">
+      {data && isError && <div className="ui-card__body"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
       {data && order.length > 0 ? (
         <details open={data.forecast.low || !!data.forecast.gap || data.forecast.missing.length > 0 || !order.some(working)}>
           {content}
         </details>
       ) : (
         <>
-          <div className="card-header"><h2 className="card-title">Счета ИИ</h2></div>
+          <div className="ui-card__head"><h2 className="ui-card__title">Счета ИИ</h2></div>
           {content}
         </>
       )}
       {disabling && (
-        <ConfirmModal
+        <Confirm
           title={`Выключить счёт ${disabling.label}?`}
           message={others.length === 0
             ? "Других рабочих счетов нет: ИИ перестанет работать у всех чаттеров."
@@ -412,8 +401,12 @@ export function AiMoneyBlock() {
           confirmLabel={`Выключить ${disabling.label}`}
           pendingLabel="Выключаем…"
           tone={others.length === 0 ? "danger" : "primary"}
-          initialFocus={others.length === 0 ? "cancel" : "first"}
-          error={disableError !== null ? <><SaveFailure cause={disableError} /><Disclosure label="Подробнее"><p>{errorText(disableError)}</p></Disclosure></> : undefined}
+          error={disableError !== null && (
+            <>
+              <SaveFailure cause={disableError} />
+              <Disclosure summary="Подробнее"><p>{errorText(disableError)}</p></Disclosure>
+            </>
+          )}
           isPending={update.isPending}
           onConfirm={() => update.mutate({ accountId: disabling.id, body: { enabled: false } }, {
             onSuccess: () => setDisabling(null),

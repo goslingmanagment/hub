@@ -1,13 +1,10 @@
 import type { AdminConnectivityReportResponse } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/shared";
+import { Badge, Button, Drawer, EmptyState, ErrorState, KeyValue, TableSkeleton } from "@agency_hub_core/ui";
 import { ReportView } from "@agency_hub_core/ui/console/report";
 import { roleLabel } from "@agency_hub_core/ui/account";
 import { KernelApiError } from "@/api/sdk";
 import { useConnectivityReport } from "@/api/dev";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Drawer } from "@agency_hub_core/ui/console/Drawer";
-import { KeyValue } from "@/components/ui/KeyValue";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { momentOr } from "../shared.js";
 import { CORRELATION_WORDS, correlationLabel, PHASE_WORDS, PLATFORM_WORDS, SOURCE_WORDS, suiteWord } from "./connectivityWords.js";
@@ -22,11 +19,11 @@ export function ConnectivityReportDrawer({ receiptId, onOpen, onClose }: {
 }) {
   return RECEIPT.test(receiptId)
     ? <KeptReport receiptId={receiptId} onOpen={onOpen} onClose={onClose} />
-    : <Drawer title="Отчёт о связи" onClose={onClose}><Gone /></Drawer>;
+    : <Drawer open title="Отчёт о связи" onClose={onClose}><Gone /></Drawer>;
 }
 
 function Gone() {
-  return <StatusPanel title="Такого отчёта нет" description="Отчёты хранятся 30 дней, потом Hub их удаляет." />;
+  return <EmptyState title="Такого отчёта нет">Отчёты хранятся 30 дней, потом Hub их удаляет.</EmptyState>;
 }
 
 function KeptReport({ receiptId, onOpen, onClose }: { receiptId: string; onOpen: (receiptId: string) => void; onClose: () => void }) {
@@ -34,17 +31,17 @@ function KeptReport({ receiptId, onOpen, onClose }: { receiptId: string; onOpen:
   const { data } = query;
   if (!data) {
     return (
-      <Drawer title="Отчёт о связи" onClose={onClose}>
+      <Drawer open title="Отчёт о связи" onClose={onClose}>
         {query.isLoading ? <TableSkeleton rows={6} columns={2} />
           : query.error instanceof KernelApiError && query.error.status === 404 ? <Gone />
-          : <NoAnswerPanel retry={query.refetch} />}
+          : <ErrorState onRetry={query.refetch} />}
       </Drawer>
     );
   }
   return (
-    <Drawer title={`${data.subject.name || data.subject.username || "Без имени"}: ${suiteWord(data.suite)}`} onClose={onClose}>
+    <Drawer open title={`${data.subject.name || data.subject.username || "Без имени"}: ${suiteWord(data.suite)}`} onClose={onClose}>
       <div className="space-y-6">
-        <KeyValue rows={factsOf(data, onOpen)} />
+        <KeyValue items={factsOf(data, onOpen)} />
         {data.nearestVpnProbes.length > 0 && <NearestProbes report={data} onOpen={onOpen} />}
         <ReportView key={data.receiptId} report={data.report} timeZone={MOSCOW_TIME_ZONE} />
       </div>
@@ -61,7 +58,7 @@ function factsOf(data: AdminConnectivityReportResponse, onOpen: (receiptId: stri
     // An extension's report keeps no address at all: the row would only raise the question.
     ...(data.source === "doctor" ? [{
       label: "IP",
-      value: <>{data.clientIp ?? "—"}{data.vpnAgencyEgress !== null && <> <span className="badge badge-accent">наш VPN: {data.vpnAgencyEgress}</span></>}</>,
+      value: <>{data.clientIp ?? "—"}{data.vpnAgencyEgress !== null && <> <Badge tone="accent">наш VPN: {data.vpnAgencyEgress}</Badge></>}</>,
     }] : []),
     ...(correlation === null ? [] : [{
       label: "Другая программа",
@@ -70,9 +67,9 @@ function factsOf(data: AdminConnectivityReportResponse, onOpen: (receiptId: stri
           <span className="block">{correlationLabel(data)}</span>
           <span className="cell-second">{CORRELATION_WORDS[correlation.state].why}</span>
           {correlation.receiptIds.map((id, index) => (
-            <button key={id} type="button" className="btn btn-sm mt-2 mr-2" onClick={() => onOpen(id)}>
+            <Button size="sm" className="mt-2 mr-2" key={id} onClick={() => onOpen(id)}>
               {correlation.receiptIds.length === 1 ? "Открыть её отчёт" : `Открыть её отчёт ${index + 1}`}
-            </button>
+            </Button>
           ))}
         </>
       ),
@@ -83,7 +80,7 @@ function factsOf(data: AdminConnectivityReportResponse, onOpen: (receiptId: stri
         <span className="sys-inline-links">
           {data.phases.map((phase) => (phase.receiptId === data.receiptId
             ? <span key={phase.receiptId}>{PHASE_WORDS[phase.phase]} (открыт)</span>
-            : <button key={phase.receiptId} type="button" className="link" onClick={() => onOpen(phase.receiptId)}>{PHASE_WORDS[phase.phase]}</button>))}
+            : <button key={phase.receiptId} type="button" className="ui-link" onClick={() => onOpen(phase.receiptId)}>{PHASE_WORDS[phase.phase]}</button>))}
         </span>
       ),
     }] : []),
@@ -106,7 +103,7 @@ function NearestProbes({ report, onOpen }: { report: AdminConnectivityReportResp
                 ? "Других удачных проб за 30 дней нет."
                 : `${success.subjectName}, ${PLATFORM_WORDS[success.platform]}, ${momentOr(success.startedAt)}`}
             </span>
-            {success !== null && <button type="button" className="btn btn-sm" onClick={() => onOpen(success.receiptId)}>Открыть</button>}
+            {success !== null && <Button size="sm" onClick={() => onOpen(success.receiptId)}>Открыть</Button>}
           </li>
         ))}
       </ul>

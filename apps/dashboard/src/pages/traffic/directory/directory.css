@@ -3,26 +3,20 @@
   .hub-screen[data-screen=traffic-sources]:has(.tc-shell) .page-bar { position: relative; }
   .tc-shell {
     container: tc / inline-size;
-    --tc-card: 1px solid var(--ui-line);
     --tc-soft: 1px solid var(--ui-line-soft);
     --tc-panel: clamp(16px, 1.6vw, 24px);
-    color: var(--ui-text);
     font-size: 14px;
-    min-width: 0;
   }
   .tc-models, .tc-report, .tc-directory {
     display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--hub-gap); align-content: start;
   }
-  .tc-model { min-width: 0; background: var(--ui-surface); border: var(--tc-card); border-radius: var(--ui-radius-lg); overflow: clip; }
-  .tc-shell > .tr-message { margin-bottom: var(--hub-gap); }
-  .tc-shell > .tr-message a, .tc-more a { color: var(--ui-accent); }
-  .tc-shell a { text-decoration: none; }
-  .tc-shell :is(a,button):focus-visible, .tc-switch-page:focus-within { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+  .tc-more a { color: var(--ui-accent); }
+  .tc-shell :is(a,button,summary):focus-visible { outline-offset: -2px; }
+  .tc-switch-page:focus-within { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   .tc-filters, .tc-model-title, .tc-network, .tc-switch-page, .tc-more, .tc-more a, .tc-fresh { display: flex; align-items: center; }
   .tc-filters, .tc-fresh { gap: 12px; justify-content: space-between; }
   .tc-filters form { display: flex; flex: 0 1 270px; min-width: 0; }
-  .tc-filters .hub-find { flex: 1; min-width: 0; }
-  .tc-filters .segment { font-size: 13.5px; padding-inline: 16px; }
+  .tc-filters .ui-search { flex: 1; min-width: 0; }
   .tc-model-title { gap: 11px; padding: 14px var(--tc-panel); border-bottom: var(--tc-soft); }
   .tc-model-title .hub-initials { width: 36px; height: 36px; font-size: 13px; }
   .tc-model-title h2 { font-size: 16.5px; letter-spacing: -.027em; line-height: 1.3; font-weight: 610; overflow-wrap: anywhere; }
@@ -78,12 +72,11 @@
     .tc-switch-page span span { display: none; }
     .tc-switch-page { padding: 11px 6px; gap: 4px; font-size: 12.5px; }
     .tc-account[aria-current] { grid-template-columns: auto auto minmax(0,1fr) 90px 18px; gap: 9px; }
-    .tc-filters .segment { padding-inline: 11px; }
   }
   @container tc (max-width: 570px) {
     .tc-filters { flex-wrap: wrap; gap: 9px; }
-    .tc-filters form, .tc-filters .segmented { flex: 1 1 100%; }
-    .tc-filters .segment { flex: 1; justify-content: center; }
+    .tc-filters form, .tc-filters .ui-seg { flex: 1 1 100%; }
+    .tc-filters .ui-seg__item { flex: 1; justify-content: center; }
     .tc-model-title { padding: 12px; }
     .tc-model-title .hub-initials { width: 31px; height: 31px; }
     .tc-report { padding: 0 12px 12px; }

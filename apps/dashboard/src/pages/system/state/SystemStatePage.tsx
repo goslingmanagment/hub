@@ -9,14 +9,9 @@ import type {
 import { ArrowDown, ExternalLink, Activity, Server, HardDrive, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { useSystemState } from "@/api/systemState";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Badge, Card, Disclosure, EmptyState, ErrorState, KeyValue, type KeyValueItem, Notice, QueryNotice, StatusDot, TableSkeleton, type Tone } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAgo, formatBytes, formatSeconds } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { freshOf, MomentCell, RowChevron } from "../shared.js";
@@ -48,23 +43,23 @@ const ROLE_WORD: Readonly<Record<string, string>> = { api: "API", worker: "фо�
 function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]; ledger: SystemStateRoutine | undefined }) {
   const down = server.processes.filter((process) => process.state !== "active");
   const queueOld = server.queue.oldestWaitingAgeMs !== null && server.queue.oldestWaitingAgeMs > 5 * 60_000;
-  const lines: Array<{ label: string; value: string; tone: "ok" | "warn" | "error"; to?: string }> = [
+  const lines: Array<{ label: string; value: string; tone: Tone; to?: string }> = [
     {
       label: "Процессы Hub",
-      tone: down.length === 0 ? "ok" : "error",
+      tone: down.length === 0 ? "success" : "danger",
       value: down.length === 0
         ? `Работают все ${server.processes.length}: ${server.processes.map((process) => ROLE_WORD[process.role] ?? process.role).join(", ")}`
         : `Не работают: ${down.map((process) => `${ROLE_WORD[process.role] ?? process.role}${process.state === "stale" && process.lastSeenAt ? ` (молчит с ${moscowAt(process.lastSeenAt)})` : ""}`).join(", ")}`,
     },
     {
       label: "Очередь задач",
-      tone: server.queue.failedLastHour > 0 || queueOld ? "warn" : "ok",
+      tone: server.queue.failedLastHour > 0 || queueOld ? "warning" : "success",
       value: `Ждут ${server.queue.waiting}${server.queue.oldestWaitingAgeMs !== null && server.queue.waiting > 0 ? `, самая старая ${formatSeconds(server.queue.oldestWaitingAgeMs / 1000)}` : ""}; со сбоем за час: ${server.queue.failedLastHour}`,
       to: "/system/dev#queue",
     },
     {
       label: "Открытые сбои",
-      tone: server.openIncidents > 0 ? "warn" : "ok",
+      tone: server.openIncidents > 0 ? "warning" : "success",
       value: server.openIncidents === 0 ? "Нет" : `${server.openIncidents} ${ruPlural(server.openIncidents, "сбой", "сбоя", "сбоев")}`,
       to: "/system/failures",
     },
@@ -72,19 +67,19 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
   if (ledger) {
     lines.push({
       label: "Ledger",
-      tone: ledger.level === "healthy" ? "ok" : "error",
+      tone: ledger.level === "healthy" ? "success" : "danger",
       value: ledger.level === "healthy" ? `Отвечает${ledger.detail ? `. ${ledger.detail}` : ""}` : routineLine(ledger),
     });
   }
   return (
-    <section className="card" aria-labelledby="state-server-title">
-      <div className="card-header">
-        <h2 id="state-server-title" className="card-title">Сервер</h2>
-        {server.revision && <span className="hub-meta state-build">Hub · {server.revision.slice(0, 12)}</span>}
+    <section className="ui-card" aria-labelledby="state-server-title">
+      <div className="ui-card__head">
+        <h2 id="state-server-title" className="ui-card__title">Сервер</h2>
+        {server.revision && <span className="hub-meta mr-auto">Hub · {server.revision.slice(0, 12)}</span>}
         {import.meta.env.MODE === "demo" ? (
-          <span className="hub-meta state-external">Монитор сервера · вне демо</span>
+          <span className="hub-meta">Монитор сервера · вне демо</span>
         ) : (
-          <a href={SERVER_MONITOR_URL} target="_blank" rel="noreferrer" className="link state-external">
+          <a href={SERVER_MONITOR_URL} target="_blank" rel="noreferrer" className="ui-link inline-flex items-center gap-1">
             Монитор сервера <ExternalLink size={14} aria-hidden="true" />
           </a>
         )}
@@ -94,7 +89,7 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
           <div key={line.label} className="state-line">
             <dt>{line.label}</dt>
             <dd>
-              <span className={`status-dot ${line.tone === "ok" ? "status-dot-ok" : line.tone === "warn" ? "status-dot-warn" : "status-dot-error"}`} aria-hidden="true" />
+              <StatusDot tone={line.tone} />
               {line.to ? <Link to={line.to} className="sys-row-link">{line.value}</Link> : <span>{line.value}</span>}
             </dd>
           </div>
@@ -107,36 +102,29 @@ function ServerBlock({ server, ledger }: { server: SystemStateResponse["server"]
 // ── «Рутины» ────────────────────────────────────────────────────────────────
 
 function RoutineDetail({ routine }: { routine: SystemStateRoutine }) {
-  const facts: Array<[string, string]> = [
-    ["Где", PLACE_TITLE[routine.place]],
-    ["Как часто", periodWords(routine.periodSeconds)],
-    ["Последний запуск", routine.lastRunAt ? `${moscowAt(routine.lastRunAt)}, ${formatAgo(routine.lastRunAt)}` : "не было"],
-    ["Последний успех", routine.lastSuccessAt ? `${moscowAt(routine.lastSuccessAt)}, ${formatAgo(routine.lastSuccessAt)}` : "не было"],
-    ["Итог последнего запуска", routine.lastResult ? RESULT_WORD[routine.lastResult] : "не виден"],
+  const facts: KeyValueItem[] = [
+    { label: "Где", value: PLACE_TITLE[routine.place] },
+    { label: "Как часто", value: periodWords(routine.periodSeconds) },
+    { label: "Последний запуск", value: routine.lastRunAt ? `${moscowAt(routine.lastRunAt)}, ${formatAgo(routine.lastRunAt)}` : "не было" },
+    { label: "Последний успех", value: routine.lastSuccessAt ? `${moscowAt(routine.lastSuccessAt)}, ${formatAgo(routine.lastSuccessAt)}` : "не было" },
+    { label: "Итог последнего запуска", value: routine.lastResult ? RESULT_WORD[routine.lastResult] : "не виден" },
   ];
-  if (routine.failedStreak > 0) facts.push(["Сбоев подряд", String(routine.failedStreak)]);
-  if (routine.emptySince) facts.push(["Пусто на входе с", moscowAt(routine.emptySince)]);
-  if (routine.emptyThresholdSeconds !== null) facts.push(["Пустой вход дольше этого — проблема", spanWords(routine.emptyThresholdSeconds * 1000)]);
-  if (routine.state !== "unchecked" && routine.level !== "problem") facts.push(["Будет считаться молчащей после", moscowAt(routine.silentAfter)]);
-  if (routine.detail) facts.push(["Подробности", routine.detail]);
-  facts.push(["Прислал", `${routine.reportedBy ?? "Hub сам"}, ${formatAgo(routine.reportedAt)}`]);
-  facts.push(["Ключ", routine.key]);
-  return (
-    <dl className="state-detail">
-      {facts.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd className={label === "Ключ" ? "sys-code" : undefined}>{value}</dd>
-        </div>
-      ))}
-    </dl>
+  if (routine.failedStreak > 0) facts.push({ label: "Сбоев подряд", value: String(routine.failedStreak) });
+  if (routine.emptySince) facts.push({ label: "Пусто на входе с", value: moscowAt(routine.emptySince) });
+  if (routine.emptyThresholdSeconds !== null) facts.push({ label: "Пустой вход дольше этого — проблема", value: spanWords(routine.emptyThresholdSeconds * 1000) });
+  if (routine.state !== "unchecked" && routine.level !== "problem") facts.push({ label: "Будет считаться молчащей после", value: moscowAt(routine.silentAfter) });
+  if (routine.detail) facts.push({ label: "Подробности", value: routine.detail });
+  facts.push(
+    { label: "Прислал", value: `${routine.reportedBy ?? "Hub сам"}, ${formatAgo(routine.reportedAt)}` },
+    { label: "Ключ", value: <span className="sys-code">{routine.key}</span> },
   );
+  return <KeyValue items={facts} />;
 }
 
 function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStateRoutine[]; open: string | null; toggle: (key: string) => void }) {
   return (
-    <div className="table-wrap">
-      <table className="data-table state-table">
+    <div className="ui-table-wrap">
+      <table className="ui-table state-table">
         <thead>
           <tr>
             <th>Задача</th>
@@ -149,7 +137,7 @@ function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStat
             const word = ROUTINE_WORD[routine.state];
             return (
               <Fragment key={routine.key}>
-                <tr className="sys-click-row" id={`routine-${routine.key}`} data-routine={routine.key} data-state={routine.state} onClick={() => toggle(routine.key)}>
+                <tr className="sys-click-row" id={`routine-${routine.key}`} onClick={() => toggle(routine.key)}>
                   <td>
                     <span className="state-title">
                       <RowChevron open={opened} label={`Подробнее: ${routine.title}`} onToggle={() => toggle(routine.key)} />
@@ -157,11 +145,11 @@ function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStat
                     </span>
                     <span className="cell-second state-second">{routineLine(routine)}</span>
                   </td>
-                  <td className="state-col-mark"><StatusBadge tone={word.tone} bare={routine.level === "healthy"}>{word.word}</StatusBadge></td>
+                  <td className="state-col-mark"><Badge tone={word.tone} bare={routine.level === "healthy"}>{word.word}</Badge></td>
                 </tr>
                 {opened && (
-                  <tr className="state-detail-row">
-                    <td colSpan={2}><RoutineDetail routine={routine} /></td>
+                  <tr className="sys-detail-row">
+                    <td colSpan={2}><div className="sys-indent"><RoutineDetail routine={routine} /></div></td>
                   </tr>
                 )}
               </Fragment>
@@ -173,7 +161,6 @@ function RoutineRows({ routines, open, toggle }: { routines: readonly SystemStat
   );
 }
 
-/** A place's reporter in one line: who tells Hub about it, and when it last did. */
 /** The ledger's own scheduler, under «Сервер»: Hub reads its jobs; no answer or its scheduler off is «не проверено». */
 function LedgerLine({ reporter }: { reporter: SystemStateReporter }) {
   if (reporter.fresh) {
@@ -183,14 +170,15 @@ function LedgerLine({ reporter }: { reporter: SystemStateReporter }) {
   return (
     <Notice
       tone="off"
-      className="state-reporter-notice"
-      detail="Строки задач ledger ниже не проверены: Hub не знает, идут ли они. Зелёными они не станут, пока ledger не ответит."
+      className="mx-6 mt-2 mb-3"
+      title={<>{reporter.uncheckedReason ?? "Ledger не сообщает о своих задачах"} с {moscowAt(since)}</>}
     >
-      {reporter.uncheckedReason ?? "Ledger не сообщает о своих задачах"} с {moscowAt(since)}
+      Строки задач ledger ниже не проверены: Hub не знает, идут ли они. Зелёными они не станут, пока ledger не ответит.
     </Notice>
   );
 }
 
+/** A place's reporter in one line: who tells Hub about it, and when it last did. */
 function ReporterLine({ place, reporter, ledger }: { place: SystemPlace; reporter: SystemStateReporter | undefined; ledger?: SystemStateReporter | undefined }) {
   if (place === "server") {
     return (
@@ -208,12 +196,12 @@ function ReporterLine({ place, reporter, ledger }: { place: SystemPlace; reporte
   return (
     <Notice
       tone={reporter.silentProblem ? "danger" : "off"}
-      className="state-reporter-notice"
-      detail={reporter.silentProblem
+      className="mx-6 mt-2 mb-3"
+      title={<>{PLACE_TITLE[place]} не присылает состояние с {since}</>}
+    >
+      {reporter.silentProblem
         ? "Строки ниже не проверены: Hub не знает, работают ли они. Это не сбой рутин, а молчание сборщика."
         : `Вне часов наблюдения${reporter.hours ? ` (с ${reporter.hours.from}:00 до ${reporter.hours.to}:00 мск)` : ""} это нормально. Строки ниже не проверены.`}
-    >
-      {PLACE_TITLE[place]} не присылает состояние с {since}
     </Notice>
   );
 }
@@ -231,7 +219,7 @@ function PlaceGroup({ place, routines, reporter, ledger }: {
   const unchecked = routines.filter((routine) => routine.level === "unchecked");
   const healthy = routines.filter((routine) => routine.level === "healthy");
   return (
-    <div className="state-place" id={`place-${place}`} data-place={place}>
+    <div className="state-place" id={`place-${place}`}>
       <div className="state-place-head">
         <h3 className="state-place-title">{PLACE_TITLE[place]}</h3>
         {routines.length > 0 && <span className="state-place-count">{routines.length} {ruPlural(routines.length, "задача", "задачи", "задач")}</span>}
@@ -239,16 +227,14 @@ function PlaceGroup({ place, routines, reporter, ledger }: {
       <ReporterLine place={place} reporter={reporter} ledger={ledger} />
       {shown.length > 0 && <RoutineRows routines={shown} open={open} toggle={toggle} />}
       {unchecked.length > 0 && (
-        <details className="state-fold" data-fold="unchecked">
-          <summary className="state-fold-summary">Не проверено: {unchecked.length}</summary>
+        <Disclosure className="state-fold" summary={`Не проверено: ${unchecked.length}`}>
           <RoutineRows routines={unchecked} open={open} toggle={toggle} />
-        </details>
+        </Disclosure>
       )}
       {healthy.length > 0 && (
-        <details className="state-fold" data-fold="healthy">
-          <summary className="state-fold-summary">В порядке: {healthy.length}</summary>
+        <Disclosure className="state-fold" summary={`В порядке: ${healthy.length}`}>
           <RoutineRows routines={healthy} open={open} toggle={toggle} />
-        </details>
+        </Disclosure>
       )}
     </div>
   );
@@ -256,11 +242,28 @@ function PlaceGroup({ place, routines, reporter, ledger }: {
 
 // ── «Копии» ─────────────────────────────────────────────────────────────────
 
+function CopyDetail({ copy }: { copy: SystemStateCopy }) {
+  return (
+    <KeyValue
+      items={[
+        { label: "Откуда", value: copy.source },
+        { label: "Куда", value: copy.destination },
+        { label: "Новейшая снята", value: copy.takenAt ? `${moscowAt(copy.takenAt)}, ${formatAgo(copy.takenAt)}` : "нет ни одной" },
+        { label: "Размер", value: formatBytes(copy.bytes) },
+        { label: "Хранится", value: copy.kept === null ? "не известно" : `${copy.kept} ${ruPlural(copy.kept, "копия", "копии", "копий")}` },
+        ...(copy.detail ? [{ label: "Подробности", value: copy.detail }] : []),
+        { label: "Прислал", value: `${copy.reportedBy ?? "Hub сам"}, ${formatAgo(copy.reportedAt)}` },
+        { label: "Ключ", value: <span className="sys-code">{copy.key}</span> },
+      ]}
+    />
+  );
+}
+
 function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; limitHours: number }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <div className="table-wrap">
-      <table className="data-table hub-records state-table">
+    <div className="ui-table-wrap">
+      <table className="ui-table hub-records state-table">
         <thead>
           <tr>
             <th>Копия</th>
@@ -275,7 +278,7 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
             const toggle = () => setOpen((current) => (current === copy.key ? null : copy.key));
             return (
               <Fragment key={copy.key}>
-                <tr className="sys-click-row" id={`copy-${copy.key}`} data-copy={copy.key} data-state={copy.state} onClick={toggle}>
+                <tr className="sys-click-row" id={`copy-${copy.key}`} onClick={toggle}>
                   <td>
                     <span className="state-title">
                       <RowChevron open={opened} label={`Подробнее: ${copy.title}`} onToggle={toggle} />
@@ -289,22 +292,11 @@ function CopyRows({ copies, limitHours }: { copies: readonly SystemStateCopy[]; 
                     </span>
                   </td>
                   <td data-field="Снята (МСК)" className="state-col-when"><MomentCell at={copy.takenAt} empty="нет" /></td>
-                  <td className="state-col-mark"><StatusBadge tone={word.tone} bare={copy.level === "healthy"}>{word.word}</StatusBadge></td>
+                  <td className="state-col-mark"><Badge tone={word.tone} bare={copy.level === "healthy"}>{word.word}</Badge></td>
                 </tr>
                 {opened && (
-                  <tr className="state-detail-row">
-                    <td colSpan={3}>
-                      <dl className="state-detail">
-                        <div><dt>Откуда</dt><dd>{copy.source}</dd></div>
-                        <div><dt>Куда</dt><dd>{copy.destination}</dd></div>
-                        <div><dt>Новейшая снята</dt><dd>{copy.takenAt ? `${moscowAt(copy.takenAt)}, ${formatAgo(copy.takenAt)}` : "нет ни одной"}</dd></div>
-                        <div><dt>Размер</dt><dd>{formatBytes(copy.bytes)}</dd></div>
-                        <div><dt>Хранится</dt><dd>{copy.kept === null ? "не известно" : `${copy.kept} ${ruPlural(copy.kept, "копия", "копии", "копий")}`}</dd></div>
-                        {copy.detail && <div><dt>Подробности</dt><dd>{copy.detail}</dd></div>}
-                        <div><dt>Прислал</dt><dd>{copy.reportedBy ?? "Hub сам"}, {formatAgo(copy.reportedAt)}</dd></div>
-                        <div><dt>Ключ</dt><dd className="sys-code">{copy.key}</dd></div>
-                      </dl>
-                    </td>
+                  <tr className="sys-detail-row">
+                    <td colSpan={3}><div className="sys-indent"><CopyDetail copy={copy} /></div></td>
                   </tr>
                 )}
               </Fragment>
@@ -340,22 +332,21 @@ function StateProblems({ data }: { data: SystemStateResponse }) {
   }
   if (!panel.length) return null;
   return (
-    <section className="card hub-state-warnings">
-      <div className="card-header">
-        <h2 className="card-title">Проверить <span className="hub-count">{panel.length}</span></h2>
-        <span className="hub-meta">Сборщики, регулярные задачи и копии</span>
-      </div>
-      <div>
-        {panel.sort((a, b) => Number(!!a.caution) - Number(!!b.caution)).map(({ Icon, title, label, target, caution }) => (
-          <a href={`#${target}`} key={`${target}-${title}`} className="hub-state-issue">
-            <Icon size={17} aria-hidden />
-            <span>{title}</span>
-            <StatusBadge tone={caution ? "warning" : "danger"}>{label}</StatusBadge>
-            <ArrowDown size={15} aria-hidden />
-          </a>
-        ))}
-      </div>
-    </section>
+    <Card
+      padding="none"
+      className="hub-state-warnings"
+      title={<>Проверить <span className="hub-count">{panel.length}</span></>}
+      actions={<span className="hub-meta">Сборщики, регулярные задачи и копии</span>}
+    >
+      {panel.sort((a, b) => Number(!!a.caution) - Number(!!b.caution)).map(({ Icon, title, label, target, caution }) => (
+        <a href={`#${target}`} key={`${target}-${title}`} className="hub-state-issue">
+          <Icon size={17} aria-hidden />
+          <span>{title}</span>
+          <Badge tone={caution ? "warning" : "danger"}>{label}</Badge>
+          <ArrowDown size={15} aria-hidden />
+        </a>
+      ))}
+    </Card>
   );
 }
 
@@ -363,37 +354,34 @@ function StateProblems({ data }: { data: SystemStateResponse }) {
 export function SystemStatePage() {
   const query = useSystemState();
   const data = query.data;
-  const stale = query.isError && data !== undefined;
-
   const reporterOf = (place: SystemPlace) => data?.reporters.find((reporter) => reporter.place === place && (place !== "server" || reporter.reporter === "hub"));
 
   return (
     <div className="space-y-6 sys-screen state-screen">
       <PageHeader fresh={freshOf(query)} />
-      {stale && (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-          {staleDataText(query.dataUpdatedAt)}
-        </Notice>
-      )}
+      <QueryNotice error={query.isError && data !== undefined} stale retry={query.refetch} at={query.dataUpdatedAt} />
 
-      {query.isLoading && !data ? (
-        <div className="card"><TableSkeleton rows={6} columns={3} /></div>
-      ) : !data ? (
-        <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
+      {!data ? (
+        <Card padding="none">
+          {query.isLoading ? <TableSkeleton rows={6} columns={3} /> : <ErrorState onRetry={query.refetch} />}
+        </Card>
       ) : (
         <>
           <StateProblems data={data} />
-          <SectionIndex label="Состояние системы" items={[
-            { id: "state-server-title", label: "Сервер" },
-            { id: "state-routines-title", label: "Регулярные задачи", count: data.routines.length },
-            { id: "state-copies-title", label: "Копии", count: data.copies.length },
-          ]} />
+          <SectionIndex
+            label="Состояние системы"
+            items={[
+              { id: "state-server-title", label: "Сервер" },
+              { id: "state-routines-title", label: "Регулярные задачи", count: data.routines.length },
+              { id: "state-copies-title", label: "Копии", count: data.copies.length },
+            ]}
+          />
           <ServerBlock server={data.server} ledger={data.routines.find((routine) => routine.key === "server.ledger.service")} />
 
-          <section className="card" aria-labelledby="state-routines-title">
-            <div className="card-header">
-              <h2 id="state-routines-title" className="card-title">Регулярные задачи</h2>
-              <span className="card-description">Сервер, Мак и ПК</span>
+          <section className="ui-card" aria-labelledby="state-routines-title">
+            <div className="ui-card__head">
+              <h2 id="state-routines-title" className="ui-card__title">Регулярные задачи</h2>
+              <span className="ui-card__desc">Сервер, Мак и ПК</span>
             </div>
             {PLACES.map((place) => (
               <PlaceGroup
@@ -406,19 +394,19 @@ export function SystemStatePage() {
             ))}
           </section>
 
-          <section className="card" aria-labelledby="state-copies-title">
-            <div className="card-header">
-              <h2 id="state-copies-title" className="card-title">Копии</h2>
-              <span className="card-description">Старше {data.limits.copyStaleHours} ч: проблема</span>
+          <section className="ui-card" aria-labelledby="state-copies-title">
+            <div className="ui-card__head">
+              <h2 id="state-copies-title" className="ui-card__title">Копии</h2>
+              <span className="ui-card__desc">Старше {data.limits.copyStaleHours} ч: проблема</span>
             </div>
             {data.copies.length === 0
-              ? <StatusPanel title="Копии пока никто не прислал" description="Сборщик мака присылает их вместе с рутинами." />
+              ? <EmptyState title="Копии пока никто не прислал">Сборщик мака присылает их вместе с рутинами.</EmptyState>
               : <CopyRows copies={data.copies} limitHours={data.limits.copyStaleHours} />}
           </section>
         </>
       )}
 
-      <Disclosure label="Как это считается">
+      <Disclosure>
         <p>
           Рутина молчит, если не запускалась дольше двух своих периодов и ещё 10 минут. Сбои подряд: два последних запуска
           кончились сбоем. Пустой вход: рутина работает, но ей нечего разбирать дольше порога, который задан для неё на маке.

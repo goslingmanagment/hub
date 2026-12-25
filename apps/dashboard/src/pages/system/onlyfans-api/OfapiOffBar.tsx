@@ -1,4 +1,6 @@
 import { createContext, useContext } from "react";
+import { Badge } from "@agency_hub_core/ui";
+import { OFAPI_OFF_WORD } from "@agency_hub_core/ui/statusWords";
 import { OfapiOffBanner, OfapiUnknownNotice, type OfapiView } from "../shared.js";
 
 /**
@@ -22,4 +24,9 @@ export function OfapiOffBar({ ofapi, detail }: { ofapi: OfapiView; detail?: stri
     );
   }
   return <OfapiUnknownNotice ofapi={ofapi} />;
+}
+
+/** The switch's word beside the title of a card whose buttons wait for it. */
+export function OfapiOffBadge({ ofapi }: { ofapi: OfapiView }) {
+  return ofapi.status === "off" ? <Badge tone="off" className="ml-3">{OFAPI_OFF_WORD.toLowerCase()}</Badge> : null;
 }

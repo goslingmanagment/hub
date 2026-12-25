@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { IconButton } from "@agency_hub_core/ui";
 import { shiftAnchor, usageDateLabel, type UsagePeriod } from "@agency_hub_core/look/format";
 
 /**
@@ -16,9 +17,9 @@ export function PeriodStepper({ label, onPrev, onNext, canNext, prevLabel = "ÐŸÑ
 }) {
   return (
     <span className="period-stepper">
-      <button type="button" className="btn btn-icon" aria-label={prevLabel} onClick={onPrev}><ChevronLeft size={16} aria-hidden="true" /></button>
+      <IconButton icon={ChevronLeft} label={prevLabel} variant="secondary" onClick={onPrev} />
       <span className="min-w-[96px] text-center text-14 tabular-nums" aria-live="polite">{label}</span>
-      <button type="button" className="btn btn-icon" aria-label={nextLabel} disabled={!canNext} onClick={onNext}><ChevronRight size={16} aria-hidden="true" /></button>
+      <IconButton icon={ChevronRight} label={nextLabel} variant="secondary" disabled={!canNext} onClick={onNext} />
     </span>
   );
 }

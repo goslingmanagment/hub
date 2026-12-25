@@ -1,4 +1,4 @@
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Button, EmptyState } from "@agency_hub_core/ui";
 
 /** When the current subset is empty, the user can keep the search and
  * widen just that filter. A search with no hits still offers a clean reset. */
@@ -10,10 +10,8 @@ export function SearchFallback({ title, count, label = "Показать сов�
   reset: () => void;
 }) {
   return (
-    <StatusPanel title={title} action={
-      <button type="button" className="btn btn-sm" onClick={count ? widen : reset}>
-        {count ? `${label} · ${count}` : "Сбросить фильтры"}
-      </button>
+    <EmptyState title={title} action={
+      <Button size="sm" onClick={count ? widen : reset}>{count ? `${label} · ${count}` : "Сбросить фильтры"}</Button>
     } />
   );
 }

@@ -10,7 +10,7 @@ import { useDashboardShell } from "./DashboardShellContext.js";
  *  an expanded row, an opened record or panel. The period stays. */
 const RESET_WITH_PAGE = ["offset", "row", "chart", "txOffset", "spendersOffset", "failure", "media", "fan", "show"] as const;
 
-export interface PageFilterView {
+interface PageFilterView {
   screen: Screen | null;
   mode: PageFilterMode;
   onePageWay: OnePageWay | null;

@@ -4,14 +4,12 @@
  */
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import { Link } from "react-router";
 import { useAuthMe } from "@/api/auth";
 import { useOfapiStatusQuery } from "@/api/waiting";
 import type { PageFreshness } from "@/components/ui/PageHeader";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, LinkButton, Notice } from "@agency_hub_core/ui";
 import { formatDateTime, formatAgo, formatMomentAgo } from "@agency_hub_core/look/format";
 import { OFAPI_OFF_REASON, ofapiWriteBlock, type OfapiStatus } from "@agency_hub_core/ui/statusWords";
-import { platformWord as platformName } from "@agency_hub_core/look/words";
 
 /** The session's role; «» while it is unknown. */
 export function useRole(): string {
@@ -36,11 +34,7 @@ export function useOfapi(): OfapiView {
 export function OfapiUnknownNotice({ ofapi }: { ofapi: OfapiView }) {
   if (ofapi.status !== "unknown" || ofapi.isLoading) return null;
   return (
-    <Notice
-      tone="warning"
-      role="alert"
-      action={<button type="button" className="btn btn-sm" onClick={ofapi.refetch}>Повторить</button>}
-    >
+    <Notice tone="warning" role="alert" action={<Button size="sm" onClick={ofapi.refetch}>Повторить</Button>}>
       Не удалось проверить, включён ли OnlyFans API. Кнопки записи отключены, пока Hub не ответит.
     </Notice>
   );
@@ -51,10 +45,20 @@ export function OfapiOffBanner({ children, link = true }: { children?: ReactNode
   return (
     <Notice
       tone="off"
-      action={link ? <Link to="/system/onlyfans-api" className="btn btn-sm">Что это значит</Link> : undefined}
+      action={link ? <LinkButton size="sm" to="/system/onlyfans-api">Что это значит</LinkButton> : undefined}
     >
       <b className="font-medium">{OFAPI_OFF_REASON}.</b>{children ? <> {children}</> : null}
     </Notice>
+  );
+}
+
+/** A part of a card that did not arrive: what is missing and «Повторить», without a frame of its own. */
+export function ReadFailed({ children, onRetry }: { children: ReactNode; onRetry: () => unknown }) {
+  return (
+    <p className="flex items-center gap-3 text-ink-2">
+      {children}
+      <Button size="sm" onClick={() => void onRetry()}>Повторить</Button>
+    </p>
   );
 }
 
@@ -105,9 +109,6 @@ export function RowChevron({ open, label, onToggle }: { open: boolean; label: st
     </button>
   );
 }
-
-/** A platform as plain text. */
-export { platformName };
 
 /** «23:41» over «5 мин назад»: a moment in a narrow cell. */
 export function MomentCell({ at, empty = "—" }: { at: string | null | undefined; empty?: string }) {

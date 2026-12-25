@@ -17,10 +17,10 @@
     box-shadow: var(--hub-shadow), 0 14px 42px rgb(22 39 85 / .05);
   }
   .entry-card-wide { max-width: 440px; }
-  .entry-card .dialog-title { font-size: 21px; line-height: 1.33; letter-spacing: -.034em; font-weight: 625; }
-  .entry-card:not(.entry-card-wide) .dialog-title { margin-bottom: 24px; }
-  .entry-card .field-label { margin-bottom: 0; font-size: 14px; letter-spacing: -.01em; font-weight: 535; }
-  .entry-card .input { height: 45px; font-size: 16px; }
+  .entry-title { font-size: 21px; line-height: 1.33; letter-spacing: -.034em; font-weight: 625; }
+  .entry-card:not(.entry-card-wide) .entry-title { margin-bottom: 24px; }
+  .entry-card .ui-field__label { letter-spacing: -.01em; font-weight: 535; }
+  .entry-card .ui-input { height: 45px; font-size: 16px; }
   .entry-password { position: relative; }
   .entry-password input { width: 100%; padding-right: 46px; }
   .entry-password button {

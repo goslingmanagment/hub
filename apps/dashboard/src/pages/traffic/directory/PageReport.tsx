@@ -1,4 +1,5 @@
 import { Clock3 } from "lucide-react";
+import { Button, EmptyState } from "@agency_hub_core/ui";
 import { Coverage } from "./Coverage";
 import { Calendar } from "./Calendar";
 import { Compare } from "./Compare";
@@ -18,16 +19,12 @@ export function PageReport({ data, period, params, update }: Navigation & {
     const today = data.dates.today === data.dates.end;
     const week = data.dates.span === 7 && !period.offset;
     return (
-      <div className="tr-empty tf-waiting" role="status">
-        <Clock3 size={22} aria-hidden />
-        <strong>{today ? "За сегодня ещё нет данных по ссылкам" : "Нет данных по ссылкам за этот период"}</strong>
-        <div>
-          {today && <button type="button" className="link" onClick={() => period.range(1, 1)}>Посмотреть вчера</button>}
-          <button type="button" className="link" onClick={() => period.range(week ? 28 : 7, 0)}>
-            {week ? "Последние 28 дней" : "Последние 7 дней"}
-          </button>
-        </div>
-      </div>
+      <EmptyState compact icon={Clock3} className="rounded-lg bg-hover-soft"
+        title={today ? "За сегодня ещё нет данных по ссылкам" : "Нет данных по ссылкам за этот период"}
+        action={<>
+          {today && <Button size="sm" onClick={() => period.range(1, 1)}>Посмотреть вчера</Button>}
+          <Button size="sm" onClick={() => period.range(week ? 28 : 7, 0)}>{week ? "Последние 28 дней" : "Последние 7 дней"}</Button>
+        </>} />
     );
   }
   return (

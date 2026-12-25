@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
 import type { OfapiAction, OfapiActionIntent } from "@agency_hub_core/contracts";
 import { useAdminOfapiCollection } from "@/api/adminOfapiCollection";
 import { accountActions, useOfapiActions } from "@/api/ofapiActions";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { OFAPI_OFF_WORD } from "@agency_hub_core/ui/statusWords";
-import { freshOf, useOfapi } from "../shared.js";
-import { OfapiOffBar } from "./OfapiOffBar.js";
+import { credits } from "@/lib/ofapiCredits";
 import { formatDateTime } from "@agency_hub_core/look/format";
-import { ruPlural } from "@agency_hub_core/look/plural";
+import { Badge, Button, Card, Checkbox, Disclosure, EmptyState, Field, LinkButton, Notice, Segmented, Select, Textarea, TextInput, type Tone } from "@agency_hub_core/ui";
+import { freshOf, useOfapi } from "../shared.js";
+import { OfapiOffBadge, OfapiOffBar } from "./OfapiOffBar.js";
 import { ofapiAccountForms } from "./ofapi-actions/account-forms.ts";
 import { ofapiPublishingForms } from "./ofapi-actions/publishing-forms.ts";
 import { ofapiCollectionForms } from "./ofapi-actions/collection-forms.ts";
@@ -32,38 +29,121 @@ const sectionGroups = [
   ...sectionGroupNames.map(group => ({ label: group.label, sections: group.sections.filter(section => sections.includes(section)) })),
   { label: "Другое", sections: sections.filter(section => !sectionGroupNames.some(group => group.sections.includes(section))) },
 ].filter(group => group.sections.length > 0);
-const stateLabels: Record<OfapiActionIntent["state"], string> = { prepared: "Готово к выполнению", dispatching: "Запрос отправляется", confirmed: "Запрос подтверждён", partial: "Выполнено частично", rejected: "Отклонено OnlyFans API", indeterminate: "Результат неизвестен", cancelled: "Отменено до отправки" };
-const stateBadges: Record<OfapiActionIntent["state"], string> = { prepared: "badge badge-accent", dispatching: "badge badge-info", confirmed: "badge badge-success", partial: "badge badge-warning", rejected: "badge badge-danger", indeterminate: "badge badge-warning", cancelled: "badge" };
-const credits = (count: number) => `${count} ${ruPlural(count, "кредит", "кредита", "кредитов")}`;
-export function OfapiActionFields({ fields, values, update, disabled }: { fields: OfapiActionField[]; values: FormValues; update: (value: FormValues) => void; disabled: boolean }) {
-  const put = (name: string, value: unknown) => update({ ...values, [name]: value });
-  return <>{fields.map(field => {
-    const value = values[field.name];
-    const explicitEmpty = Array.isArray(value) && value.length === 0;
-    const explicitEmptyText = field.allowEmptyText === true && value === null;
-    const label = <span className="field-label">{field.label}{field.required ? " *" : ""}</span>;
-    let input;
-    if (field.type === "boolean") {
-      input = field.required || field.defaultValue !== undefined
-        ? <input type="checkbox" checked={value === true} disabled={disabled} onChange={event => put(field.name, event.target.checked)} aria-label={field.label} />
-        : <select className="select" value={value === undefined ? "" : String(value)} disabled={disabled} onChange={event => put(field.name, event.target.value === "" ? undefined : event.target.value === "true")} aria-label={field.label}><option value="">Не изменять / по умолчанию</option><option value="true">Да</option><option value="false">Нет</option></select>;
-    } else if (field.type === "select") {
-      input = <select className="select" value={String(value ?? "")} disabled={disabled} required={field.required} onChange={event => put(field.name, event.target.value)} aria-label={field.label}><option value="">{field.required ? "Выберите значение" : "Не изменять / по умолчанию"}</option>{field.options?.map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</select>;
-    } else if (field.type === "strings" && field.options) {
-      const selected = Array.isArray(value) ? value : [];
-      input = <div className="grid gap-2">{field.options.map(option => <label key={String(option.value)} className="flex items-center gap-2 text-14"><input type="checkbox" checked={selected.includes(option.value)} disabled={disabled} onChange={event => put(field.name, event.target.checked ? [...selected, option.value] : selected.filter(item => item !== option.value))} />{option.label}</label>)}</div>;
-    } else if (field.type === "rows") {
-      const rows = Array.isArray(value) ? value as FormValues[] : [];
-      input = <div className="min-w-0 space-y-3">{rows.map((row, index) => <div key={index} className="min-w-0 space-y-4 rounded-md border border-line p-3"><OfapiActionFields fields={field.fields ?? []} values={row} disabled={disabled} update={next => put(field.name, rows.map((existing, i) => i === index ? next : existing))} /><button type="button" className="btn btn-sm" disabled={disabled} onClick={() => put(field.name, rows.filter((_, i) => i !== index))}>Убрать строку {index + 1}</button></div>)}<button type="button" className="btn btn-sm" disabled={disabled} onClick={() => put(field.name, [...rows, initialActionValues(field.fields ?? [])])}>Добавить строку</button></div>;
-    } else if (["textarea", "strings", "numbers", "money-list"].includes(field.type)) {
-      input = <textarea className="textarea" rows={field.type === "textarea" ? 4 : 3} value={Array.isArray(value) ? value.join("\n") : String(value ?? "")} disabled={disabled || explicitEmptyText} required={field.required && !explicitEmpty && !explicitEmptyText} onChange={event => put(field.name, event.target.value)} aria-label={field.label} />;
-    } else {
-      const type = field.type === "datetime" ? "datetime-local" : field.type === "number" || field.type === "money" ? "number" : "text";
-      input = <input className="input" type={type} step={field.type === "money" ? "0.01" : field.type === "datetime" ? "1" : "any"} value={String(value ?? "")} disabled={disabled} required={field.required} onChange={event => put(field.name, event.target.value)} aria-label={field.label} />;
-    }
-    return <div key={field.name} className="min-w-0">{label}{input}{field.help && <p className="field-hint break-words">{field.help}</p>}{field.allowEmptyText && <label className="mt-2 flex items-start gap-2 text-13 text-ink-2"><input type="checkbox" checked={explicitEmptyText} disabled={disabled} onChange={event => put(field.name, event.target.checked ? null : undefined)} />Очистить текст</label>}{field.type === "datetime" && <p className="field-hint">Часовой пояс: {Intl.DateTimeFormat().resolvedOptions().timeZone}. В OnlyFans передаётся время UTC.</p>}{field.type === "money-list" && <p className="field-hint">Например: 5.00 и 10.00 с новой строки. Между суммами можно поставить запятую с пробелом.</p>}{["strings", "numbers", "money-list", "rows"].includes(field.type) && <label className="mt-2 flex items-start gap-2 text-13 text-ink-2"><input type="checkbox" checked={explicitEmpty} disabled={disabled} onChange={event => put(field.name, event.target.checked ? [] : undefined)} />Передать пустой список</label>}</div>;
-  })}</>;
+const states: Record<OfapiActionIntent["state"], { word: string; tone?: Tone }> = {
+  prepared: { word: "Готово к выполнению", tone: "accent" },
+  dispatching: { word: "Запрос отправляется", tone: "info" },
+  confirmed: { word: "Запрос подтверждён", tone: "success" },
+  partial: { word: "Выполнено частично", tone: "warning" },
+  rejected: { word: "Отклонено OnlyFans API", tone: "danger" },
+  indeterminate: { word: "Результат неизвестен", tone: "warning" },
+  cancelled: { word: "Отменено до отправки" },
+};
+
+function StateBadge({ state }: { state: OfapiActionIntent["state"] }) {
+  return <Badge tone={states[state].tone}>{states[state].word}</Badge>;
 }
+
+const isEmptyList = (value: unknown) => Array.isArray(value) && value.length === 0;
+
+function ActionFields({ fields, values, update, disabled }: { fields: OfapiActionField[]; values: FormValues; update: (value: FormValues) => void; disabled: boolean }) {
+  return fields.map((field) => {
+    const value = values[field.name];
+    const put = (next: unknown) => update({ ...values, [field.name]: next });
+    const isList = ["strings", "numbers", "money-list", "rows"].includes(field.type);
+    return (
+      <div key={field.name} className="grid min-w-0 gap-2">
+        <Field label={`${field.label}${field.required ? " *" : ""}`} hint={field.help}>
+          {(control) => <ActionInput field={field} value={value} put={put} disabled={disabled} control={control} />}
+        </Field>
+        {field.allowEmptyText && (
+          <Checkbox className="text-14 text-ink-2" label="Очистить текст" checked={value === null} disabled={disabled} onChange={(on) => put(on ? null : undefined)} />
+        )}
+        {field.type === "datetime" && <p className="ui-field__hint">Часовой пояс: {Intl.DateTimeFormat().resolvedOptions().timeZone}. В OnlyFans передаётся время UTC.</p>}
+        {field.type === "money-list" && <p className="ui-field__hint">Например: 5.00 и 10.00 с новой строки. Между суммами можно поставить запятую с пробелом.</p>}
+        {isList && (
+          <Checkbox className="text-14 text-ink-2" label="Передать пустой список" checked={isEmptyList(value)} disabled={disabled} onChange={(on) => put(on ? [] : undefined)} />
+        )}
+      </div>
+    );
+  });
+}
+
+function ActionInput({ field, value, put, disabled, control }: { field: OfapiActionField; value: unknown; put: (value: unknown) => void; disabled: boolean; control: { id: string } }) {
+  if (field.type === "boolean") {
+    if (field.required || field.defaultValue !== undefined) return <Checkbox id={control.id} checked={value === true} disabled={disabled} onChange={put} />;
+    return (
+      <Select {...control} value={value === undefined ? "" : String(value)} disabled={disabled} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value === "true")}>
+        <option value="">Не изменять / по умолчанию</option>
+        <option value="true">Да</option>
+        <option value="false">Нет</option>
+      </Select>
+    );
+  }
+  if (field.type === "select") {
+    return (
+      <Select {...control} value={String(value ?? "")} disabled={disabled} required={field.required} onChange={(event) => put(event.target.value)}>
+        <option value="">{field.required ? "Выберите значение" : "Не изменять / по умолчанию"}</option>
+        {field.options?.map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
+      </Select>
+    );
+  }
+  if (field.type === "strings" && field.options) {
+    const selected: unknown[] = Array.isArray(value) ? value : [];
+    return (
+      <div {...control} role="group" aria-label={field.label} className="grid gap-2">
+        {field.options.map((option) => (
+          <Checkbox
+            key={String(option.value)}
+            className="text-14"
+            label={option.label}
+            checked={selected.includes(option.value)}
+            disabled={disabled}
+            onChange={(on) => put(on ? [...selected, option.value] : selected.filter((item) => item !== option.value))}
+          />
+        ))}
+      </div>
+    );
+  }
+  if (field.type === "rows") {
+    const rows = Array.isArray(value) ? value as FormValues[] : [];
+    return (
+      <div {...control} role="group" aria-label={field.label} className="min-w-0 space-y-3">
+        {rows.map((row, index) => (
+          <div key={index} className="min-w-0 space-y-4 rounded-md border border-line p-3">
+            <ActionFields fields={field.fields ?? []} values={row} disabled={disabled} update={(next) => put(rows.map((existing, i) => i === index ? next : existing))} />
+            <Button size="sm" disabled={disabled} onClick={() => put(rows.filter((_, i) => i !== index))}>Убрать строку {index + 1}</Button>
+          </div>
+        ))}
+        <Button size="sm" disabled={disabled} onClick={() => put([...rows, initialActionValues(field.fields ?? [])])}>Добавить строку</Button>
+      </div>
+    );
+  }
+  if (["textarea", "strings", "numbers", "money-list"].includes(field.type)) {
+    const clearsText = field.allowEmptyText === true && value === null;
+    return (
+      <Textarea
+        {...control}
+        rows={field.type === "textarea" ? 4 : 3}
+        value={Array.isArray(value) ? value.join("\n") : String(value ?? "")}
+        disabled={disabled || clearsText}
+        required={field.required && !isEmptyList(value) && !clearsText}
+        onChange={(event) => put(event.target.value)}
+      />
+    );
+  }
+  return (
+    <TextInput
+      {...control}
+      type={field.type === "datetime" ? "datetime-local" : field.type === "number" || field.type === "money" ? "number" : "text"}
+      step={field.type === "money" ? "0.01" : field.type === "datetime" ? "1" : "any"}
+      value={String(value ?? "")}
+      disabled={disabled}
+      required={field.required}
+      onChange={(event) => put(event.target.value)}
+    />
+  );
+}
+
 function Value({ value, depth = 0 }: { value: unknown; depth?: number }) {
   const [limit, setLimit] = useState(100);
   if (value === null || value === undefined) return <span className="text-ink-3">—</span>;
@@ -71,14 +151,38 @@ function Value({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (depth > 5) return <span>Вложенные данные сохранены в ответе</span>;
   const entries = Array.isArray(value) ? value.map((item, index) => [String(index + 1), item] as const) : Object.entries(value);
   if (!entries.length) return <span>Пустой список</span>;
-  return <dl className="min-w-0 space-y-2 border-l border-line pl-3">{entries.slice(0, limit).map(([key, item]) => <div key={key}><dt className="break-all text-13 text-ink-3">{key}</dt><dd><Value value={item} depth={depth + 1} /></dd></div>)}{entries.length > limit && <div><dt className="text-13 text-ink-3">Показано {limit} из {entries.length}</dt><dd><button type="button" className="btn btn-sm" onClick={() => setLimit(current => current + 100)}>Показать ещё</button></dd></div>}</dl>;
+  return (
+    <dl className="min-w-0 space-y-2 border-l border-line pl-3">
+      {entries.slice(0, limit).map(([key, item]) => (
+        <div key={key}>
+          <dt className="break-all text-13 text-ink-3">{key}</dt>
+          <dd><Value value={item} depth={depth + 1} /></dd>
+        </div>
+      ))}
+      {entries.length > limit && (
+        <div>
+          <dt className="text-13 text-ink-3">Показано {limit} из {entries.length}</dt>
+          <dd><Button size="sm" onClick={() => setLimit(current => current + 100)}>Показать ещё</Button></dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function CommandReview({ command, fields }: { command: FormValues; fields: OfapiActionField[] }) {
+  return (
+    <dl className="space-y-3 text-14">
+      {fields.filter((field) => field.name in command).map((field) => (
+        <div key={field.name}>
+          <dt className="text-13 text-ink-3">{field.label}</dt>
+          <dd className="text-ink"><Value value={reviewActionFieldValue(field, command[field.name])} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 interface PendingAction { id: string; pageId: number; label: string; operation: "prepare" | "dispatch" | "cancel" | "repair"; command: OfapiAction }
-
-export function OfapiActionCommandReview({ command, fields }: { command: FormValues; fields: OfapiActionField[] }) {
-  return <dl className="space-y-3 text-14">{fields.filter(field => field.name in command).map(field => <div key={field.name}><dt className="text-13 text-ink-3">{field.label}</dt><dd className="text-ink"><Value value={reviewActionFieldValue(field, command[field.name])} /></dd></div>)}</dl>;
-}
 
 export function OfapiActions() {
   const ofapi = useOfapi();
@@ -152,87 +256,230 @@ export function OfapiActions() {
   const canStartNew = intent !== null && matches && !pending && !["prepared", "dispatching"].includes(intent.state);
   // The workspace stays while a result is on screen, even if the page lost its binding.
   const showWorkspace = pages.length > 0 || intent !== null;
+  const editDraft = (next: FormValues) => { setValues(next); setAllowNewAfterUnknown(false); };
   const errorNotice = error && <Notice tone="danger" role="alert">{error}</Notice>;
   return <div className={`space-y-6 sys-screen${ofapi.status === "off" ? " sys-off-tone" : ""}`}>
     <PageHeader fresh={freshOf(history, [collection], ofapi.status === "off")} />
     <OfapiOffBar ofapi={ofapi} />
-    {pages.length > 0 && <div>
-      <label className="sys-inline-field"><span className="text-ink-2">Страница</span><select className="select sys-select" value={pageId ?? ""} disabled={busy} onChange={event => { setSelectedPage(Number(event.target.value)); reset(action); }}>{pages.map(page => <option key={page.id} value={page.id}>{page.label}</option>)}</select></label>
-    </div>}
-    {(collection.error || history.error) && <div role="alert" className="notice notice-danger flex-wrap items-center"><p className="min-w-0 flex-1">Не удалось обновить локальные данные. Черновик и полученный результат действия сохранены.</p><button type="button" className="btn btn-sm" disabled={busy || collection.isFetching || history.isFetching} onClick={() => { if (collection.error) void collection.refetch(); if (history.error) void history.refetch(); }}>Повторить загрузку</button></div>}
+    {pages.length > 0 && (
+      <label className="flex w-fit items-center gap-3">
+        <span className="text-ink-2">Страница</span>
+        <Select
+          className="sys-select"
+          value={pageId ?? ""}
+          disabled={busy}
+          onChange={event => { setSelectedPage(Number(event.target.value)); reset(action); }}
+        >
+          {pages.map(page => <option key={page.id} value={page.id}>{page.label}</option>)}
+        </Select>
+      </label>
+    )}
+    {(collection.error || history.error) && (
+      <Notice tone="danger" role="alert" action={
+        <Button
+          size="sm"
+          disabled={busy || collection.isFetching || history.isFetching}
+          onClick={() => { if (collection.error) void collection.refetch(); if (history.error) void history.refetch(); }}
+        >
+          Повторить загрузку
+        </Button>
+      }>
+        Не удалось обновить локальные данные. Черновик и полученный результат действия сохранены.
+      </Notice>
+    )}
     {collection.isPending && <p role="status" className="text-14 text-ink-3">Загружаем привязанные аккаунты…</p>}
-    {collection.data && !collection.isError && !pages.length && <StatusPanel title="Нет страниц с привязанным OnlyFans API" description="Действия с аккаунтом доступны для страниц, к которым привязан аккаунт OnlyFans API." action={<Link className="btn btn-sm" to="/system/onlyfans-api#collection">Правила сбора</Link>} />}
-    {pending && <section role="alert" className="notice notice-warning flex-col items-stretch gap-3">
-      <p className="font-medium">Не получен ответ: {pending.label}. Проверьте сохранённое состояние этого запроса перед следующим действием.</p>
-      <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run(() => accountActions.get(pending.id))}>Найти сохранённый запрос</button>{pending.operation === "prepare" && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void run(() => accountActions.prepare(pending.id, pending.command), pending)}>Повторить сохранение с тем же ID</button>}</div>
-      <p className="text-13">Проверка и сохранение черновика не выполняют действие в OnlyFans.</p>
-      <details className="help"><summary>Подробнее</summary><div className="help-body break-all text-13"><p>ID запроса: {pending.id}</p></div></details>
-    </section>}
-    {showWorkspace && <section className="card" aria-labelledby="ofapi-actions-history-title">
-      <div className="card-header">
-        <h2 id="ofapi-actions-history-title" className="card-title">Последние действия</h2>
+    {collection.data && !collection.isError && !pages.length && (
+      <EmptyState
+        title="Нет страниц с привязанным OnlyFans API"
+        action={<LinkButton size="sm" to="/system/onlyfans-api#collection">Правила сбора</LinkButton>}
+      >
+        Действия с аккаунтом доступны для страниц, к которым привязан аккаунт OnlyFans API.
+      </EmptyState>
+    )}
+    {pending && (
+      <Notice tone="warning" role="alert" title={`Не получен ответ: ${pending.label}. Проверьте сохранённое состояние этого запроса перед следующим действием.`}>
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void run(() => accountActions.get(pending.id))}>Найти сохранённый запрос</Button>
+            {pending.operation === "prepare" && (
+              <Button size="sm" disabled={busy} onClick={() => void run(() => accountActions.prepare(pending.id, pending.command), pending)}>
+                Повторить сохранение с тем же ID
+              </Button>
+            )}
+          </div>
+          <p>Проверка и сохранение черновика не выполняют действие в OnlyFans.</p>
+          <Disclosure summary="Подробнее"><p className="break-all">ID запроса: {pending.id}</p></Disclosure>
+        </div>
+      </Notice>
+    )}
+    {showWorkspace && <section className="ui-card" aria-labelledby="ofapi-actions-history-title">
+      <div className="ui-card__head">
+        <h2 id="ofapi-actions-history-title" className="ui-card__title">Последние действия</h2>
         {history.data && <Segmented label="Состояние действия" value={filter} onChange={setFilter} options={[
           { value: "all", label: "Все", count: recent.length },
           { value: "unresolved", label: "Нужно проверить", count: unresolved.length },
         ]} />}
       </div>
       {filter === "unresolved" && recent.length > 0 && !visible.length && (
-        <p className="card-body">Нет действий с неизвестным или частичным результатом.</p>
+        <p className="ui-card__body">Нет действий с неизвестным или частичным результатом.</p>
       )}
       {pageId !== null && history.isPending && <p role="status" className="px-6 py-4 text-14 text-ink-3">Загружаем историю действий…</p>}
-      {history.data && !history.isError && history.data.intents.length === 0 && <div className="empty py-8"><p className="empty-text">У этой страницы пока нет сохранённых действий.</p></div>}
-      {visible.length > 0 && <ul className="divide-y divide-line-soft">{visible.map(item => <li key={item.id}><button type="button" disabled={busy} className="flex w-full flex-wrap items-center justify-between gap-2 px-6 py-3 text-left text-14 transition-colors hover:bg-hover-soft disabled:cursor-not-allowed disabled:opacity-45" onClick={() => { setAllowNewAfterUnknown(false); void run(() => accountActions.get(item.id)); }}><span className="font-medium text-ink">{forms.find(form => form.action === item.action)?.label ?? item.action}</span><span className="flex items-center gap-3"><span className={stateBadges[item.state]}>{stateLabels[item.state]}</span><span className="text-13 text-ink-3">{formatDateTime(item.createdAt)}</span></span></button></li>)}</ul>}
+      {history.data && !history.isError && recent.length === 0 && <EmptyState compact title="У этой страницы пока нет сохранённых действий." />}
+      {visible.length > 0 && (
+        <ul className="divide-y divide-line-soft">
+          {visible.map(item => (
+            <li key={item.id}>
+              <button
+                type="button"
+                disabled={busy}
+                className="flex w-full flex-wrap items-center justify-between gap-2 px-6 py-3 text-left text-14 transition-colors hover:bg-hover-soft disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={() => { setAllowNewAfterUnknown(false); void run(() => accountActions.get(item.id)); }}
+              >
+                <span className="font-medium text-ink">{forms.find(form => form.action === item.action)?.label ?? item.action}</span>
+                <span className="flex items-center gap-3">
+                  <StateBadge state={item.state} />
+                  <span className="text-13 text-ink-3">{formatDateTime(item.createdAt)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>}
     {showWorkspace && <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
-      <form className="card min-w-0" aria-labelledby="ofapi-action-form-title" onSubmit={event => { event.preventDefault(); void prepare(); }}>
-        <details open={writeOff === null} className="sys-plain-details">
-        <summary className="sys-fold-summary"><span className="sys-fold-head"><span className="card-title">Новое действие</span>{ofapi.status === "off" && <span className="badge badge-off">{OFAPI_OFF_WORD.toLowerCase()}</span>}</span></summary>
-        <fieldset disabled={writeOff !== null} className="min-w-0">
-        <div className="card-header sys-card-header-tight"><div className="min-w-0"><p id="ofapi-action-form-title" className="card-description">Сначала Hub проверит действие и покажет оценку, выполнение — отдельной кнопкой.</p></div></div>
-        <div className="card-body space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block min-w-0"><span className="field-label">Раздел</span><select className="select" value={section} disabled={busy} onChange={event => { const item = event.target.value; setSection(item); reset(forms.find(entry => entry.section === item)!.action); }}>{sectionGroups.map(group => <optgroup key={group.label} label={group.label}>{group.sections.map(item => <option key={item} value={item}>{item}</option>)}</optgroup>)}</select></label>
-            <label className="block min-w-0"><span className="field-label">Действие</span><select className="select" value={action} disabled={busy} onChange={event => reset(event.target.value)}>{forms.filter(item => item.section === section).map(item => <option key={item.action} value={item.action}>{item.label}</option>)}</select></label>
-          </div>
-          <p className="text-14 text-ink-2">{form.description}</p>
-          <OfapiActionFields fields={mainFields} values={values} disabled={busy} update={next => { setValues(next); setAllowNewAfterUnknown(false); }} />
-          {advancedFields.length > 0 && <details key={action} className="help"><summary>Дополнительные параметры ({advancedFields.length})</summary><div className="mt-4 space-y-4"><OfapiActionFields fields={advancedFields} values={values} disabled={busy} update={next => { setValues(next); setAllowNewAfterUnknown(false); }} /></div></details>}
-        </div>
-        <div className="card-footer"><button type="submit" disabled={busy || !pageId || pending !== null || collection.isError || writeOff !== null} title={writeOff ?? undefined} className="btn btn-primary">{busy ? "Обрабатываем…" : "Проверить действие"}</button></div>
-      </fieldset>
-        </details>
+      <form className="min-w-0" aria-labelledby="ofapi-action-form-title" onSubmit={event => { event.preventDefault(); void prepare(); }}>
+        <DisclosureCard
+          key={String(writeOff === null)}
+          defaultOpen={writeOff === null}
+          headingId="ofapi-action-form-title"
+          title={<>Новое действие<OfapiOffBadge ofapi={ofapi} /></>}
+        >
+          <fieldset disabled={writeOff !== null} className="min-w-0">
+            <div className="ui-card__body space-y-4">
+              <p className="ui-card__desc">Сначала Hub проверит действие и покажет оценку, выполнение — отдельной кнопкой.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Раздел">
+                  {(control) => (
+                    <Select
+                      {...control}
+                      value={section}
+                      disabled={busy}
+                      onChange={event => { const item = event.target.value; setSection(item); reset(forms.find(entry => entry.section === item)!.action); }}
+                    >
+                      {sectionGroups.map(group => <optgroup key={group.label} label={group.label}>{group.sections.map(item => <option key={item} value={item}>{item}</option>)}</optgroup>)}
+                    </Select>
+                  )}
+                </Field>
+                <Field label="Действие">
+                  {(control) => (
+                    <Select {...control} value={action} disabled={busy} onChange={event => reset(event.target.value)}>
+                      {forms.filter(item => item.section === section).map(item => <option key={item.action} value={item.action}>{item.label}</option>)}
+                    </Select>
+                  )}
+                </Field>
+              </div>
+              <p className="text-14 text-ink-2">{form.description}</p>
+              <ActionFields fields={mainFields} values={values} disabled={busy} update={editDraft} />
+              {advancedFields.length > 0 && (
+                <Disclosure key={action} summary={`Дополнительные параметры (${advancedFields.length})`}>
+                  <div className="space-y-4"><ActionFields fields={advancedFields} values={values} disabled={busy} update={editDraft} /></div>
+                </Disclosure>
+              )}
+            </div>
+            <div className="ui-card__foot">
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={busy || !pageId || pending !== null || collection.isError || writeOff !== null}
+                title={writeOff ?? undefined}
+              >
+                {busy ? "Обрабатываем…" : "Проверить действие"}
+              </Button>
+            </div>
+          </fieldset>
+        </DisclosureCard>
       </form>
-      <section hidden={ofapi.status === "off" && !intent && !error} className="card min-w-0" aria-label="Результат действия">
-        {intent ? <>
-          <div className="card-header">
-            <div className="min-w-0"><h2 className="card-title">{reviewedForm?.label ?? intent.action}</h2><p className="card-description">{intent.pageLabel}</p></div>
-            <span role="status" className={stateBadges[intent.state]}>{stateLabels[intent.state]}</span>
-          </div>
-          <div className="card-body space-y-4">
+      {intent ? (
+        <Card
+          aria-label="Результат действия"
+          title={reviewedForm?.label ?? intent.action}
+          description={intent.pageLabel}
+          actions={<span role="status"><StateBadge state={intent.state} /></span>}
+        >
+          <div className="space-y-4">
             {errorNotice}
             {reviewedForm?.description && <p className="text-14 text-ink-2">{reviewedForm.description}</p>}
-            {!matches && <p className="notice notice-warning">Здесь сохранён ранее проверенный запрос. Изменения в черновике слева в него не входят.</p>}
-            {!bindingMatches && <p role="alert" className="notice notice-danger">Привязка аккаунта изменилась. Выполнение этого запроса недоступно.</p>}
+            {!matches && <Notice tone="warning">Здесь сохранён ранее проверенный запрос. Изменения в черновике слева в него не входят.</Notice>}
+            {!bindingMatches && <Notice tone="danger" role="alert">Привязка аккаунта изменилась. Выполнение этого запроса недоступно.</Notice>}
             <p className="text-14 text-ink">Резерв запроса: {credits(intent.estimatedCredits)}. Фактический расход: {intent.actualCredits === null ? "ещё не сообщён" : credits(intent.actualCredits)}.</p>
-            <OfapiActionCommandReview command={intent.command as unknown as FormValues} fields={reviewedForm?.fields ?? []} />
-            {intent.state === "prepared" && !pending && <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !bindingMatches || collection.isError || writeOff !== null} title={writeOff ?? undefined} className="btn btn-primary" onClick={() => mutateIntent("dispatch")}>Выполнить сохранённый запрос</button><button type="button" disabled={busy || writeOff !== null} title={writeOff ?? undefined} className="btn" onClick={() => mutateIntent("cancel")}>Отменить до отправки</button></div>}
-            {intent.state === "indeterminate" && <p className="notice notice-warning">Проверьте состояние в OnlyFans перед созданием нового действия. Этот запрос повторно не отправляется.</p>}
+            <CommandReview command={intent.command as unknown as FormValues} fields={reviewedForm?.fields ?? []} />
+            {intent.state === "prepared" && !pending && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="primary"
+                  disabled={busy || !bindingMatches || collection.isError || writeOff !== null}
+                  title={writeOff ?? undefined}
+                  onClick={() => mutateIntent("dispatch")}
+                >
+                  Выполнить сохранённый запрос
+                </Button>
+                <Button disabled={busy || writeOff !== null} title={writeOff ?? undefined} onClick={() => mutateIntent("cancel")}>
+                  Отменить до отправки
+                </Button>
+              </div>
+            )}
+            {intent.state === "indeterminate" && <Notice tone="warning">Проверьте состояние в OnlyFans перед созданием нового действия. Этот запрос повторно не отправляется.</Notice>}
             {intent.state === "confirmed" && (intent.action.startsWith("campaign_") || intent.action.startsWith("queue_") || intent.action === "payout_withdrawal_request" || "scheduledDate" in intent.command) && <p className="cell-second">OnlyFans API подтвердил запрос. Доставка рассылки, публикация по расписанию и перевод выплаты могут завершиться позже.</p>}
             {intent.errorCode && <p className="text-14 text-ink">Причина: {intent.errorCode}</p>}
-            <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className="btn btn-sm" onClick={() => void run(() => accountActions.get(intent.id))}>Обновить сохранённый результат</button>{intent.responseObservationId !== null && (intent.state === "indeterminate" || intent.accountingState === "pending") && <button type="button" disabled={busy || pending !== null || writeOff !== null} title={writeOff ?? undefined} className="btn btn-sm" onClick={() => mutateIntent("repair")}>Обработать сохранённый ответ ещё раз</button>}</div>
-            <details className="help"><summary>{intent.responseData !== null ? "Подробнее · ответ OnlyFans" : "Подробнее"}</summary><div className="help-body max-w-none">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy} onClick={() => void run(() => accountActions.get(intent.id))}>Обновить сохранённый результат</Button>
+              {intent.responseObservationId !== null && (intent.state === "indeterminate" || intent.accountingState === "pending") && (
+                <Button
+                  size="sm"
+                  disabled={busy || pending !== null || writeOff !== null}
+                  title={writeOff ?? undefined}
+                  onClick={() => mutateIntent("repair")}
+                >
+                  Обработать сохранённый ответ ещё раз
+                </Button>
+              )}
+            </div>
+            <Disclosure summary={intent.responseData !== null ? "Подробнее · ответ OnlyFans" : "Подробнее"}>
               {intent.responseData !== null && <div className="max-h-96 overflow-auto text-14 text-ink"><Value value={intent.responseData} /></div>}
-              {intent.responseMeta !== null && <div className="text-13"><p>Продолжение списка</p><Value value={intent.responseMeta} /></div>}
+              {intent.responseMeta !== null && <div className="text-13 text-ink-2"><p>Продолжение списка</p><Value value={intent.responseMeta} /></div>}
               <p className="break-all">Аккаунт OnlyFans API: {intent.accountId}</p>
               <p className="break-all">ID запроса: {intent.id}{intent.remoteId ? ` · ID у OnlyFans API: ${intent.remoteId}` : ""}</p>
-            </div></details>
-            {canStartNew && <div className="space-y-2 border-t border-line-soft pt-4">{intent.state === "indeterminate" && <label className="flex items-start gap-2 text-14 text-ink"><input type="checkbox" className="mt-1" checked={allowNewAfterUnknown} disabled={busy} onChange={event => setAllowNewAfterUnknown(event.target.checked)} />Я проверил результат в OnlyFans и хочу подготовить отдельное новое действие.</label>}<button type="button" className="btn btn-sm" disabled={busy || writeOff !== null || (intent.state === "indeterminate" && !allowNewAfterUnknown)} onClick={() => { admission.current.startNew(intent.command); setIntent(null); setAllowNewAfterUnknown(false); }}>Подготовить ещё одно такое действие</button></div>}
+            </Disclosure>
+            {canStartNew && (
+              <div className="space-y-2 border-t border-line-soft pt-4">
+                {intent.state === "indeterminate" && (
+                  <Checkbox
+                    className="text-14"
+                    label="Я проверил результат в OnlyFans и хочу подготовить отдельное новое действие."
+                    checked={allowNewAfterUnknown}
+                    disabled={busy}
+                    onChange={setAllowNewAfterUnknown}
+                  />
+                )}
+                <Button
+                  size="sm"
+                  disabled={busy || writeOff !== null || (intent.state === "indeterminate" && !allowNewAfterUnknown)}
+                  onClick={() => { admission.current.startNew(intent.command); setIntent(null); setAllowNewAfterUnknown(false); }}
+                >
+                  Подготовить ещё одно такое действие
+                </Button>
+              </div>
+            )}
           </div>
-        </> : <div className="card-body space-y-4">
+        </Card>
+      ) : (
+        <Card hidden={ofapi.status === "off" && !error} aria-label="Результат действия">
           {errorNotice}
-          <div className="empty px-0 py-8"><p className="empty-title">Здесь появится проверка</p><p className="empty-text">Заполните поля и проверьте действие. Перед выполнением здесь появятся аккаунт, выбранные параметры и оценка запроса.</p></div>
-        </div>}
-      </section>
+          <EmptyState compact title="Здесь появится проверка">
+            Заполните поля и проверьте действие. Перед выполнением здесь появятся аккаунт, выбранные параметры и оценка запроса.
+          </EmptyState>
+        </Card>
+      )}
     </div>}
   </div>;
 }

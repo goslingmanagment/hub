@@ -8,7 +8,7 @@ import {
   FANSLY_PUBLIC_LOOKUP_ROUTINE_MINUTES,
 } from "@agency_hub_core/shared";
 
-export interface ConfigCopy {
+interface ConfigCopy {
   /** Short Russian name, used as the primary heading. */
   title: string;
   /** One sentence explaining the purpose. */

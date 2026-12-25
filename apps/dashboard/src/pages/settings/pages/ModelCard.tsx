@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { AssignedPage } from "@agency_hub_core/contracts";
 import { Initials } from "@/components/ui/Initials";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
+import { IconButton, Menu } from "@agency_hub_core/ui";
 import type { PageCollection } from "./pageCollection.js";
 import { PageRow, type PageWorker } from "./PageRow.js";
 import { pagesCount, type ModelGroup } from "./pagesView.js";
@@ -49,18 +49,18 @@ export function ModelCard({
 }) {
   const { model } = group;
   return (
-    <section className="card hub-model" aria-label={`Модель ${group.name}`}>
-      <div className="card-header settings-model-head">
+    <section className="ui-card hub-model" aria-label={`Модель ${group.name}`}>
+      <div className="ui-card__head settings-model-head">
         <div className="hub-person">
           <Initials name={group.name} />
           <div>
-            <h2 className="card-title">{group.name}</h2>
+            <h2 className="ui-card__title">{group.name}</h2>
             <p className="hub-meta">
               {total === group.pages.length ? pagesCount(total) : `Показано ${group.pages.length} из ${total}`}
               {model && forbiddenWords !== null && (
                 <>
                   {" · "}
-                  <button type="button" className="settings-link link-button" onClick={onForbiddenWords}>
+                  <button type="button" className="settings-link cursor-pointer" onClick={onForbiddenWords}>
                     {forbiddenWords === 0 ? "стоп-слова не заданы" : `стоп-слов: ${forbiddenWords}`}
                   </button>
                 </>
@@ -72,43 +72,33 @@ export function ModelCard({
           <div className="settings-actions">
             {canMove && (
               <>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label={`Поднять модель ${group.name}`}
+                <IconButton
+                  icon={ArrowUp}
+                  label={`Поднять модель ${group.name}`}
                   title="Поднять"
                   disabled={first || reorderPending}
                   onClick={() => onMove(-1)}
-                >
-                  <ArrowUp size={16} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  aria-label={`Опустить модель ${group.name}`}
+                />
+                <IconButton
+                  icon={ArrowDown}
+                  label={`Опустить модель ${group.name}`}
                   title="Опустить"
                   disabled={last || reorderPending}
                   onClick={() => onMove(1)}
-                >
-                  <ArrowDown size={16} aria-hidden="true" />
-                </button>
+                />
               </>
             )}
-            <RowMenu
+            <Menu
               label={`Действия с моделью ${group.name}`}
               items={[
-                {
-                  label: "Добавить страницу",
-                  onSelect: onAddPage,
-                  disabled: modelsUnavailable,
-                },
+                { label: "Добавить страницу", onSelect: onAddPage, disabled: modelsUnavailable },
                 { label: "Стоп-слова", onSelect: onForbiddenWords },
                 { label: "Переименовать", onSelect: onRename },
                 {
                   label: "Удалить модель",
                   danger: true,
                   disabled: model.pageCount > 0,
-                  hint: model.pageCount > 0 ? "Сначала отключите страницы модели" : undefined,
+                  note: model.pageCount > 0 ? "Сначала отключите страницы модели" : undefined,
                   onSelect: onDelete,
                 },
               ]}
@@ -117,8 +107,8 @@ export function ModelCard({
         )}
       </div>
       {group.pages.length > 0 && (
-        <div className="table-wrap">
-          <table className="data-table settings-pages-table">
+        <div className="ui-table-wrap">
+          <table className="ui-table settings-pages-table">
             <colgroup>
               <col className="settings-col-page" />
               <col className="settings-col-status" />
@@ -134,21 +124,18 @@ export function ModelCard({
               </tr>
             </thead>
             <tbody>
-              {group.pages.map((page) => {
-                const workers = workersOf?.(page.label) ?? null;
-                return (
-                  <PageRow
-                    key={page.id}
-                    page={page}
-                    collection={collectionOf(page)}
-                    workers={workers}
-                    editDisabled={modelsUnavailable}
-                    highlighted={highlighted === page.label}
-                    onEdit={() => onEditPage(page)}
-                    onDelete={() => onDeletePage(page)}
-                  />
-                );
-              })}
+              {group.pages.map((page) => (
+                <PageRow
+                  key={page.id}
+                  page={page}
+                  collection={collectionOf(page)}
+                  workers={workersOf?.(page.label) ?? []}
+                  editDisabled={modelsUnavailable}
+                  highlighted={highlighted === page.label}
+                  onEdit={() => onEditPage(page)}
+                  onDelete={() => onDeletePage(page)}
+                />
+              ))}
             </tbody>
           </table>
         </div>

@@ -2,22 +2,17 @@ import type { AdminConnectivityReportsQuery, ConnectivityReportHead } from "@age
 import { MOSCOW_TIME_ZONE, toBusinessDate, userRoles } from "@agency_hub_core/shared";
 import { roleLabel } from "@agency_hub_core/ui/account";
 import { SlidersHorizontal } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useConnectivityReports } from "@/api/dev";
-import { PeriodControl } from "@agency_hub_core/ui/console/PeriodControl";
+import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, QueryNotice, ScreenPeriodControl, Segmented, Select, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatCount, formatDayRange } from "@agency_hub_core/look/format";
 import { clientHealthRange, type ClientHealthPeriod } from "@/pages/dev/clientHealthView";
 import { freshOf, WhenCell } from "../shared.js";
 import { ConnectivityReportDrawer } from "./ConnectivityReportDrawer.js";
-import { CORRELATION_WORDS, correlationLabel, lastedWord, PLATFORM_WORDS, SOURCE_WORDS, STATUS_BADGES, suiteWord } from "./connectivityWords.js";
+import { CORRELATION_WORDS, correlationLabel, lastedWord, PLATFORM_WORDS, REPORT_STATUS, SOURCE_WORDS, suiteWord } from "./connectivityWords.js";
 import { DiagTicketsCard } from "./DiagTicketsCard.js";
 
 /** The section's own names in the address: the screen's other sections keep theirs. */
@@ -39,11 +34,9 @@ function whoQuery(who: string | null): Pick<AdminConnectivityReportsQuery, "subj
 
 const codeOf = (value: string | null) => (value !== null && /^[a-z][a-z0-9_]{1,47}$/.test(value) ? value : undefined);
 
-function Select({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: React.ReactNode }) {
+function FilterSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
   return (
-    <select className="select sys-connect-select" aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-      {children}
-    </select>
+    <Select className="sys-connect-select" aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>{children}</Select>
   );
 }
 
@@ -52,7 +45,6 @@ const withChosen = (values: readonly string[], chosen: string | undefined) =>
   chosen === undefined || values.includes(chosen) ? values : [...values, chosen];
 
 function ReportRow({ head, onOpen }: { head: ConnectivityReportHead; onOpen: () => void }) {
-  const status = STATUS_BADGES[head.status];
   return (
     <tr
       className="sys-click-row"
@@ -64,15 +56,15 @@ function ReportRow({ head, onOpen }: { head: ConnectivityReportHead; onOpen: () 
         onOpen();
       }}
     >
-      <td className="muted"><WhenCell at={head.startedAt} /></td>
+      <td className="ui-table__muted"><WhenCell at={head.startedAt} /></td>
       <td>
         <span className="font-medium">{head.subject.name || head.subject.username || "Без имени"}</span>
         <span className="cell-second">{head.subject.kind === "guest" ? "гость" : roleLabel(head.subject.role ?? "").toLowerCase()}</span>
       </td>
       <td className="sys-connect-what">
         <span className="sys-connect-status">
-          <span className={status.badge}>{status.label}</span>
-          {head.vpnAgencyEgress !== null && <span className="badge badge-accent" title={`Отчёт пришёл через узел VPN агентства: ${head.vpnAgencyEgress}`}>наш VPN</span>}
+          <StatusBadge status={REPORT_STATUS[head.status]} />
+          {head.vpnAgencyEgress !== null && <Badge tone="accent" title={`Отчёт пришёл через узел VPN агентства: ${head.vpnAgencyEgress}`}>наш VPN</Badge>}
           {head.correlation !== null && <span className="text-ink-2" title={CORRELATION_WORDS[head.correlation.state].why}>{correlationLabel(head)}</span>}
         </span>
         <span className="block">{head.verdictTitle}</span>
@@ -110,7 +102,7 @@ export function ConnectivityReportsPanel() {
       <div className="hub-filters hub-diagnostics">
         <Segmented label="Диагностика связи" value={tickets ? "tickets" : "reports"} onChange={show}
           options={[{ value: "reports", label: "Отчёты" }, { value: "tickets", label: "Билеты Doctor" }]} />
-        {!tickets && <PeriodControl />}
+        {!tickets && <ScreenPeriodControl />}
       </div>
       {tickets ? <DiagTicketsCard /> : <Reports />}
     </div>
@@ -171,7 +163,7 @@ function Reports() {
       <PageHeader window={`${formatDayRange(range.from, range.to)}, дни по Москве`} fresh={freshOf(query)} />
 
       <div className="sys-connect-filters" role="group" aria-label="Какие отчёты показать">
-        <Select label="Кто" value={chosenWho.subject ?? (chosenWho.role ? `role:${chosenWho.role}` : "")} onChange={filter("who")}>
+        <FilterSelect label="Кто" value={chosenWho.subject ?? (chosenWho.role ? `role:${chosenWho.role}` : "")} onChange={filter("who")}>
           <option value="">Все люди</option>
           <optgroup label="По роли">
             {userRoles.map((role) => <option key={role} value={`role:${role}`}>{roleLabel(role)}</option>)}
@@ -183,59 +175,48 @@ function Reports() {
               {subjectChosen !== undefined && !subjects.some((one) => one.key === subjectChosen) && <option value={subjectChosen}>Выбранный человек</option>}
             </optgroup>
           )}
-        </Select>
-        <label className="fan-check">
-          <input type="checkbox" checked={problemsOnly} onChange={(event) => filter("problems")(event.target.checked ? "1" : "")} />
-          Только проблемы
-        </label>
-        <button type="button" className="btn btn-sm" aria-controls="connectivity-more" aria-expanded={more} onClick={() => setMore(!more)}>
-          <SlidersHorizontal size={15} aria-hidden /> Фильтры{filters > 0 && <span className="hub-count">{filters}</span>}
-        </button>
+        </FilterSelect>
+        <Checkbox label="Только проблемы" checked={problemsOnly} onChange={(checked) => filter("problems")(checked ? "1" : "")} />
+        <Button size="sm" icon={SlidersHorizontal} aria-controls="connectivity-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          Фильтры{filters > 0 && <span className="hub-count">{filters}</span>}
+        </Button>
         {filtered && <button type="button" className="hub-drill" onClick={reset}>Сбросить</button>}
         <div id="connectivity-more" hidden={!more}>
-          <Select label="Программа" value={source ?? ""} onChange={filter("source")}>
+          <FilterSelect label="Программа" value={source ?? ""} onChange={filter("source")}>
             <option value="">Все программы</option>
             {Object.entries(SOURCE_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Select>
-          <Select label="Система компьютера" value={platform ?? ""} onChange={filter("platform")}>
+          </FilterSelect>
+          <FilterSelect label="Система компьютера" value={platform ?? ""} onChange={filter("platform")}>
             <option value="">Любая система</option>
             {Object.entries(PLATFORM_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </Select>
-          <Select label="Набор проверок" value={suite ?? ""} onChange={filter("suite")}>
+          </FilterSelect>
+          <FilterSelect label="Набор проверок" value={suite ?? ""} onChange={filter("suite")}>
             <option value="">Все проверки</option>
             {withChosen(data?.facets.suites ?? [], suite).map((value) => <option key={value} value={value}>{suiteWord(value)}</option>)}
-          </Select>
-          <Select label="Вывод" value={verdict ?? ""} onChange={filter("verdict")}>
+          </FilterSelect>
+          <FilterSelect label="Вывод" value={verdict ?? ""} onChange={filter("verdict")}>
             <option value="">Любой вывод</option>
             {withChosen(data?.facets.verdicts ?? [], verdict).map((value) => <option key={value} value={value}>{value}</option>)}
-          </Select>
+          </FilterSelect>
         </div>
       </div>
 
-      {data && query.isError && (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-          {staleDataText(query.dataUpdatedAt)}
-        </Notice>
-      )}
+      <QueryNotice error={query.isError && data !== undefined} stale retry={query.refetch} at={query.dataUpdatedAt} />
 
-      <section className="card" aria-label="Отчёты о связи">
+      <Card padding="none" aria-label="Отчёты о связи">
         {!data ? (
-          query.isLoading ? <TableSkeleton rows={6} columns={5} /> : <NoAnswerPanel retry={query.refetch} />
+          query.isLoading ? <TableSkeleton rows={6} columns={5} /> : <ErrorState onRetry={query.refetch} />
         ) : data.items.length === 0 ? (
           filtered ? (
-            <StatusPanel
-              title="Под фильтр ничего не подошло"
-              action={<button type="button" className="btn btn-sm" onClick={reset}>Сбросить фильтр</button>}
-            />
+            <EmptyState title="Под фильтр ничего не подошло" action={<Button size="sm" onClick={reset}>Сбросить фильтр</Button>} />
           ) : (
-            <StatusPanel
-              title="За эти дни отчётов нет"
-              description="Отчёт присылает ChatGoose Doctor, открытый по билету, или расширение, если сотрудник согласился. Нет отчётов — не значит, что обрывов не было."
-            />
+            <EmptyState title="За эти дни отчётов нет">
+              Отчёт присылает ChatGoose Doctor, открытый по билету, или расширение, если сотрудник согласился. Нет отчётов — не значит, что обрывов не было.
+            </EmptyState>
           )
         ) : (
-          <div className="table-wrap">
-            <table className="data-table hub-connection-reports">
+          <div className="ui-table-wrap">
+            <table className="ui-table hub-connection-reports">
               <thead>
                 <tr>
                   <th>Когда</th>
@@ -251,7 +232,7 @@ function Reports() {
             </table>
           </div>
         )}
-      </section>
+      </Card>
       {data && data.total > data.items.length && (
         <p className="text-ink-2">Показаны последние {formatCount(data.items.length)} из {formatCount(data.total)}. Остальные видны, если выбрать человека или меньше дней.</p>
       )}

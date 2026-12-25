@@ -1,10 +1,12 @@
 import type { OfLink, OfLinkChannelsResponse } from "@agency_hub_core/contracts";
-import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
-import { formatDayRange, formatMills } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatMills } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { linkStateView } from "@/pages/marketing/ofLinksView";
-import { combinedSeries, counterSeries, linkDays, openTerm, paidFigureOf, type Channel, type PaidFigure, type Term } from "./sourcesView.js";
+import { combinedMoney, combinedSeries, counterSeries, linkDays, openTerm, paidFigureOf, paidFlags, type Channel, type PaidFigure, type Term } from "./sourcesView.js";
 import {
+  CHART_WEEKS,
+  chartView,
   clicksWord,
   dayHint,
   dayMonth,
@@ -13,11 +15,8 @@ import {
   linkPagePath,
   subscribersWord,
   sumKnown,
-  weekFigure,
-  weekText,
-  unreadWords,
-  type DaySlot,
-  type WeekFigure,
+  type ChartView,
+  type DayMetric,
 } from "./trafficDays.js";
 
 // The page of one source (Трафик → Источники → a source): what it is, what it brought against what its contractor
@@ -28,16 +27,8 @@ import {
 type Channels = OfLinkChannelsResponse;
 type Payment = NonNullable<Channel["payments"]>[number];
 
-export const SOURCE_WEEKS = 8;
 /** Payments shown before «Показать все». */
 export const SOURCE_PAYMENTS_SHOWN = 12;
-
-export type SourceMetric = "fans" | "clicks" | "money";
-
-/** Eight Moscow weeks ending with the current one: Monday seven weeks back to today. */
-export function sourceRange(today: MoscowDay): { from: MoscowDay; to: MoscowDay } {
-  return { from: addDays(mondayOf(today), -7 * (SOURCE_WEEKS - 1)), to: today };
-}
 
 export interface SourceFigure {
   /** null: unknown — the word alone says so. */
@@ -45,24 +36,6 @@ export interface SourceFigure {
   word: string;
   /** Quiet words after the figure. */
   flag: string | null;
-}
-
-export interface SourceWeek {
-  /** «3–9 нояб.». */
-  label: string;
-  figure: WeekFigure;
-  /** «12 фанов», «нет чтения» (the running week says «идёт» by its dates). */
-  text: string;
-  /** «2 дня без чтения» under it; null: every finished day was read (or none of it is known). */
-  note: string | null;
-}
-
-export interface SourceChart {
-  slots: DaySlot[];
-  values: Array<number | null>;
-  hints: Array<string | null>;
-  max: number;
-  weeks: SourceWeek[];
 }
 
 export interface SourceLinkRow {
@@ -146,68 +119,31 @@ export function sourcePaid(terms: readonly Term[]): PaidFigure | null {
   };
 }
 
-const paidFlag = (paid: PaidFigure) =>
-  [...(paid.shared ? ["по всем его источникам"] : []), ...(paid.otherCurrency ? ["часть в другой валюте"] : [])].join(", ") || null;
-
 function paidFigure(paid: PaidFigure | null): SourceFigure[] {
   if (paid === null) return [];
   if (paid.state === "unavailable") return [{ value: null, word: "заплачено: журнал не отвечает", flag: null }];
-  return [{ value: formatMills(paid.mills ?? 0), word: "заплачено", flag: paidFlag(paid) }];
+  return [{ value: formatMills(paid.mills ?? 0), word: "заплачено", flag: paidFlags(paid) }];
 }
 
 /** The chart of eight weeks: fans, clicks or money a day over every link of the source; a counter source's
  *  subscribers. */
-export function sourceChart(recent: Channels, metric: SourceMetric): SourceChart {
-  const count = SOURCE_WEEKS * 7;
-  const slots = daySlots(recent.range.from, count, recent.range.to);
+export function sourceChart(recent: Channels, metric: DayMetric): ChartView {
+  const slots = daySlots(recent.range.from, CHART_WEEKS * 7, recent.range.to);
   const channel = recent.channels[0];
-  let values: Array<number | null>;
-  let hints: Array<string | null>;
-  let unread: boolean[];
-  let word: (value: number) => string;
-  if (channel?.counterPage) {
-    ({ values, hints, unread } = counterSeries(channel, slots));
-    word = subscribersWord;
-  } else {
-    const links = linkDays(channel?.segments ?? [], slots, recent.range.fromAt);
-    const fans = combinedSeries(links.map((link) => link.fans), count);
-    const clicks = combinedSeries(links.map((link) => link.clicks), count);
-    const spenders = combinedSeries(links.map((link) => link.spenders), count);
-    const money = slots.map((_, position) => {
-      let sum: number | null = null;
-      for (const link of links) {
-        if (link.fans[position] === null) continue;
-        const value = link.money[position];
-        if (value === null || value === undefined) return null;
-        sum = (sum ?? 0) + value;
-      }
-      return sum;
-    });
-    const series = { fans, clicks, money };
-    values = series[metric];
-    hints = slots.map((slot, position) => dayHint(slot, {
-      fans: fans[position] ?? null, clicks: clicks[position] ?? null, money: money[position] ?? null, spenders: spenders[position] ?? null,
-    }));
-    unread = slots.map((_, position) => links.some((link) => link.unread[position]));
-    word = metric === "fans" ? fansWord : metric === "clicks" ? clicksWord : formatMills;
-  }
-  const weeks = Array.from({ length: SOURCE_WEEKS }, (_, week) => {
-    const part = slots.slice(week * 7, week * 7 + 7);
-    const figure = weekFigure(part, values.slice(week * 7, week * 7 + 7), unread.slice(week * 7, week * 7 + 7));
-    return {
-      label: formatDayRange(part[0]!.date, part[6]!.date),
-      figure,
-      text: weekText(figure.sum === null ? figure : { ...figure, unread: 0, running: false }, word),
-      note: figure.sum === null ? null : unreadWords(figure),
-    };
-  });
-  return {
+  if (channel?.counterPage) return chartView({ slots, ...counterSeries(channel, slots) }, metric, subscribersWord);
+  const links = linkDays(channel?.segments ?? [], slots, recent.range.fromAt);
+  const fans = combinedSeries(links.map((link) => link.fans), slots.length);
+  const clicks = combinedSeries(links.map((link) => link.clicks), slots.length);
+  const spenders = combinedSeries(links.map((link) => link.spenders), slots.length);
+  const money = combinedMoney(links, slots.length);
+  return chartView({
     slots,
-    values,
-    hints,
-    max: Math.max(metric === "money" ? 1000 : 2, ...values.map((value) => value ?? 0)),
-    weeks,
-  };
+    values: { fans, clicks, money }[metric],
+    hints: slots.map((slot, position) => dayHint(slot, {
+      fans: fans[position] ?? null, clicks: clicks[position] ?? null, money: money[position] ?? null, spenders: spenders[position] ?? null,
+    })),
+    unread: slots.map((_, position) => links.some((link) => link.unread[position])),
+  }, metric);
 }
 
 export function amountText(payment: Payment): string {

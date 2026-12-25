@@ -1,8 +1,7 @@
 import { useSearchParams } from "react-router";
 import { useAgentHydrationRequests } from "@/api/agentHydration";
 import { usePageFilter } from "@/components/layout/usePageFilter";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Disclosure, Segmented, Select } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { freshOf, OfapiOffBanner, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { AgentRequestsCard, HYDRATION_STATE_FILTERS } from "./AgentRequestsCard.js";
@@ -26,17 +25,26 @@ export function HistoryRequestsPage() {
   };
   const filterControl = (
     <div className="hub-filters hub-hydration-filter">
-      <Segmented label="Отбор заявок агентов" value={state} onChange={setState} options={[
-        { value: "requested", label: "Ждут решения" },
-        { value: "all", label: "Все" },
-      ]} />
-      <select aria-label="Другое состояние заявки" className="select sys-select" value={state === "requested" || state === "all" ? "" : state}
-        onChange={(event) => setState(event.currentTarget.value)}>
+      <Segmented
+        label="Отбор заявок агентов"
+        value={state}
+        onChange={setState}
+        options={[
+          { value: "requested", label: "Ждут решения" },
+          { value: "all", label: "Все" },
+        ]}
+      />
+      <Select
+        className="sys-select"
+        aria-label="Другое состояние заявки"
+        value={state === "requested" || state === "all" ? "" : state}
+        onChange={(event) => setState(event.currentTarget.value)}
+      >
         <option disabled value="">По состоянию</option>
         {HYDRATION_STATE_FILTERS.filter((entry) => !["requested", "all"].includes(entry.value)).map((entry) => (
           <option key={entry.value} value={entry.value}>{entry.label}</option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 
@@ -51,13 +59,13 @@ export function HistoryRequestsPage() {
       {filter.page && (
         <p className="table-toolbar-note">
           Показаны заявки {filter.page}.{" "}
-          <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
+          <button type="button" className="ui-link" onClick={() => filter.select(null)}>Показать все страницы</button>
         </p>
       )}
       <AgentRequestsCard state={state} filterControl={filterControl} pageLabel={filter.page} ofapi={ofapi} onShowAllPages={() => filter.select(null)} />
       <EngineRequestsCard pageLabel={filter.page ?? undefined} />
 
-      <Disclosure label="Как это считается">
+      <Disclosure>
         <p>
           Заявку подаёт ИИ-агент. На OnlyFans чтение стоит кредиты и может пометить чат прочитанным, поэтому нужно ваше решение
           или автоматическая политика. На Fansly историю читает сбор данных в своём темпе. Причину заявки Hub хранит только отпечатком.

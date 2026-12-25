@@ -23,7 +23,7 @@ export interface PageCollection {
   kind: string | null;
 }
 
-export interface CollectionReads {
+interface CollectionReads {
   overview: { pages: readonly SyncBlocksPage[] } | undefined;
   overviewFailed: boolean;
   engineStatusOf: (pageLabel: string) => EngineStatusState;

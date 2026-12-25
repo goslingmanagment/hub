@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { ArrowLeftRight, ChevronRight, ChevronUp, Heart, KeyRound, Send } from "lucide-react";
 import { Initials } from "@/components/ui/Initials";
 import { Search } from "./Period";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
+import { Segmented } from "@agency_hub_core/ui";
+import { PLATFORM_WORDS } from "@agency_hub_core/look/words";
 import { Empty } from "./elements";
 import {
   accountName, directoryHref, pagesText, supported, visibleModels,
@@ -15,7 +15,7 @@ function Network({ page }: { page: Account }) {
   const Icon = page.platform === "fansly" ? Heart : page.platform === "onlyfans" ? KeyRound : Send;
   return (
     <span className="tc-network" data-network={page.platform}>
-      <Icon aria-hidden size={15} strokeWidth={2} />{PLATFORM_WORD[page.platform]}
+      <Icon aria-hidden size={15} strokeWidth={2} />{PLATFORM_WORDS[page.platform]}
     </span>
   );
 }
@@ -44,7 +44,7 @@ function SwitchPage({ models, selected, params }: { models: Model[]; selected: A
           <optgroup key={model.slug} label={model.name}>
             {model.pages.map((item) => (
               <option key={item.id} value={item.label} disabled={!supported(item)}>
-                {item.label} · {PLATFORM_WORD[item.platform]}
+                {item.label} · {PLATFORM_WORDS[item.platform]}
               </option>
             ))}
           </optgroup>
@@ -58,7 +58,7 @@ function AccountRow({ page, params, current, models }: {
   page: Account; params: URLSearchParams; current: boolean; models: Model[];
 }) {
   const name = accountName(page);
-  const title = page.modelName + " · " + page.label + " · " + PLATFORM_WORD[page.platform] + " " + name;
+  const title = page.modelName + " · " + page.label + " · " + PLATFORM_WORDS[page.platform] + " " + name;
   const content = <>
     <Network page={page} />
     <b>{current && <span className="tc-parent">{page.modelName} · </span>}{page.label}</b>
@@ -102,7 +102,9 @@ export function ModelDirectory({ models, selected, children, params, update }: D
       <div className="tc-filters">
         <Segmented label="Платформа" value={platform} options={[
           { value: "", label: "Все" }, { value: "fansly", label: "Fansly" }, { value: "onlyfans", label: "OnlyFans" },
-        ]} onChange={(network) => update({ network, scope: null })} />
+        ]} onChange={(network) => update({ network, scope: null })}
+          // Pressed again, it closes the open report and brings the whole list back.
+          reselect={[platform]} />
         <form role="search" onSubmit={(event) => {
           event.preventDefault();
           if (first) navigate(directoryHref(params, first));
@@ -111,22 +113,20 @@ export function ModelDirectory({ models, selected, children, params, update }: D
             onChange={(find) => update({ find, scope: null })} />
         </form>
       </div>
-      {!visible.length && <div className="card">
+      {!visible.length && <div className="ui-card">
         <Empty title="Страниц не найдено" description="Проверьте название модели, страницы или ник."
           reset={() => update(clear)} />
       </div>}
       <div className="tc-models">
         {visible.map((model) => (
-          <section className="tc-model" aria-label={model.name} key={model.slug}>
+          <section className="ui-card overflow-clip" aria-label={model.name} key={model.slug}>
             <ModelTitle model={model} />
-            <div className="tc-accounts">
-              {model.pages.map((page) => (
-                <div className="tc-choice" key={page.id}>
-                  <AccountRow page={page} params={params} current={selected?.id === page.id} models={models} />
-                  {selected?.id === page.id && children}
-                </div>
-              ))}
-            </div>
+            {model.pages.map((page) => (
+              <div className="tc-choice" key={page.id}>
+                <AccountRow page={page} params={params} current={selected?.id === page.id} models={models} />
+                {selected?.id === page.id && children}
+              </div>
+            ))}
           </section>
         ))}
       </div>

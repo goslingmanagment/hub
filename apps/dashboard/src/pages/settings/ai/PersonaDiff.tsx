@@ -1,9 +1,12 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { cx } from "@agency_hub_core/ui";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { changedStretch, diffRows, type DiffRow } from "@/lib/textDiff";
 
+type Side = "before" | "after";
+
 /** A changed line: only the stretch between the common start and end is marked. */
-function Marked({ text, other, side }: { text: string; other: string | null; side: "before" | "after" }): ReactNode {
+function Marked({ text, other, side }: { text: string; other: string | null; side: Side }): ReactNode {
   if (other === null || text === "") return text || " ";
   const stretch = side === "before" ? changedStretch(text, other) : changedStretch(other, text);
   const start = stretch.start;
@@ -18,17 +21,23 @@ function Marked({ text, other, side }: { text: string; other: string | null; sid
   );
 }
 
-function foldedLabel(count: number): string {
-  return `… ${count} ${ruPlural(count, "строка", "строки", "строк")} без изменений …`;
-}
-
-function Cell({ kind, text, other, side }: { kind: "same" | "removed" | "added" | "empty"; text: string | null; other: string | null; side: "before" | "after" }) {
-  if (kind === "empty" || text === null) return <div className="persona-diff-cell is-empty" aria-hidden="true" />;
-  const sign = kind === "removed" ? "−" : kind === "added" ? "+" : " ";
+/** One line on both sides; a changed one may have a side missing. */
+function Row({ changed = false, ...line }: { changed?: boolean } & Record<Side, string | null>) {
+  const cell = (side: Side, other: Side) => {
+    const text = line[side];
+    if (text === null) return <div className="persona-diff-cell is-blank" aria-hidden="true" />;
+    const removed = side === "before";
+    return (
+      <div className={cx("persona-diff-cell", changed && (removed ? "is-removed" : "is-added"))}>
+        <span className="persona-diff-sign" aria-hidden="true">{changed && (removed ? "−" : "+")}</span>
+        <span className="persona-diff-text"><Marked text={text} other={changed ? line[other] : null} side={side} /></span>
+      </div>
+    );
+  };
   return (
-    <div className={`persona-diff-cell ${kind === "removed" ? "is-removed" : kind === "added" ? "is-added" : ""}`}>
-      <span className="persona-diff-sign" aria-hidden="true">{sign}</span>
-      <span className="persona-diff-text">{kind === "same" ? (text || " ") : <Marked text={text} other={other} side={side} />}</span>
+    <div className={cx("persona-diff-row", changed && "is-changed")}>
+      {cell("before", "after")}
+      {cell("after", "before")}
     </div>
   );
 }
@@ -42,37 +51,13 @@ export function PersonaDiff({ before, after }: { before: string; after: string }
   const rows = useMemo(() => diffRows(before, after), [before, after]);
   const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
 
-  const open = (index: number) => setOpened((previous) => new Set(previous).add(index));
-
   const render = (row: DiffRow, index: number) => {
-    if (row.kind === "folded" && !opened.has(index)) {
-      return (
-        <button key={index} type="button" className="persona-diff-fold" onClick={() => open(index)}>
-          {foldedLabel(row.count)}
-        </button>
-      );
-    }
-    if (row.kind === "folded") {
-      return row.lines.map((line, k) => (
-        <div key={`${index}-${k}`} className="persona-diff-row">
-          <Cell kind="same" text={line.before} other={null} side="before" />
-          <Cell kind="same" text={line.after} other={null} side="after" />
-        </div>
-      ));
-    }
-    if (row.kind === "same") {
-      return (
-        <div key={index} className="persona-diff-row">
-          <Cell kind="same" text={row.before} other={null} side="before" />
-          <Cell kind="same" text={row.after} other={null} side="after" />
-        </div>
-      );
-    }
+    if (row.kind !== "folded") return <Row key={index} before={row.before} after={row.after} changed={row.kind === "changed"} />;
+    if (opened.has(index)) return row.lines.map((line, at) => <Row key={`${index}-${at}`} {...line} />);
     return (
-      <div key={index} className="persona-diff-row is-changed">
-        <Cell kind={row.before === null ? "empty" : "removed"} text={row.before} other={row.after} side="before" />
-        <Cell kind={row.after === null ? "empty" : "added"} text={row.after} other={row.before} side="after" />
-      </div>
+      <button key={index} type="button" className="persona-diff-fold" onClick={() => setOpened((previous) => new Set(previous).add(index))}>
+        … {row.count} {ruPlural(row.count, "строка", "строки", "строк")} без изменений …
+      </button>
     );
   };
 
