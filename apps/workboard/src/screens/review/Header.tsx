@@ -97,15 +97,13 @@ export function ShiftReport({ shift, s, notes, sales }: {
   return (
     <div className="rTwin">
       <div className="rStack">
-        <Card>
-          <ReportBlock
-            userId={shift.userId}
-            start={shift.start}
-            end={shift.end}
-            startedAt={shift.startedAt}
-            label={s.personName + ", " + day(s.reportDate)}
-          />
-        </Card>
+        <ReportBlock
+          userId={shift.userId}
+          start={shift.start}
+          end={shift.end}
+          startedAt={shift.startedAt}
+          label={s.personName + ", " + day(s.reportDate)}
+        />
         <Card title="Заметки о смене">
           {notes && <ReviewNotes userId={shift.userId} at={new Date((shift.start + shift.end) / 2).toISOString()} />}
         </Card>

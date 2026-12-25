@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarDays, ChartNoAxesCombined, Users } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useEffect } from "react";

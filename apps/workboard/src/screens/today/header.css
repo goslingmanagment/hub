@@ -8,10 +8,11 @@
   }
   .wb-today-status, .wb-today-actions { display: flex; align-items: center; gap: 8px; }
   .wb-today-status { margin-top: 7px; color: var(--ui-text-2); }
-  .wb-today-status span + span { padding-left: 11px; border-left: 1px solid var(--wb-border); line-height: 1; }
+  .wb-today-status span:not(.ui-dot) + span { padding-left: 11px; border-left: 1px solid var(--wb-border); line-height: 1; }
   .wb-today-actions { flex-wrap: wrap; }
   @media (max-width: 760px) {
     .wb-today-actions { gap: 7px; }
+    .wb-today-actions:not(:has(> :only-child)) { width: 100%; }
     .wb-today-actions .ui-btn { flex: 1; padding-inline: 10px; font-size: var(--ui-fs-14); }
   }
   @media (max-width: 475px) {

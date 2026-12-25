@@ -552,7 +552,7 @@
   }
   .wb-studio .rResponse {
     gap: 8px;
-    margin: 12px 0 16px;
+    margin: 0 0 16px;
     color: var(--ui-text-2);
     font-size: 13px;
   }

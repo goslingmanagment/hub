@@ -50,6 +50,7 @@
     .wb-quality__grid > button:nth-child(even) { padding-left: 24px; }
   }
   @media (max-width: 690px) {
+    .wb-p-foot { font-size: 12px; }
     .wb-quality__grid > button:nth-child(even) { padding-left: 15px; }
     .wb-quality__grid > button > span svg { display: none; }
     .wb-quality__grid > button > div { flex-wrap: wrap; }

@@ -281,7 +281,7 @@ function Overview({
   return (
     <Card
       className="rOwnerPulse"
-      title={<>На смене <Badge tone="success">{shifts.length}</Badge></>}
+      title={<span className="flex items-center gap-2">На смене <Badge tone="success">{shifts.length}</Badge></span>}
       actions={<All to="/team">Состав</All>}
     >
       <div className="rLiveRows">
@@ -347,7 +347,7 @@ function Queue({ inbox }: { inbox: InboxData }) {
   return (
     <Card
       className="rQueue"
-      title={<>Ждут вас <Badge>{list.data ? tasks.length : "—"}</Badge></>}
+      title={<span className="flex items-center gap-2">Ждут вас <Badge>{list.data ? tasks.length : "—"}</Badge></span>}
       actions={<All to={all}>Все задачи</All>}
     >
       <Tabs
@@ -565,7 +565,7 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
         <Card
           className="rYReview"
           id="home-reviews"
-          title={<>Разобрать за вчера <Badge>{data.reviews.length}</Badge></>}
+          title={<span className="flex items-center gap-2">Разобрать за вчера <Badge>{data.reviews.length}</Badge></span>}
           actions={<All to={"/shifts" + week}>Все смены</All>}
         >
           <ReviewQueue data={data} journal={journal} />

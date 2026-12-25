@@ -22,7 +22,7 @@ export interface AvatarProps extends Omit<HTMLAttributes<HTMLSpanElement>, "chil
 
 /** The palette's categorical colours, `--ui-series-1` to `-6`. */
 const TINTS = 6;
-const tintOf = (name: string): number => Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % TINTS, 0) + 1;
+const tintOf = (name: string): number => Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 0) % TINTS + 1;
 
 /**
  * A fan's or a page's face. The letter is always there and the picture comes over it, so nothing moves when it does, and

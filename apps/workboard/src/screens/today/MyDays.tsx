@@ -104,7 +104,7 @@ export function MyDays({
       usual={normsOfQuality(journal.flatMap((s) => (s.quality ? [s.quality] : [])))}
       previous={prev ? "К периоду " + span(prev.daily[0]!.date, prev.daily.at(-1)!.date) : ""}
       filters={
-        <LinkButton size="sm" variant="ghost" className="ml-auto" to={"/shifts/mine?from=" + range.from + "&to=" + range.to}>
+        <LinkButton size="sm" variant="ghost" className="dailyMyShifts" to={"/shifts/mine?from=" + range.from + "&to=" + range.to}>
           Мои смены <ChevronRight size={16} />
         </LinkButton>
       }
