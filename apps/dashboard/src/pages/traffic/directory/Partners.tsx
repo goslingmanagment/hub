@@ -231,9 +231,10 @@ export function Partners(workspace: Workspace & { all: OfLinkChannelsResponse | 
   if (loading) return <TableSkeleton rows={6} columns={2} />;
   if (!all) return <Empty title="Не удалось загрузить данные о подрядчиках" />;
   const items = partnersFor(all, report, scope, query);
-  const partner = items.find((one) => one.key === params.get("partner")) ?? items[0];
+  const key = params.get("partner");
+  const partner = key ? items.find((one) => one.key === key) : items[0];
   const point = report.slots.findIndex((slot) => slot.date === params.get("point"));
-  if (!partner) return <div className="card"><Empty title="Подрядчики не найдены" reset={reset} /></div>;
+  if (!partner) return <div className="card"><Empty title={key ? "Подрядчик не найден" : "Подрядчики не найдены"} reset={reset} /></div>;
   return (
     <>
       <div className="tr-partners">

@@ -1,5 +1,5 @@
 import { isHubBeta } from "@/lib/hubEdition";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "@agency_hub_core/ui/components/Menu";
@@ -34,10 +34,11 @@ export function SectionTabs({ items, label, sub = false, current: currentTo, end
     : all.find((item) => isCurrent(item, location.pathname, location.search));
   const currentMore = current !== undefined && more.includes(current) ? current : undefined;
 
-  // On a narrow window the current tab must not sit out of sight.
-  useEffect(() => {
+  // On a narrow window the current tab must not sit out of sight. Before the screen's own scroll, and not
+  // again when only the filters in the tab's address change: the screen stays where it is.
+  useLayoutEffect(() => {
     (currentRef.current ?? moreRef.current)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [current?.to]);
+  }, [current?.label]);
 
   if (all.length < 2) return null;
   return (

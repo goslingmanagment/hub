@@ -112,13 +112,14 @@ export function Compare(props: ReportProps) {
     if (search) input.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [search]);
   const closeSearch = () => { setSearch(false); update({ q: null }); };
+  const found = (rows: Entry[]) => rows.filter((row) => contains(row, query));
   const modes = filters(!!data.onlyFans, data.rows).filter((item) => item.rows.length || item.key === "all");
   const mode = modes.find((group) => group.key === params.get("bucket")) ?? modes[0]!;
   const ascending = params.get("asc") === "1";
   const day = data.slots[point];
   const previous = day ? dayMonth(addDays(day.date, -data.dates.span), data.dates.today) : data.dates.previous;
   const total = readAt(data.series[field.key]!, point);
-  const list = ranked(mode.rows.filter((row) => contains(row, query)), field.key, point, ascending);
+  const list = ranked(found(mode.rows), field.key, point, ascending);
   const reset = () => update({ q: null, bucket: null, open: null });
   const title = data.onlyFans ? "Источник, ссылка или подрядчик" : "Найти источник";
   return (
@@ -135,7 +136,7 @@ export function Compare(props: ReportProps) {
           {modes.map(({ key, title: text, rows }) => (
             <button type="button" key={key} aria-pressed={key === mode.key}
               onClick={() => update({ bucket: key === "all" ? null : key, open: null })}>
-              {text}{key !== "free" && <span>{rows.length}</span>}
+              {text}{key !== "free" && <span>{found(rows).length}</span>}
             </button>
           ))}
         </div>

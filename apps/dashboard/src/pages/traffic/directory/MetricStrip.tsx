@@ -11,7 +11,7 @@ export interface ReportProps extends Navigation {
 
 export function Amount({ reading, field }: { reading: Reading; field: Column }) {
   const hint = reading.value === null ? "Нет данных" : reading.partial ? "По неполным данным" : undefined;
-  return <span className="tr-value" data-empty={reading.value === null} data-partial={reading.partial}
+  return <span className="tr-value" data-empty={reading.value === null} data-partial={reading.partial && reading.value !== null}
     title={hint}>{field.format(reading.value)}{hint && <span className="sr-only"> {hint}</span>}</span>;
 }
 

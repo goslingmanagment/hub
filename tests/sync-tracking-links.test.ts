@@ -71,6 +71,10 @@ describe("tracking link history", () => {
 
     const rest = await apply({ sweep: { ...sweep, untilMs: oldest + DAY }, historyRead: [] }, revenue("2026-02-23", 400));
     expect(rest.work.cursor).toEqual({ sweep: { ...sweep, index: 1, half: 0 }, historyRead: ["fyp"] });
+
+    // The last answer comes later: the days are read through the sweep's start.
+    const last = await apply({ sweep: { ...sweep, index: 1, beforeMs: D("2026-10-30") }, historyRead: ["fyp"] }, []);
+    expect(last.work).toMatchObject({ close: "done", result: { links: 2, readThrough: "2026-10-30T00:00:00.000Z", completedAt: now.toISOString() } });
   });
 });
 
@@ -109,5 +113,6 @@ describe("a link Fansly no longer serves", () => {
     const { plan, result } = await pass({ id: 9, cursor: { sweep: stuck, historyRead: read }, lastErrorClass: null, lastAttemptId: null });
     expect(plan).toMatchObject({ reason: "tracking_link_gone", detail: { sweep: null } });
     expect(result.work).toMatchObject({ close: "done", closeReason: "tracking_links_read", cursor: { sweep: null, historyRead: read } });
+    expect(result.work.result).toMatchObject({ links: 6, readThrough: "2026-10-31T00:00:00.000Z" });
   });
 });

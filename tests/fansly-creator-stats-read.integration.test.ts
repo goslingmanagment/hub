@@ -6,6 +6,7 @@ import {
   listInsightsPlatformTags,
   readCreatorStatsAudience,
   readCreatorStatsOverview,
+  readFanslyPagePromo,
   readTrackingLinkGroups,
 } from "@agency_hub_core/db";
 
@@ -170,7 +171,7 @@ describe("the tracking links read", () => {
       [pageId, linkRef, on, counts.clicks ?? null, counts.claims ?? null, counts.follows ?? null, counts.subscriptions ?? null, CAPTURED],
     );
   }
-  async function money(pageId: number, linkRef: string, on: string, revenueType: number, grossMills: number) {
+  async function money(pageId: number, linkRef: string, on: string, revenueType: number, grossMills: number | null) {
     await db.pool.query(
       `insert into fansly_tracking_link_revenue_days (page_id, link_ref, day, revenue_type, gross_mills, net_mills, observation_id, captured_at)
        values ($1, $2, $3, $4, $5, 0, 1, $6)`,
@@ -224,6 +225,35 @@ describe("the tracking links read", () => {
     await link(quiet, "tl-quiet", "tracking", "2026-06-19", { linkType: 1, internalRef: "2" });
     await day(quiet, "tl-quiet", "2026-05-01", { claims: 7 });
     expect(await readTrackingLinkGroups(db.db, { pageId: quiet, ...WEEK })).toEqual({ ...WEEK, groups: [] });
+  });
+
+  it("reads a quiet half as a zero only in a day the sweep read to its end, and says since when a link is gone", async () => {
+    const pageId = await page("stats-read-promo");
+    const [open, closed, sold, unread] = [1, 2, 3, 4].map((back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)) as [string, string, string, string];
+    await db.pool.query(
+      `insert into sync_work (page_id, resource, kind, class, result) values ($1, 'tracking-links.daily', 'poll', 'planned', $2)`,
+      [pageId, { links: 2, readThrough: `${open}T09:00:00.000Z` }],
+    );
+    for (const on of [closed, open]) await link(pageId, "tl-live", "tracking", on, { linkType: 1000 });
+    await link(pageId, "tl-gone", "tracking", closed, { linkType: 1000 });
+    // Rows without counters or without money: Fansly sends only what happened.
+    await day(pageId, "tl-live", closed, { follows: 4, subscriptions: 1 });
+    await money(pageId, "tl-live", sold, 15001, 5_000);
+    await day(pageId, "tl-live", open, { follows: 3, subscriptions: 0 });
+    // A value Fansly sent unreadable is not a zero, and leaves the day no sum.
+    await day(pageId, "tl-live", unread, { follows: 2 });
+    await money(pageId, "tl-live", unread, 15001, 1_000);
+    await money(pageId, "tl-live", unread, 7101, null);
+
+    const read = await readFanslyPagePromo(db.db, pageId);
+    expect(read.trackingReadThrough).toBe(`${open}T09:00:00.000Z`);
+    expect(read.trackingDays).toEqual([
+      { day: unread, linkRef: "tl-live", follows: 2, subscriptions: null, grossMills: null },
+      { day: sold, linkRef: "tl-live", follows: 0, subscriptions: 0, grossMills: 5_000 },
+      { day: closed, linkRef: "tl-live", follows: 4, subscriptions: 1, grossMills: 0 },
+      { day: open, linkRef: "tl-live", follows: 3, subscriptions: 0, grossMills: null },
+    ]);
+    expect(Object.fromEntries(read.trackingLinks.map((one) => [one.linkRef, one.missingSince]))).toEqual({ "tl-live": null, "tl-gone": CAPTURED });
   });
 });
 

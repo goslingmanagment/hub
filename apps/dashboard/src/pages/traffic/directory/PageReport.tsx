@@ -35,7 +35,7 @@ export function PageReport({ data, period, params, update }: Navigation & {
       <MetricStrip {...props} />
       {data.onlyFans ? <Coverage key={data.dates.from} report={data.onlyFans} />
         : data.fields.some(({ key }) => data.series[key]!.now.partial || data.series[key]!.before.partial) &&
-          <div className="tf-coverage">Данные за часть дней недоступны. Неполные итоги отмечены пунктиром.</div>}
+          <div className="tf-coverage">Данные прочитаны не полностью. Неполные итоги отмечены пунктиром.</div>}
       {period.view === "days" ? <Calendar {...props} /> : (
         <div className="tf-overview">
           <Trend {...props} />

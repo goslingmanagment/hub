@@ -5329,6 +5329,8 @@ export const pagePromoResponseSchema = z.object({
     subscriptions: z.number().int().nullable(),
     grossMills: mills.nullable(),
   })),
+  /** `trackingDays` are read through this moment: a UTC day that ended before it is whole. Null: never read. Optional: a server before it omits the key. */
+  trackingReadThrough: isoTimestamp.nullable().optional(),
   automations: z.array(pagePromoAutomationSchema),
 });
 
