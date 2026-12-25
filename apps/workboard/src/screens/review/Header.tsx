@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { FileText, PenLine } from "lucide-react";
-import { Modal } from "@agency_hub_core/ui";
+import { ChevronRight, FileText, PenLine } from "lucide-react";
+import { Button, Card, Modal } from "@agency_hub_core/ui";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { BackLink, personPath, useBackState, type BackTarget } from "@/shared/links";
-import { All, Head } from "@/shared/ui/ui";
 import { Mix } from "@/shared/ui/Mix";
 import { day } from "@/shared/format";
 import type { ReviewShift } from "./data";
@@ -40,7 +39,7 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
     <>
       <div className="rReviewHeader">
         <div className="rSummaryName">
-          <BackLink back={back} className="iconbtn rBack" />
+          <BackLink back={back} className="ui-btn ui-btn--icon rBack" />
           <div>
             <h1>
               {own ? (
@@ -53,19 +52,19 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
               <span> · </span>
               {day(s.reportDate, false, true)}
             </h1>
-            <div className="status">
+            <div className="rFacts">
               <span>
                 {formatTimeOfDay(shift.start)}–{shift.ongoing ? "сейчас" : formatTimeOfDay(shift.end)} МСК
               </span>
-              <i className="sep" />
+              <i />
               <span>{formatDuration(shift.workedMinutes)} в работе</span>
               {shift.pauseMinutes > 0 && (
                 <>
-                  <i className="sep" />
+                  <i />
                   <span>{formatDuration(shift.pauseMinutes)} пауз</span>
                 </>
               )}
-              <i className="sep" />
+              <i />
               <span>{s.pages.join(", ")}</span>
               {status && <span className="rNotices">{status}</span>}
             </div>
@@ -74,14 +73,8 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
         <div className="rReviewActions">
           <ShiftStepper shift={shift} />
           {children}
-          <button className="btn quiet" onClick={() => setNotes(true)}>
-            <PenLine size={15} />
-            Заметки
-          </button>
-          <button className="btn primary" onClick={report}>
-            <FileText size={16} />
-            Отчёт
-          </button>
+          <Button icon={PenLine} onClick={() => setNotes(true)}>Заметки</Button>
+          <Button variant="primary" icon={FileText} onClick={report}>Отчёт</Button>
         </div>
       </div>
       {notes && (
@@ -104,7 +97,7 @@ export function ShiftReport({ shift, s, notes, sales }: {
   return (
     <div className="rTwin">
       <div className="rStack">
-        <section className="card reportStudio">
+        <Card>
           <ReportBlock
             userId={shift.userId}
             start={shift.start}
@@ -112,16 +105,14 @@ export function ShiftReport({ shift, s, notes, sales }: {
             startedAt={shift.startedAt}
             label={s.personName + ", " + day(s.reportDate)}
           />
-        </section>
-        <section className="card">
-          <Head title="Заметки о смене" />
+        </Card>
+        <Card title="Заметки о смене">
           {notes && <ReviewNotes userId={shift.userId} at={new Date((shift.start + shift.end) / 2).toISOString()} />}
-        </section>
+        </Card>
       </div>
-      <section className="card">
-        <Head title="Состав продаж" extra={<All onClick={sales}>Продажи</All>} />
+      <Card title="Состав продаж" actions={<Button size="sm" variant="ghost" onClick={sales}>Продажи <ChevronRight size={16} /></Button>}>
         <Mix parts={splitOf(s.sales)} base={s.salesNetMills} />
-      </section>
+      </Card>
     </div>
   );
 }

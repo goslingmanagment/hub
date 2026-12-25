@@ -27,7 +27,7 @@ export function path(xs: Values, h: number, n: number, fill = false) {
 export function Spark({ values, ink }: { values: Values; ink: string }) {
   const top = maxOf(values.map((v) => v ?? 0)) || 1;
   return (
-    <svg className="rSpark" viewBox="0 0 1000 67" preserveAspectRatio="none" style={{ color: ink }} aria-hidden>
+    <svg className="rSpark" width="90" height="27" viewBox="0 0 1000 67" preserveAspectRatio="none" style={{ color: ink }} aria-hidden>
       <path d={path(values, top, values.length, true)} fill="currentColor" opacity=".09" />
       <path
         d={path(values, top, values.length)}

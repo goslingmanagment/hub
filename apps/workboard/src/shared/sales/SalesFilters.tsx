@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { Modal } from "@agency_hub_core/ui";
+import { Button, Field, Modal, Segmented, TextInput } from "@agency_hub_core/ui";
 import { currentWeek, stepWeek, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { addDays } from "@agency_hub_core/look/moscow";
 import { PageFilter } from "@/shared/PageFilter";
 import { SHIFT_READS_MAX_DAYS } from "@/shared/shiftsWindow";
 import { changeEnd, lengthOf, type DayRange } from "./salesDays";
 import { span } from "@/shared/format";
-import { Seg } from "@/shared/ui/ui";
 
 function DateDialog({
   range,
@@ -35,48 +34,43 @@ function DateDialog({
             ? "Максимум " + maxDays + " дн."
             : "";
   return (
-    <Modal title="Свой период" onClose={close}>
-      <div className="wb-studio">
-        <div className="dailyDialogBody">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!error) apply({ from, to });
-            }}
-          >
-            <div className="dailyDates">
-              <label>
-                С
-                <input type="date" required max={today} value={from} onChange={(e) => setFrom(e.target.value)} />
-              </label>
-              <label>
-                По
-                <input type="date" required min={from} max={today} value={to} onChange={(e) => setTo(e.target.value)} />
-              </label>
-            </div>
-            {error && <p role="alert">{error}</p>}
-            <div className="dailyActions">
-              <button type="button" className="btn quiet" onClick={close}>
-                Отмена
-              </button>
-              <button type="submit" className="btn primary" disabled={!!error}>
-                Применить
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+    <Modal
+      title="Свой период"
+      onClose={close}
+      actions={
+        <>
+          <Button variant="ghost" onClick={close}>Отмена</Button>
+          <Button variant="primary" type="submit" form="wb-sales-dates" disabled={!!error}>Применить</Button>
+        </>
+      }
+    >
+      <form
+        id="wb-sales-dates"
+        className="flex flex-wrap gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!error) apply({ from, to });
+        }}
+      >
+        <Field label="С" className="flex-1">
+          {(control) => <TextInput {...control} type="date" required max={today} value={from} onChange={(e) => setFrom(e.target.value)} />}
+        </Field>
+        <Field label="По" className="flex-1">
+          {(control) => <TextInput {...control} type="date" required min={from} max={today} value={to} onChange={(e) => setTo(e.target.value)} />}
+        </Field>
+      </form>
+      {error && <p role="alert" className="mt-3 text-14 text-ink-2">{error}</p>}
     </Modal>
   );
 }
 
 const presets = [
-  ["week", "Неделя"],
-  ["7", "7 дней"],
-  ["14", "14 дней"],
-  ["30", "30 дней"],
-  ["range", "Свой период"],
-] as const;
+  { value: "week", label: "Неделя" },
+  { value: "7", label: "7 дней" },
+  { value: "14", label: "14 дней" },
+  { value: "30", label: "30 дней" },
+  { value: "range", label: "Свой период" },
+];
 
 export function SalesFilters({
   spec,
@@ -115,9 +109,11 @@ export function SalesFilters({
           <ChevronRight size={16} />
         </button>
       </div>
-      <Seg<string>
+      <Segmented
+        size="sm"
         value={mode}
-        opts={presets}
+        options={presets}
+        reselect={["range"]}
         label="Период продаж"
         onChange={(v) => {
           if (v === "range") open(true);
@@ -126,9 +122,7 @@ export function SalesFilters({
           else change({ kind: "days", days: v === "14" ? 14 : 30 });
         }}
       />
-      <div className="wb-native">
-        <PageFilter />
-      </div>
+      <PageFilter />
       {dialog && (
         <DateDialog range={range} maxDays={SHIFT_READS_MAX_DAYS} today={today} apply={select} close={() => open(false)} />
       )}

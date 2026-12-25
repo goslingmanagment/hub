@@ -156,7 +156,7 @@ export function GuideBody({ guide, shifts, onEdit }: {
   const [opened, open] = useState(false);
   if (guide?.mode === "no_schedule" && guide.leaves?.length) {
     return (
-      <div className="goalbody guide-leave">
+      <div className="guide-leave">
         <Palmtree size={22} />
         <strong>Отпуск</strong>
         <span>{guide.leaves.map((row) => formatDayRange(row.from, row.to)).join(" · ")}</span>
@@ -166,12 +166,12 @@ export function GuideBody({ guide, shifts, onEdit }: {
   }
   if (!guide || guide.mode === "no_schedule" || guide.mode === "learning") {
     return (
-      <div className="goalbody">
-        <div className="goallabel">
+      <div>
+        <div className="wb-goal__label">
           {!guide ? "Ориентир пока недоступен" : guide.mode === "no_schedule" ?
             "На эту неделю нет смен в графике" : "Собираем историю похожих смен"}
         </div>
-        <button type="button" className="rGoalCaption" onClick={onEdit}>Задать личную цель <ChevronRight size={14} /></button>
+        <button type="button" className="wb-goal-more" onClick={onEdit}>Задать личную цель <ChevronRight size={14} /></button>
       </div>
     );
   }
@@ -183,20 +183,20 @@ export function GuideBody({ guide, shifts, onEdit }: {
   const record = bestWeekMills !== null && earned > bestWeekMills;
   return (
     <>
-      <div className="goalbody">
-        <div className="goallabel">
+      <div>
+        <div className="wb-goal__label">
           {formatDayRange(from, to)}{count > 0 && <> · {forecast && "≈ "}{countShifts(count)} · {formatDuration(duration)}</>}
           {forecast && <span className="guide-prediction">Прогноз по выходам</span>}
         </div>
         {targetMills !== null && left !== null && (
           <>
-            <div className="goalvalues">
+            <div className="wb-goal__sum">
               {earned > 0 ? <><strong>{compact(earned)}</strong><span>из {compact(targetMills)}</span></> :
                 <><strong>{compact(targetMills)}</strong>{baseMills !== null && targetMills > baseMills &&
                   <span className="guide-plus">+{compact(targetMills - baseMills)} к базе</span>}</>}
             </div>
             <progress aria-label="Продажи в сменах за календарную неделю" max={targetMills} value={Math.max(0, Math.min(earned, targetMills))} />
-            <div className="goaltail">
+            <div className="wb-goal__tail">
               <span>{record ? <><Trophy size={15} /> Рекорд за 7 недель</> : left <= 0 ? <><Check size={16} /> Ориентир достигнут</> :
                 earned > 0 ? "Осталось " + compact(left) : "Продажи в сменах"}</span>
               <b>{goalPercent(earned, targetMills)}</b>
@@ -205,8 +205,8 @@ export function GuideBody({ guide, shifts, onEdit }: {
         )}
         {range && (
           <>
-            <div className="goalvalues guide-range"><strong>{compact(range.lowMills)}–{compact(range.highMills)}</strong></div>
-            <div className="goallabel">Примерный диапазон · в сменах {compact(earned)}</div>
+            <div className="wb-goal__sum guide-range"><strong>{compact(range.lowMills)}–{compact(range.highMills)}</strong></div>
+            <div className="wb-goal__label">Примерный диапазон · в сменах {compact(earned)}</div>
           </>
         )}
         {stretch && (
@@ -216,7 +216,7 @@ export function GuideBody({ guide, shifts, onEdit }: {
             <b>{compact(stretch.targetMills)}</b>
           </div>
         )}
-        <button type="button" className="rGoalCaption" onClick={() => open(true)}>Как рассчитано <ChevronRight size={14} /></button>
+        <button type="button" className="wb-goal-more" onClick={() => open(true)}>Как рассчитано <ChevronRight size={14} /></button>
       </div>
       {guide.comparison && <Growth comparison={guide.comparison} />}
       {opened && <Calculation guide={guide} close={() => open(false)} />}

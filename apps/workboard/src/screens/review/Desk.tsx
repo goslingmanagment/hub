@@ -552,7 +552,7 @@ export function Desk({ p, s, c, sel, change, width, graph, locked = false, track
   return (
     <section
       ref={parent}
-      className={"card cDesk" + (mobile && active ? " cReading" : "")}
+      className={"ui-card cDesk" + (mobile && active ? " cReading" : "")}
       aria-label="Чаты и сообщения смены"
     >
       {wait ? (

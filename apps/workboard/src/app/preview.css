@@ -15,14 +15,14 @@
   .wb-preview-open:hover, .wb-boardbar .wb-preview-open:hover, .wb-preview-return:hover, .wb-preview-foot a:hover {
     background: var(--ui-hover); color: var(--ui-text);
   }
-  .wb-studio .person-overview .overview-tail .wb-preview-direct {
+  .overview-tail .wb-preview-direct {
     color: var(--wb-purple); font-size: 13px; border-radius: 8px; min-height: 32px;
     margin-left: auto; padding: 0 9px; gap: 6px; background: color-mix(in srgb, var(--wb-purple) 8%, transparent);
   }
-  .wb-studio .person-overview .overview-tail .wb-preview-direct:hover {
+  .overview-tail .wb-preview-direct:hover {
     background: color-mix(in srgb, var(--wb-purple) 15%, transparent);
   }
-  .wb-studio .person-overview .overview-tail .wb-preview-direct + button { margin-left: 0; }
+  .overview-tail .wb-preview-direct + button { margin-left: 0; }
   .wb-tools .wb-preview-open { display: none; flex-basis: 100%; justify-content: flex-start; }
   @media (min-width: 768px) {
     [data-ui-full-window] .wb-tools .wb-preview-open { display: flex; }
@@ -36,7 +36,7 @@
   }
   @media (max-width: 767px) {
     .wb-tools .wb-preview-open { display: flex; min-height: 44px; }
-    .wb-studio .person-overview .overview-tail .wb-preview-direct { margin-left: 0; }
+    .overview-tail .wb-preview-direct { margin-left: 0; }
   }
 
   /* The picker lives in Workboard's regular focus-trapping modal. */

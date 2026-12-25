@@ -61,6 +61,13 @@ export function formatSignedPercent(value: number): string {
   return `${whole > 0 ? "+" : MINUS}${formatCount(Math.abs(whole))}${NBSP}%`;
 }
 
+/** A share's change, in percentage points: «+1,3 п.п.», «0 п.п.». */
+export function formatSignedPoints(value: number): string {
+  const tenths = Math.round(value * 10);
+  const size = (Math.abs(tenths) / 10).toLocaleString("ru-RU");
+  return `${tenths > 0 ? "+" : tenths < 0 ? MINUS : ""}${size}${NBSP}п.п.`;
+}
+
 /**
  * The change against the last period: «+$4,104.21 (+64 %)», «−$222.86 (−4 %)». Growth
  * from zero has no percent: «+$880.00». Nothing to compare with: «—».

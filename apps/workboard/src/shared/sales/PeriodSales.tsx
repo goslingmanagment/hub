@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Button, EmptyState, ErrorState, LinkButton, Spinner } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { currentWeek, stepWeek, withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
@@ -90,9 +90,7 @@ function SaleDetails({ outside, mine }: { outside: ShiftsModel["outside"]; mine:
           </dl>
         </>
       )}
-      <Link className="all" to={shifts}>
-        Смены и правила подсчёта
-      </Link>
+      <LinkButton size="sm" className="justify-self-start" to={shifts}>Смены и правила подсчёта</LinkButton>
     </>
   );
 }
@@ -188,10 +186,10 @@ export function PeriodSales({ read }: { read: ReturnType<typeof usePeriodSales> 
         notice={
           parentFrom &&
           parentTo && (
-            <button className="all dailyReturn" onClick={() => change({ kind: "range", from: parentFrom, to: parentTo })}>
-              <ArrowLeft size={15} />
+            <Button size="sm" variant="ghost" icon={ArrowLeft} className="dailyReturn"
+              onClick={() => change({ kind: "range", from: parentFrom, to: parentTo })}>
               Вернуться к {span(parentFrom, parentTo)}
-            </button>
+            </Button>
           )
         }
         status={
@@ -200,10 +198,7 @@ export function PeriodSales({ read }: { read: ReturnType<typeof usePeriodSales> 
               Повторить загрузку метрик
             </Button>
           ) : (
-            <span className="row gap8 subtle">
-              <Spinner />
-              Считаем показатели
-            </span>
+            <small className="flex items-center gap-2"><Spinner /> Считаем показатели</small>
           )
         }
       />

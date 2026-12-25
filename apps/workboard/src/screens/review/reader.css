@@ -354,9 +354,6 @@
     justify-content: flex-end;
     flex-wrap: wrap;
   }
-  .wb-studio .dStudio .rTimeline .cardhead {
-    flex-wrap: wrap;
-  }
   .wb-studio .dStudio .cPlotHost .rTimeline.dPinned {
     --th: clamp(32px, 4.25dvh, 52px);
     --tg: 10px;
@@ -375,22 +372,18 @@
   .wb-studio .dStudio .dPinned .rTopLine {
     display: none;
   }
-  .wb-studio .dStudio .dPinned .cardhead {
+  .wb-studio .dStudio .dPinned .rTimelineHead {
     min-height: 30px;
     flex-wrap: nowrap;
     margin: 0 0 8px;
     gap: 7px;
   }
-  .wb-studio .dStudio .dPinned .cardhead h2 {
-    flex: none;
-    display: flex;
-    align-items: center;
+  .wb-studio .dStudio .dPinned .rTimelineHead h2 {
     white-space: nowrap;
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.025em;
     gap: 7px;
-    margin: 0;
   }
   .wb-studio .dStudio .dPulseName {
     overflow: hidden;
@@ -401,7 +394,7 @@
   .wb-studio .dStudio .dDay {
     font-weight: 450;
   }
-  .wb-studio .dStudio .dPinned .cardhead .cWidth {
+  .wb-studio .dStudio .dPinned .rTimelineHead .cWidth {
     margin-left: 4px;
     gap: 2px;
   }
@@ -690,12 +683,12 @@
     .wb-studio .dStudio .dDay {
       display: none;
     }
-    .wb-studio .dStudio .dPinned .cardhead {
+    .wb-studio .dStudio .dPinned .rTimelineHead {
       flex-direction: row;
       align-items: center;
       flex-wrap: nowrap;
     }
-    .wb-studio .dStudio .dPinned .cardhead .rSwitches {
+    .wb-studio .dStudio .dPinned .rTimelineHead .rSwitches {
       width: auto;
       flex-wrap: nowrap;
       gap: 7px;
@@ -774,14 +767,14 @@
       width: 5px;
       height: 5px;
     }
-    .wb-studio .dStudio .dPinned .cardhead h2 {
+    .wb-studio .dStudio .dPinned .rTimelineHead h2 {
       font-size: 13px;
       gap: 3px;
     }
     .wb-studio .dStudio .dPinned .dPulseName {
       max-width: 80px;
     }
-    .wb-studio .dStudio .dPinned .cardhead .rSwitches {
+    .wb-studio .dStudio .dPinned .rTimelineHead .rSwitches {
       gap: 4px;
     }
     .wb-studio .dStudio .dPinned .rSwitches .dTool.dSize {
@@ -790,7 +783,7 @@
     .wb-studio .dStudio .dPinned .rHint {
       display: none;
     }
-    .wb-studio .dStudio .dPinned .cardhead .cWidth {
+    .wb-studio .dStudio .dPinned .rTimelineHead .cWidth {
       margin: 0;
     }
     .wb-studio .dStudio .dPinned .rPlot .rTicks span:nth-of-type(odd) {
@@ -1014,7 +1007,7 @@
     .wb-studio .dStudio .cPlotHost .rTimeline.rPlotPlace.dPinned {
       --around: 69px;
     }
-    .wb-studio .dStudio .dPinned .cardhead {
+    .wb-studio .dStudio .dPinned .rTimelineHead {
       margin-bottom: 5px;
     }
     .wb-studio .dStudio .dPinned .rPlotWrap {
@@ -1081,7 +1074,7 @@
       --tg: 8px;
       padding: 5px 11px;
     }
-    .wb-studio .dStudio .dPinned .cardhead {
+    .wb-studio .dStudio .dPinned .rTimelineHead {
       margin-bottom: 6px;
     }
     .wb-studio .dStudio .dPinned .rPlotWrap {
@@ -1304,41 +1297,21 @@
       font-size: 16px;
     }
   }
-
-  .wb-studio .review-toolbar { display:flex; gap:0 12px; align-items:center; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--ui-line); }
-  .wb-studio .review-toolbar .rTabs { flex:1 1 auto; min-width:0; max-width:100%; overflow-x:auto; }
-  .wb-studio .review-toolbar .all { gap:7px; color:var(--ui-text-2); }
-  .wb-studio .review-toolbar .all[aria-pressed=true] { color:var(--ui-accent); }
-  .wb-studio .review-toolbar .row { margin-left:auto; }
-  .wb-studio .rBack span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
-  .wb-studio .rBack svg { width:20px; height:20px; }
-  .wb-studio .rNavigator { gap:0; background-color:var(--ui-surface); padding:0; }
-  .wb-studio .rNavigator .review-stepper__arrow { display:grid; place-items:center; width:34px; min-height:36px; border:none; color:var(--ui-text-2); border-radius:9px; }
-  .wb-studio .rNavigator a:hover { background-color:var(--ui-hover); }
-  .wb-studio .rNavigator .review-stepper__pick { border-radius:0; padding:0 9px; }
-  .wb-studio .rSummaryName h1 a:hover { color:var(--ui-accent) }
-  .wb-studio .rReviewHeader { gap:14px; flex-wrap:wrap }
-  .wb-studio .rReviewActions { flex-wrap:wrap; max-width:100%; }
-  .wb-studio .rReviewActions .cSave { width:35px; height:35px; }
+  .wb-studio .review-toolbar { display:flex; align-items:center; gap:0 12px; border-bottom:1px solid var(--ui-line); }
+  .wb-studio .review-toolbar .ui-tabs { flex:1 1 auto; min-width:0; border-bottom:0; }
   .wb-studio .rMetricCell { overflow:hidden }
   .wb-studio .rMetricCell .rSpark { width:clamp(46px,4vw,82px); height:25px; position:absolute; right:22px; top:calc(50% - 13px); opacity:.92; }
   .wb-studio .rMetricCell strong { position:relative; z-index:1; }
-  .wb-studio .rMetricCell:has(.change) .rSpark {display:none}
-  .wb-studio .rReviewActions .cSave svg { width:17px; height:17px }
+  .wb-studio .rMetricCell:has(.ui-delta) .rSpark {display:none}
   .wb-studio .rReview .rPageFilter { flex-wrap:wrap }
   .wb-studio .rReview .cDialogHead strong,.wb-studio .rReview .cThreadList b { overflow:hidden; text-overflow:ellipsis }
-  .wb-studio .saleBasis, .wb-studio .reportStudio .review-report { margin-top:12px; }
-  .wb-studio .saleBasis { font-size:13px; color:var(--ui-text-2); line-height:1.55; }
   .wb-studio .studioToast {position:fixed; z-index:25; left:50%; transform:translateX(-50%); bottom:86px; background:var(--ui-raised); padding:12px 20px; border:1px solid var(--wb-border); border-radius:12px; box-shadow:0 6px 26px #0002; }
   .studioEvidence .review-evidence-panel { width:100%; max-height:60dvh; overflow:auto; }
-  @media (max-width:1280px){ .wb-studio .rMetricCell .rSpark { display:none } }
-  @media (max-width:900px){ .wb-studio .review-toolbar .rTabs { flex-basis:100% } .wb-studio .rReviewActions {gap:6px} }
-  @media (max-width:600px){
-    .wb-studio .rReviewActions .btn { flex:1 0 auto; padding:7px; }
-    .wb-studio .rReviewActions .cSave { margin-inline-start:auto; }
-    .wb-studio .rReviewActions { width:100%; }
-    .wb-studio .review-toolbar .rTabs { white-space:nowrap; scrollbar-width:thin; }
+  @media (max-width:885px){
+    .wb-studio .review-toolbar { flex-wrap:wrap; border-bottom:0; }
+    .wb-studio .review-toolbar .ui-tabs { flex-basis:100%; border-bottom:1px solid var(--ui-line); margin-bottom:8px; }
   }
+  @media (max-width:1280px){ .wb-studio .rMetricCell .rSpark { display:none } }
 
   .wb-studio .studioFan {
     min-width: 0; display: inline-flex; gap: 5px; align-items: center; color: var(--ui-text); max-width: 100%;

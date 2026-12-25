@@ -1,12 +1,11 @@
 import { Fragment, memo, useRef, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
-import { RowGlide } from "@agency_hub_core/ui";
+import { Badge, Button, IconButton, RowGlide, Select, StatusDot } from "@agency_hub_core/ui";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import { noteParts } from "@/shared/reportNotes";
 import { reviewAhead } from "@/shared/reviewRead";
 import type { TeamNorms } from "@/shared/shiftNorms";
-import { Badge } from "@/shared/ui/ui";
 import { day, duration, fmt, money, pct, secs } from "@/shared/format";
 import { journalDates, qualityFlags, type JournalItem } from "./salesDays";
 import { changeOrder, journalOrder, type SortKey } from "./journalOrder";
@@ -76,7 +75,7 @@ const JournalLine = memo(function JournalLine({
     <div className={"dailyShift" + (noted ? " dailyShift--noted" : "")} role="listitem" {...reviewAhead(s.userId, s.startedAt, s.ongoing)}>
       <button className="dsPerson" onClick={details} title={"Открыть разбор смены"} aria-label={"Разбор смены · " + words}>
         <span className="dsLabel">
-          {s.ongoing && <i className="dot mint" />}
+          {s.ongoing && <StatusDot tone="success" />}
           {!personal ? s.personName : dates}
         </span>
         <small title={labels}>
@@ -219,9 +218,9 @@ export function HomeJournal({
     })
     .slice(0, limit);
   return (
-    <section className="dailyJournal card" id="home-journal" aria-label="Журнал смен" tabIndex={-1}>
+    <section className="ui-card dailyJournal" id="home-journal" aria-label="Журнал смен" tabIndex={-1}>
       <header>
-        <h2>
+        <h2 className="ui-card__title flex items-center gap-2">
           Журнал смен <Badge>{filtered ? marked.length + " из " + items.length : items.length}</Badge>
         </h2>
         {status}
@@ -243,14 +242,10 @@ export function HomeJournal({
           </button>
         )}
         {list.length > peek && (
-          <button
-            className="all dsAll"
-            onClick={() => expand(!full)}
-            aria-expanded={full}
-          >
+          <Button size="sm" variant="ghost" className="dsAll" aria-expanded={full} onClick={() => expand(!full)}>
             {full ? "Свернуть" : list.length > portion ? "Развернуть" : filtered || caption ? "Показать все" : "Все смены"}
-            {full ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </button>
+            {full ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </Button>
         )}
       </header>
       {note && <p className="dailyNote">{note}</p>}
@@ -290,25 +285,14 @@ export function HomeJournal({
             ))}
           </div>
           <div className="dsSortSmall">
-            <select
-              aria-label="Сортировка смен"
-              className="rSelect"
-              onChange={(e) => order(e.target.value as SortKey)}
-              value={sort}
-            >
+            <Select aria-label="Сортировка смен" onChange={(e) => order(e.target.value as SortKey)} value={sort}>
               {headers.map(([k, t]) => (
                 <option key={k} value={k}>
                   {k === "date" ? "По дате" : t}
                 </option>
               ))}
-            </select>
-            <button
-              className="iconbtn"
-              title={ascending ? "По убыванию" : "По возрастанию"}
-              onClick={() => order(sort)}
-            >
-              <Arrow size={15} />
-            </button>
+            </Select>
+            <IconButton size="sm" icon={Arrow} label={ascending ? "По убыванию" : "По возрастанию"} onClick={() => order(sort)} />
           </div>
           <RowGlide of={lines} order={visible.map(({ x }) => x.key).join()} />
           <div role="list" ref={lines}>
@@ -322,21 +306,22 @@ export function HomeJournal({
                 {visible.length} из {list.length}
               </span>
               {limit < list.length && (
-                <button className="all" onClick={() => update({ journalRows: String(limit + portion) })}>
+                <Button size="sm" variant="ghost" onClick={() => update({ journalRows: String(limit + portion) })}>
                   Показать ещё {Math.min(list.length - limit, portion)}
-                  <ChevronDown size={15} />
-                </button>
+                  <ChevronDown size={16} />
+                </Button>
               )}
-              <button
-                className="all"
+              <Button
+                size="sm"
+                variant="ghost"
                 onClick={() => {
                   expand(false);
                   document.getElementById("home-journal")?.scrollIntoView({ block: "start" });
                 }}
               >
                 Свернуть
-                <ChevronUp size={15} />
-              </button>
+                <ChevronUp size={16} />
+              </Button>
             </div>
           )}
         </>
