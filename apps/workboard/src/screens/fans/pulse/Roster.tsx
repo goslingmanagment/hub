@@ -93,7 +93,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     : taskState === "conflict" ? "Перенос за срок" : taskState === "ended" ? "Срок истёк"
     : taskState === "paused" ? "Очередь на паузе"
     : task && taskState === "deferred" ? "С " + when(task.notBefore)
-    : task && !r.shift ? "В задании · " + elapsed(asOf, task.addedAt)
+    : task ? "В задании · " + elapsed(asOf, task.addedAt)
     : r.stopAt ? "Сверить · " + when(r.stopAt)
     : timing ? timing : r.reminder ? when(r.reminder.due)
     : r.teamDate?.schedule ? "Команда · " + day(r.teamDate.schedule.day)
@@ -167,7 +167,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
 
 type Section = ReturnType<typeof pulsePriorityGroup>;
 const sectionTitles: Record<Section, string> = {
-  quietWhales: "Киты без переписки 5+ дней", focus: "Реактивация",
+  quietWhales: "Киты без переписки 5+ дней", focus: "Реактивация", priorityReview: "Пауза от 7 дней · в приоритете",
   hour: "Входящие за последний час", day: "Входящие 1–24 ч назад",
   earlier: "Ждут ответа сутки и дольше", review: "Важные проверки",
   due: "Срок наступил за последние 24 ч", routine: "Остальные проверки",

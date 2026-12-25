@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { FanPulsePages } from "@agency_hub_core/contracts";
+import { pulseNeedsReview } from "@agency_hub_core/shared";
 import { carryParams } from "@/shared/links";
 import { part } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
@@ -323,8 +324,9 @@ function Board({ params, view, board, unmarked, mask, user }: {
   const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
   const row = asked ? rows[index] : undefined;
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
-  const movedTo = view === "shift" && missing && visible(missing) && !missing.shift && (missing.lane === "answer" || missing.lane === "check")
-    ? missing.lane : undefined;
+  const movedTo = view === "shift" && missing && visible(missing)
+    ? missing.lane === "answer" ? "answer" : pulseNeedsReview(missing) ? "check" : undefined
+    : undefined;
   const elsewhere = useMemo(() => {
     if (!key) return [];
     const shown = new Set(rows);
@@ -425,7 +427,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
             <option value="" disabled>
               Ещё группы
             </option>
-            {extra.map((v) => (
+            {extra.filter((v) => v !== "reconnect" || view === v || size(v) !== remaining).map((v) => (
               <option key={v} value={v}>
                 {groups[v].label} · {size(v)}
               </option>
@@ -446,7 +448,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
             <h2>
               {groups[view].label} <small aria-live="polite">{rows.length}</small>
             </h2>
-            {view === "shift" && (
+            {view === "shift" && shiftTotal > 0 && (
               <div className="fp-progress">
                 Просмотрено{" "}
                 <b>
@@ -507,7 +509,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
               {fields.state[1][key]} · {receipts[key]}</button>)}
           </div>}
         {view === "reconnect" && <div className="fp-frozen">
-          Здесь чаты без дополнительных проверок. Давние чаты с наступившим сроком смотрите в «На смену» → «Давние 90+ д».
+          Здесь видны и те диалоги из «На смену», которые вы просмотрели или отложили. Давние чаты для сверки есть в «Проверить» → «Давние 90+ д».
         </div>}
         {view === "planned" && <div className="fp-frozen">
           Назначенные проверки видны всем, кто работает со страницей. После проверки снимите дату или выберите новую.
@@ -538,15 +540,17 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {hint && <div className="fp-frozen" role="status">{hint}</div>}
         <div ref={list} className="fp-list">
           {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
-            rows={rows} shownTo={shownTo} groupByPriority={view === "shift" || view === "answer"} asOf={board.asOf} frozen={frozen}
+            rows={rows} shownTo={shownTo} groupByPriority={view === "shift" || view === "answer" || view === "check"} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!rows.length && (
             <div className="fp-blank">
               {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли"
-                : view !== "shift" ? "В этой группе пока пусто" : done ? "Все диалоги смены просмотрены" : "Пока нет чатов для реактивации"}
+                : view !== "shift" ? "В этой группе пока пусто" : done ? "Все диалоги смены просмотрены" : "Пока нет чатов, готовых к реактивации"}
               {narrowed ? (
                 <button onClick={() => select(view)}>Сбросить условия</button>
+              ) : view === "shift" && size("check") > 0 ? (
+                <button onClick={() => select("check")}>Перейти к проверкам · {size("check")}</button>
               ) : (
                 view !== "all" && <button onClick={() => select("all")}>Все видимые</button>
               )}

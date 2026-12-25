@@ -443,8 +443,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       || base.reason === "boundary" || base.reason === "space" || base.reason === "paused"
       || !!queue && pulseTaskState(queue.timing, now) !== "ready");
     const result = teamCheck(skipTopic ? 0 : teamDue, w, base);
-    // Age is a filter, not a veto on the shift. A later review (e.g. after a campaign)
-    // gets the 90-day label only when the effective deadline has actually arrived.
+    // A later review (e.g. after a campaign) gets the 90-day label only at its effective deadline.
     const oldReview = timing?.stage === "backlog" && result.lane === "check" && !!result.nextCheck && ms(result.nextCheck) <= now;
     const contact = result.window && result.reason !== "promise"
       && (oldReview || result.reason !== "fundraiser" && ms(result.nextCheck) === clock.due) ? timing : undefined;
@@ -462,7 +461,6 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       action.lane = "check";
       action.reason = "question";
     }
-    action.shift = pulseOnShift({ ...action, lastIn: row.lastIn, lastOut: row.lastOut, otherContact }, now);
     const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
       && !!outgoing && !w.partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
         && clock.due <= now && tip <= now - 7 * DAY
@@ -472,6 +470,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
     const reconnect = (action.lane === "personal" || action.lane === "return") && !context.held && !context.caution
       && contact?.stage !== "watch"
       && !fundraiser?.afterDialogue && (!!cue || verifiedTopic || !!contact && !context.questions.length);
+    action.shift = pulseOnShift({ ...action, reconnect, lastIn: row.lastIn, lastOut: row.lastOut, otherContact }, now);
     // A mass send or the clock ticking cannot unmark a reviewed chat. A new personal message,
     // edited tail, payment, task, restriction or expired deadline can.
     const version = createHash("sha256").update(JSON.stringify([

@@ -1,5 +1,5 @@
 import type { FanPulsePage } from "@agency_hub_core/contracts";
-import { millsToDollarsNumber, pulseAccessPending, pulseRecentConversation, pulseRecentlyDue, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
+import { millsToDollarsNumber, pulseAccessPending, pulseNeedsReview, pulseRecentConversation, pulseRecentlyDue, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, millis, readyToWrite, subject, teamWroteLast, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
@@ -25,7 +25,7 @@ export function filtered(r: Row, f: Filters, marks: Marks) {
   if (f.mine !== "any" && !!r.lastByMe !== (f.mine === "yes")) return false;
   if (f.state === "urgent" && !r.needsAttention) return false;
   if (f.state === "ready" && !r.reconnect) return false;
-  if (f.state === "review" && (readyToWrite(r) || !["return", "personal", "check"].includes(r.lane))) return false;
+  if (f.state === "review" && !pulseNeedsReview(r)) return false;
   if (f.state === "pending" && !r.metrics.pendingSince) return false;
   if (f.state === "fundraiser" && !r.fundraiser?.afterDialogue) return false;
   if (f.state === "sent" && r.dispatch === "none") return false;
@@ -93,7 +93,7 @@ function roster(now: number) {
 const decisions = [
   ["Все", () => true],
   ["К контакту", readyToWrite],
-  ["Проверить", (r: Row) => !readyToWrite(r) && ["check", "personal", "return"].includes(r.lane)],
+  ["Проверить", pulseNeedsReview],
   ["Уже писали", (r: Row) => r.lane === "hold" && ["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
   ["Пауза", (r: Row) => r.lane === "hold" && !["confirmed", "post", "repeat", "question", "fundraiser", "ourOffer"].includes(r.reason)],
   ["Наблюдать", (r: Row) => r.lane === "wait" || r.lane === "archive"],
@@ -106,15 +106,12 @@ const changes = [
   ["Есть пробел", (r: Row) => r.review?.checkpoint?.first === "ambiguous"],
 ] as const;
 const oldChat = (r: Row) => r.contact?.stage === "backlog";
-const shift = (now: number) => [
+const shift = [
   ["Все", () => true],
   ["Киты", whale],
-  ["Важные", (r: Row) => r.needsAttention],
-  ["Давние 90+ д", oldChat, "Срок проверки наступил. Фан не писал и не платил 90 дней или дольше. Сверьте переписку перед контактом."],
-  ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
+  ["Вернуть", (r: Row) => r.lane === "return"],
+  ["Личное", (r: Row) => r.lane === "personal"],
   ["Пауза 7+ д", (r: Row) => r.contact?.stage === "priority"],
-  ["Без ответа", (r: Row) => r.reason === "missedReply"],
-  ["Срок прошёл 30+ д назад", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now - 30 * 86_400_000],
 ] as const;
 const taskConflict = (r: Row, now: number) => ["conflict", "ended"].includes(pulseTaskState(r.queue?.timing, now));
 const paused = (now: number) => [
@@ -136,8 +133,7 @@ const assignments = (now: number) => [
   ["Приостановлены", (r: Row) => r.queue?.timing?.paused === true],
 ] as const;
 
-/** Include every newly due chat, then split the rest over sixty Moscow days.
- * The rotation is a convenience for manual review and never gates the shift. */
+/** Include every newly due chat, then split the rest over sixty Moscow days. */
 export function dailyBacklog(page: string, now: number) {
   const day = Math.floor((now + 3 * 3_600_000) / 86_400_000);
   const offset = [...page].reduce((n, c) => (n * 31 + c.charCodeAt(0) * 17) % 60, 0);
@@ -145,22 +141,26 @@ export function dailyBacklog(page: string, now: number) {
 }
 const checks = (page: string, now: number) => [
   ["Все", () => true],
+  ["Киты", whale],
+  ["Важные", (r: Row) => r.needsAttention],
+  ["Срок наступил", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now],
   ["Переписка за 24 ч", (r: Row) => pulseRecentConversation(r, now), "Фан или команда писали за последние сутки. Сверьте статус чата перед ответом."],
-  ["Давние 90+ д", oldChat],
-  ["Сегодня из 90+", dailyBacklog(page, now), "Здесь чаты со сроком за последние сутки и часть давних чатов по очереди. Весь список есть в «На смену» → «Давние 90+ д»."],
+  ["Без ответа", (r: Row) => r.reason === "missedReply"],
+  ["Давние 90+ д", oldChat, "Срок проверки наступил. Фан не писал и не платил 90 дней или дольше. Сверьте переписку перед контактом."],
+  ["Сегодня из 90+", dailyBacklog(page, now), "Здесь чаты со сроком за последние сутки и часть давних чатов по очереди. Весь список есть в фильтре «Давние 90+ д»."],
   ["Архив без даты", (r: Row) => r.reason === "history" && !r.nextCheck],
   ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],
   ["Нужна тема", (r: Row) => !r.reconnect && (r.lane === "return" || r.lane === "personal")],
-  ["Без ответа", (r: Row) => r.reason === "missedReply"],
-  ["Срок наступил", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now],
-  ["Вне смены", (r: Row) => !r.shift],
+  ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
+  ["Пауза 7+ д", (r: Row) => r.contact?.stage === "priority"],
+  ["Срок прошёл 30+ д назад", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now - 30 * 86_400_000],
 ] as const;
 const afterGoal = [
   ["Все", () => true],
-  ["Пора писать", (r: Row) => r.lane === "answer" || r.shift && r.reconnect],
-  ["Проверить", (r: Row) => r.shift && !readyToWrite(r)],
-  ["Пауза", (r: Row) => !r.shift && r.lane === "hold"],
-  ["Наблюдать", (r: Row) => !r.shift && r.lane !== "hold" && r.lane !== "answer"],
+  ["Пора писать", readyToWrite],
+  ["Проверить", pulseNeedsReview],
+  ["Пауза", (r: Row) => r.lane === "hold"],
+  ["Наблюдать", (r: Row) => r.lane === "wait" || r.lane === "archive"],
 ] as const;
 const access = [
   ["Все", () => true],
@@ -191,7 +191,7 @@ export function segmentsFor(view: Collection, platform?: FanPulsePage["platform"
   if (view === "risk") return radar;
   if (view === "cohort" || view === "reviewed") return changes;
   if (view === "whaleRisk" || view === "whales") return decisions;
-  if (view === "shift") return shift(now);
+  if (view === "shift") return shift;
   if (view === "pause") return paused(now);
   if (view === "tasks" || view === "mine") return assignments(now);
   if (view === "check") return checks(page, now);

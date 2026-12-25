@@ -80,13 +80,17 @@ export function Segments({ view, segments, rows, active, onChange }: {
   view: Collection; rows: Row[]; active: number; onChange: (i: number) => void;
 }) {
   const [explain, show] = useState(false);
-  const items = useMemo(() => segments.map(([name, matches]) => ({
-    name, count: rows.reduce((n, row) => matches(row) ? n + 1 : n, 0),
-  })), [segments, rows]);
+  const items = useMemo(() => segments.map(([name, matches], index) => ({
+    name, index, count: rows.reduce((n, row) => matches(row) ? n + 1 : n, 0),
+  })).filter(({ index, count }) => {
+    if (index === active || index === 0) return true;
+    if (view === "shift") return count > 0 && count < rows.length;
+    return view !== "check" || count > 0;
+  }), [segments, rows, active, view]);
   if (!items.length) return null;
   return (
     <div className="fp-cuts fp-segments" role="group" aria-label={view === "risk" ? "Сигналы" : "Аудитория"}>
-      {items.map(({ name, count }, i) => (
+      {view === "shift" && items.length === 1 ? <small>Без входящих и проверок</small> : items.map(({ name, count, index: i }) => (
         <button key={name} onClick={() => onChange(i)} aria-pressed={active === i} disabled={!count && i !== 0}>
           {name} <b>{count}</b>
         </button>
@@ -95,11 +99,10 @@ export function Segments({ view, segments, rows, active, onChange }: {
       {view === "shift" && <button className="fp-why" onClick={() => show(true)}><CircleHelp size={15} />Как устроен приоритет</button>}
       {explain && view === "shift" && <Modal title="Как устроен приоритет" onClose={() => show(false)}>
         <div className="fp-explain">
-          <p>Сначала показываем <b>китов, с которыми не переписывались пять суток или дольше</b>. Чем дольше фан не писал, тем выше его чат.</p>
-          <p>Дальше идут чаты «Пора написать», ранее активные фаны после паузы от семи дней и остальные проверки.</p>
-          <p>Чаты из вкладки <b>«Ответить»</b> сюда не попадают. Если фан или команда писали за последние сутки, ищите проверки во вкладке <b>«Проверить»</b> → «Переписка за 24 ч». Назначенные проверки остаются здесь, когда наступает срок.</p>
-          <p>Учитываем и личные сообщения команды на других доступных страницах. Массовые рассылки не прерывают паузу.</p>
-          <p>При одинаковой срочности и типе задачи выше киты. Затем сравниваем траты за 30 дней и за всё время.</p>
+          <p>В «На смену» попадают только чаты, где уже пора возобновить разговор и не нужна предварительная проверка.</p>
+          <p>Сначала идут <b>киты без переписки от пяти суток</b>. Чем дольше фан не писал, тем выше его чат. При равном приоритете сравниваем траты за 30 дней, затем за всё время.</p>
+          <p>Учитываем личные сообщения команды и на других доступных страницах. Рассылки не прерывают паузу.</p>
+          <p>Входящие ждут во вкладке <b>«Ответить»</b>. Если нужно сверить тему, заказ или договорённость, откройте <b>«Проверить»</b>. Там же появятся назначенные проверки, когда наступит срок.</p>
         </div>
       </Modal>}
       {explain && view === "risk" && <Modal title="Кого стоит проверить" onClose={() => show(false)}>
