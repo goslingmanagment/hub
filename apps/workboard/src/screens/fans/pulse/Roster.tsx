@@ -17,7 +17,7 @@ type Props = {
   pageLabel: string;
   rows: Row[];
   shownTo: number;
-  shift: boolean;
+  groupByPriority: boolean;
   picked: number;
   asOf: string;
   mask: boolean;
@@ -173,7 +173,7 @@ const sectionTitles: Record<Section, string> = {
   due: "Срок наступил за последние 24 ч", routine: "Остальные проверки",
   backlog: "Давние 90+ д · срок наступил",
 };
-type SectionHeader = { section: Section; count: number; answers: number };
+type SectionHeader = { section: Section; count: number };
 
 /** Counts are for the entire filtered queue, even when only its first part is on screen. */
 function sectionStarts(rows: Row[], now: number) {
@@ -182,16 +182,15 @@ function sectionStarts(rows: Row[], now: number) {
   for (const row of rows) {
     const section = pulsePriorityGroup(row, now);
     if (current?.section !== section) {
-      current = { section, count: 0, answers: 0 };
+      current = { section, count: 0 };
       starts.set(row.member, current);
     }
     current.count++;
-    if (row.lane === "answer") current.answers++;
   }
   return starts;
 }
 
-type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy" | "shownTo" | "shift"> & { starts: ReturnType<typeof sectionStarts> | null };
+type GroupProps = Omit<Props, "sort" | "reverse" | "sortBy" | "shownTo" | "groupByPriority"> & { starts: ReturnType<typeof sectionStarts> | null };
 
 /** The last lines are made a group at a time: a message changes one group, not the whole list. */
 const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, starts, ...props }: GroupProps) {
@@ -208,10 +207,6 @@ const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, starts
             <strong>{sectionTitles[header.section]}</strong>
             <span>{header.count}</span>
             {header.section === "quietWhales" && header.count > 1 && <small>Сначала те, кто дольше не писал</small>}
-            {header.answers > 0 && header.answers < header.count && <>
-              <small>Ответить · {header.answers}</small>
-              <small>Проверить · {header.count - header.answers}</small>
-            </>}
           </div>
         </td>
       </tr>}
@@ -222,7 +217,7 @@ const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, starts
   })}</tbody>;
 });
 
-export function Roster({ rows, shownTo, shift, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
+export function Roster({ rows, shownTo, groupByPriority, picked, sort, reverse, sortBy, open, mark, ...props }: Props) {
   // Moving through the reader changes two rows. Their actions still need the latest queue and filters.
   const current = useRef({ open, mark });
   useLayoutEffect(() => { current.current = { open, mark }; }, [open, mark]);
@@ -230,8 +225,8 @@ export function Roster({ rows, shownTo, shift, picked, sort, reverse, sortBy, op
     open: (row) => current.current.open(row),
     mark: (row, value) => current.current.mark(row, value),
   }), []);
-  const starts = useMemo(() => shift && sort === "priority" ? sectionStarts(rows, Date.parse(props.asOf)) : null,
-    [shift, sort, rows, props.asOf]);
+  const starts = useMemo(() => groupByPriority && sort === "priority" ? sectionStarts(rows, Date.parse(props.asOf)) : null,
+    [groupByPriority, sort, rows, props.asOf]);
   const groups = useMemo(() => Array.from({ length: Math.ceil(Math.min(rows.length, shownTo) / FAN_PULSE_PREVIEW_BATCH) }, (_, i) => {
     const start = i * FAN_PULSE_PREVIEW_BATCH;
     return { start, batch: rows.slice(start, Math.min(shownTo, start + FAN_PULSE_PREVIEW_BATCH)) };

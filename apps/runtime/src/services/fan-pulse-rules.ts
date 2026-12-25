@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FanPulseMetrics, FanPulseRow } from "@agency_hub_core/contracts";
 import { fanAccountState, type PulseAccount, type PulseEvent, type PulseMember, type PulsePayment, type PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseTaskState, SPENDER_TIERS } from "@agency_hub_core/shared";
+import { millsFromDollars, millsToDollarsNumber, millsToNumber, pulseOnShift, pulseTaskState, SPENDER_TIERS } from "@agency_hub_core/shared";
 import { readContext, type PulseContext } from "./fan-pulse-context.ts";
 import { findPulseCue } from "./fan-pulse-cues.ts";
 import { contactClock, contactStatus, type ContactClock } from "./fan-pulse-contact.ts";
@@ -462,6 +462,7 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       action.lane = "check";
       action.reason = "question";
     }
+    action.shift = pulseOnShift({ ...action, lastIn: row.lastIn, lastOut: row.lastOut, otherContact }, now);
     const verifiedTopic = !!saved && !saved.review.changed && !saved.review.expired && !saved.facts.guarded
       && !!outgoing && !w.partial && (action.lane === "personal" && saved.facts.kind === "topic" && saved.facts.checkpoint?.outcome === "care"
         && clock.due <= now && tip <= now - 7 * DAY

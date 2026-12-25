@@ -1,5 +1,5 @@
 import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
-import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulseOnShift, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoFanAvatar, demoPageAvatar } from "../avatars.ts";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
@@ -92,7 +92,7 @@ function example(page: string, now: Date) {
     };
   });
   for (const row of rows) {
-    // Both an answer and a task that needs checking in the first hour of the shift.
+    // Two current conversations, one for replies and the other for manual review.
     if (row.member === 2 || row.member === 14) {
       row.lastIn = row.metrics.pendingSince = at(0);
       row.lastOut = at(1);
@@ -167,7 +167,10 @@ function example(page: string, now: Date) {
     }
   }
   for (const row of rows) {
-    if (row.shift) row.priority = pulsePriority({ ...row, score: row.priority }, row.seenAt, now.getTime());
+    if (row.shift) {
+      row.shift = pulseOnShift(row, now.getTime());
+      row.priority = pulsePriority({ ...row, score: row.priority }, row.seenAt, now.getTime());
+    }
   }
   return rows;
 }
@@ -313,7 +316,7 @@ export const fanPulseHandlers: DemoHandlers = {
     const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
     if (!row?.hasChat) return demoError(404, "not_found", "No such member");
     const lines = conversation(row);
-    // The first conversation on shift spans two slices so the reader can go back across a day boundary.
+    // The first reply spans two slices so the reader can go back across a day boundary.
     if (row.member === 2) {
       const earlier = [
         "Did you ever find that photo of the lighthouse?",

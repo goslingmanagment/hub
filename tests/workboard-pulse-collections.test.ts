@@ -24,7 +24,7 @@ function originalCompare(key: Sort) {
     if (key === "author") return millis(b.lastByMe) - millis(a.lastByMe);
     if (key === "priority") {
       if (a.priority !== b.priority) return b.priority - a.priority;
-      const recent = (row: Row) => row.shift ? row.metrics.spend30Mills : 0;
+      const recent = (row: Row) => row.shift || ["answer", "check"].includes(row.lane) ? row.metrics.spend30Mills : 0;
       if (recent(a) !== recent(b)) return recent(b) - recent(a);
     }
     return b.grossMills - a.grossMills || a.member - b.member;
@@ -35,7 +35,11 @@ function originalCollections(rows: Row[], marks: Marks, asOf: string) {
   const tipsFrom = millis(asOf) - 7 * 86_400_000;
   const current = rows.filter(visible);
   const paused = (r: Row) => marks.get(markKey(r)) === "later";
-  const focus = current.filter((r) => r.shift && !marks.has(markKey(r))).sort(originalCompare("priority"));
+  const focus = current.filter((r) => {
+    if (!r.shift || r.lane === "answer" || marks.has(markKey(r))) return false;
+    if (r.nextCheck && r.nextCheck <= asOf) return true;
+    return [r.lastIn, r.lastOut, r.otherContact?.at].every(t => !t || millis(asOf) - millis(t) >= 24 * HOUR);
+  }).sort(originalCompare("priority"));
   const frozen = rows.filter((r) => r.review?.checkpoint);
   const due = millis(asOf) + 2 * 86_400_000;
   return {

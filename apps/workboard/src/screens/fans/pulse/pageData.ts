@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, replaceEqualDeep, useQuery, type InfiniteData } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import type { FanPulseCounts, FanPulseHistory, FanPulseList, FanPulsePreview } from "@agency_hub_core/contracts";
+import type { FanPulseHistory, FanPulseList, FanPulsePreview } from "@agency_hub_core/contracts";
 import { fanPulseListBuilder, fanPulsePreviewsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { useAnswer } from "@/shared/rows/useBuilt";
@@ -61,14 +61,10 @@ export function useLastLines(pageLabel: string, members: number[]) {
   return { lines, failed: read.isError, loading: read.isPending };
 }
 
-/**
- * The list of a page and the queue on screen: the one in the address (`requested`), with none «На смену», or everyone when
- * nobody is on it (`known`: the directory's counts, before the list itself comes).
- */
-export function usePulseDesk(pageLabel: string, known: FanPulseCounts | undefined, requested: Collection | undefined) {
+/** Stay on the selected queue even when the last candidate leaves for a live conversation. */
+export function usePulseDesk(pageLabel: string, view: Collection = "shift") {
   const { data: board, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, { pageLabel });
   const groups = useMemo(() => (board ? collections(board.rows, board.asOf) : undefined), [board]);
   const figures = useMemo(() => (board && groups ? figuresOf(board, groups) : undefined), [board, groups]);
-  const view: Collection = requested ?? ((figures?.counts ?? known)?.shift === 0 ? "all" : "shift");
   return { view, board, groups, figures, error, pending, fetching, refetch };
 }

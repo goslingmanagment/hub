@@ -1,5 +1,5 @@
 import type { FanPulsePage } from "@agency_hub_core/contracts";
-import { millsToDollarsNumber, pulseAccessPending, pulseRecentlyDue, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
+import { millsToDollarsNumber, pulseAccessPending, pulseRecentConversation, pulseRecentlyDue, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, millis, readyToWrite, subject, teamWroteLast, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
@@ -145,8 +145,9 @@ export function dailyBacklog(page: string, now: number) {
 }
 const checks = (page: string, now: number) => [
   ["Все", () => true],
+  ["Переписка за 24 ч", (r: Row) => pulseRecentConversation(r, now), "Фан или команда писали за последние сутки. Сверьте статус чата перед ответом."],
   ["Давние 90+ д", oldChat],
-  ["Сегодня из 90+", dailyBacklog(page, now)],
+  ["Сегодня из 90+", dailyBacklog(page, now), "Здесь чаты со сроком за последние сутки и часть давних чатов по очереди. Весь список есть в «На смену» → «Давние 90+ д»."],
   ["Архив без даты", (r: Row) => r.reason === "history" && !r.nextCheck],
   ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],
   ["Нужна тема", (r: Row) => !r.reconnect && (r.lane === "return" || r.lane === "personal")],
@@ -156,10 +157,10 @@ const checks = (page: string, now: number) => [
 ] as const;
 const afterGoal = [
   ["Все", () => true],
-  ["Пора писать", (r: Row) => r.shift && readyToWrite(r)],
+  ["Пора писать", (r: Row) => r.lane === "answer" || r.shift && r.reconnect],
   ["Проверить", (r: Row) => r.shift && !readyToWrite(r)],
   ["Пауза", (r: Row) => !r.shift && r.lane === "hold"],
-  ["Наблюдать", (r: Row) => !r.shift && r.lane !== "hold"],
+  ["Наблюдать", (r: Row) => !r.shift && r.lane !== "hold" && r.lane !== "answer"],
 ] as const;
 const access = [
   ["Все", () => true],

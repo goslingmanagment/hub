@@ -8,8 +8,22 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const ms = (value: string | null) => (value ? Date.parse(value) : 0);
 
+type Conversation = Pick<WbPulseFan, "lastIn" | "lastOut"> & { otherContact?: WbPulseDoc["otherContact"] | undefined };
+
+/** Personal messages only. A broadcast, a payment or an online signal does not restart this window. */
+export function pulseRecentConversation(row: Conversation, now: number) {
+  return Math.max(ms(row.lastIn), ms(row.lastOut), ms(row.otherContact?.at ?? null)) > now - DAY;
+}
+
+/** Replies have their own queue. A check in a live conversation stays in «Проверить»,
+ * unless a specific review date has already arrived. Never promote a deferred row. */
+export function pulseOnShift(row: Conversation & Pick<WbPulseFan, "shift" | "lane" | "nextCheck">, now: number) {
+  if (!row.shift || row.lane === "answer") return false;
+  return !pulseRecentConversation(row, now) || (!!row.nextCheck && ms(row.nextCheck) <= now);
+}
+
 /** What the queues ask of a row. */
-export type WbPulseQueued = Pick<WbPulseFan, "account" | "access" | "shift" | "reconnect" | "lane" | "reason" | "signal" | "hasChat" | "grossMills" | "fundraiser"
+export type WbPulseQueued = Conversation & Pick<WbPulseFan, "account" | "access" | "shift" | "reconnect" | "lane" | "reason" | "signal" | "hasChat" | "grossMills" | "fundraiser"
   | "review" | "important" | "lastByMe" | "teamDate" | "nextCheck" | "recentReturn" | "caution" | "dispatch" | "lastTip" | "queue">;
 
 const visible = (r: WbPulseQueued) => r.account === "seen";
@@ -21,7 +35,7 @@ const seen = (test: InQueue): InQueue => (row, now) => visible(row) && test(row,
 /** The queues of Workboard's «Пульс» (screens/fans/pulse/model.ts `collections`) as filters of a finished row: they group
  * what the rule decided and decide nothing. «Отложены» and «Просмотрено» are marks of a browser and are not here. */
 export const PULSE_QUEUES = {
-  shift: seen((r) => r.shift),
+  shift: seen(pulseOnShift),
   reconnect: seen((r) => r.reconnect),
   risk: seen(inRadar),
   answer: seen((r) => r.lane === "answer"),
@@ -59,11 +73,10 @@ export function pulseQueueCounts(rows: readonly WbPulseQueued[], now: number): R
   return Object.fromEntries(FAN_PULSE_QUEUES.map((name) => [name, rows.filter((r) => PULSE_QUEUES[name](r, now)).length])) as Record<WbPulseQueue, number>;
 }
 
-type Place = Pick<WbPulseFan, "priority" | "grossMills" | "member" | "shift"> & { metrics: Pick<WbPulseFan["metrics"], "spend30Mills"> };
+type Place = Pick<WbPulseFan, "priority" | "grossMills" | "member" | "shift" | "lane"> & { metrics: Pick<WbPulseFan["metrics"], "spend30Mills"> };
 
-/** Shift rows with equal priority go by recent spend, then lifetime spend.
- * Outside the shift the existing score and lifetime tie-break still apply. */
-const recentSpend = (row: Place) => row.shift ? row.metrics.spend30Mills : 0;
+/** Replies and checks keep their spend tie-break when they leave the reactivation list. */
+const recentSpend = (row: Place) => row.shift || row.lane === "answer" || row.lane === "check" ? row.metrics.spend30Mills : 0;
 export const comparePulsePriority = (a: Place, b: Place | WbPulsePosition["after"]) =>
   b.priority - a.priority || ("recent" in b ? b.recent : recentSpend(b)) - recentSpend(a) || b.grossMills - a.grossMills || a.member - b.member;
 
@@ -95,10 +108,9 @@ export function pulseAccessAt(access: WbPulseFan["access"], seenAt: string | nul
   return { ...access, signal: "online", signalAt: seenAt };
 }
 
-type ShiftFacts = Pick<WbPulseFan, "shift" | "lane" | "reason" | "lastIn" | "lastOut" | "needsAttention" | "reconnect"
+type ShiftFacts = Conversation & Pick<WbPulseFan, "shift" | "lane" | "reason" | "needsAttention" | "reconnect"
   | "grossMills" | "hasChat" | "historyPaused" | "access" | "nextCheck">
-  & { contact?: WbPulseDoc["contact"] | undefined; otherContact?: WbPulseDoc["otherContact"] | undefined;
-    metrics: Pick<WbPulseFan["metrics"], "pendingSince"> };
+  & { contact?: WbPulseDoc["contact"] | undefined; metrics: Pick<WbPulseFan["metrics"], "pendingSince"> };
 
 /** Five full days is the earliest ordinary contact review. A longer scheduled pause still wins.
  * The team can interrupt the silence on either page. The fan's own last message orders the remaining chats. */
@@ -121,7 +133,7 @@ export function pulseRecentlyDue(row: Pick<WbPulseFan, "nextCheck">, now: number
 export function pulsePriorityGroup(row: ShiftFacts, now: number) {
   const incoming = ms(row.lastIn);
   if (quietWhale(row, incoming, now)) return "quietWhales";
-  const pending = row.lane === "answer" || (row.lane === "check" && row.metrics.pendingSince && incoming > ms(row.lastOut));
+  const pending = row.lane === "answer" || (row.lane === "check" && !row.shift && row.metrics.pendingSince && incoming > ms(row.lastOut));
   if (pending && incoming > 0 && incoming <= now) {
     if (incoming > now - HOUR) return "hour";
     if (incoming > now - DAY) return "day";
@@ -134,13 +146,13 @@ export function pulsePriorityGroup(row: ShiftFacts, now: number) {
   return "routine";
 }
 
-// Separate the shift from the lower, continuous scores of deferred and unavailable chats.
+// Keep the priority order in each queue, including replies outside the shift.
 const shiftPriority = { quietWhales: 8000, focus: 7000, hour: 6000, day: 5000, earlier: 4000, review: 3000, due: 1500, routine: 1000, backlog: 900 };
 type PriorityFacts = ShiftFacts & Pick<WbPulseDoc, "score">
   & { metrics: Pick<WbPulseDoc["metrics"], "usualReplyMinutes"> };
 
 export function pulsePriority(row: PriorityFacts, seenAt: string | null, now: number): number {
-  if (row.shift) {
+  if (row.shift || row.lane === "answer" || (row.lane === "check" && pulseRecentConversation(row, now))) {
     const group = pulsePriorityGroup(row, now);
     // The top section has no upper bound. Its minute count uses the same fixed clock across a paged walk.
     if (group === "quietWhales") return shiftPriority[group] + Math.floor((now - ms(row.lastIn)) / 60_000);

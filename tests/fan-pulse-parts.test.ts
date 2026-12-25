@@ -8,7 +8,7 @@ import { millsFromDollars, PULSE_QUEUES, pulsePosition, pulsePriority, pulsePrio
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { pulseWalk } from "../apps/runtime/src/services/fan-pulse.ts";
-import { collections } from "../apps/workboard/src/screens/fans/pulse/model.ts";
+import { collections, compare } from "../apps/workboard/src/screens/fans/pulse/model.ts";
 import { pulseRow } from "./helpers/pulse-rule.ts";
 
 // A queue of «Пульс» in parts: whose the cursor is, and that a part's queues are the screen's own.
@@ -47,9 +47,12 @@ describe("the walk of a queue", () => {
     const fifthDay = fan(3, {});
     const returnChat = fan(4, { lane: "return", reason: "topic", reconnect: true, grossMills: whale - 1, lastIn: ago(14 * DAY) });
     const live = fan(5, { lane: "answer", reason: "newTurn", lastIn: ago(60_000), nextCheck: null, grossMills: whale * 3 });
-    const recentlyContacted = fan(6, { lastIn: ago(40 * DAY), otherContact: { at: ago(HOUR), author: null, pageLabel: "other" } });
+    const recentlyContacted = fan(6, { lastIn: ago(40 * DAY), nextCheck: null, otherContact: { at: ago(HOUR), author: null, pageLabel: "other" } });
     const rows = [live, recentlyContacted, returnChat, fifthDay, bigger, oldest];
-    expect(collections(rows, ago(0)).shift.rows.map(r => r.member)).toEqual([1, 2, 3, 4, 5, 6]);
+    const screen = collections(rows, ago(0));
+    expect(screen.shift.rows.map(r => r.member)).toEqual([1, 2, 3, 4]);
+    expect(screen.answer.rows).toEqual([live]);
+    expect(screen.check.rows).toContain(recentlyContacted);
     expect(pulsePriorityGroup(fifthDay, now)).toBe("quietWhales");
     for (const patch of [
       { lastIn: null }, { lastIn: ago(5 * DAY - 1) }, { lastOut: ago(5 * DAY - 1) }, { nextCheck: ago(-1) },
@@ -60,15 +63,15 @@ describe("the walk of a queue", () => {
     expect(first.rows).toEqual([oldest]);
     expect(oldest).toMatchObject({ lane: "check", reason: "fundraiser", reconnect: false });
     const { after } = pulsePosition(oldest, now);
-    expect(pulseSlice(rows, { queue: "shift", now, limit: 5, after }).rows).toEqual([bigger, fifthDay, returnChat, live, recentlyContacted]);
+    expect(pulseSlice(rows, { queue: "shift", now, limit: 5, after })).toEqual({ rows: [bigger, fifthDay, returnChat], matched: 4, more: false });
   });
 
-  it("keeps live turns ahead of old questions and walks identical sections across spend ties", () => {
+  it("keeps replies ordered outside the shift and walks identical sections across spend ties", () => {
     const ago = (ms: number) => new Date(now - ms).toISOString();
     const whale = SPENDER_TIERS[0].fromMills;
     const fan = (member: number, age: number, grossMills: number, spend30Mills: number, check = false) => {
       const row = {
-        member, grossMills, shift: true, account: "seen", needsAttention: true, reconnect: false,
+        member, grossMills, shift: false, account: "seen", needsAttention: true, reconnect: false,
         lane: check ? "check" : "answer", reason: check ? "order" : age >= DAY ? "waiting" : "newTurn",
         lastIn: ago(age), lastOut: ago(5 * DAY), metrics: { pendingSince: ago(4 * DAY), usualReplyMinutes: 10, spend30Mills },
       } as FanPulseRow;
@@ -84,12 +87,16 @@ describe("the walk of a queue", () => {
     const rows = [older, today, order, tie, lifetime, recent, returningWhale];
     expect([order, today, fan(7, DAY, 500, 500)].map((r) => pulsePriorityGroup(r, now))).toEqual(["hour", "day", "earlier"]);
     expect(pulsePriorityGroup({ ...order, lastOut: ago(0) }, now)).toBe("review");
-    const sorted = collections(rows, ago(0)).shift.rows;
-    expect(sorted.map((r) => r.member)).toEqual([8, 4, 5, 6, 3, 2, 1]);
-    expect(order.lane).toBe("check");
+    const screen = collections(rows, ago(0));
+    expect(screen.shift.rows).toEqual([]);
+    expect(pulseSlice(rows, { queue: "shift", now, limit: 5 }).matched).toBe(0);
+    expect(screen.check.rows).toEqual([order]);
+    const sorted = screen.answer.rows.sort(compare("priority"));
+    expect(sorted.map((r) => r.member)).toEqual([8, 4, 5, 6, 2, 1]);
+    expect(pulseSlice(rows, { queue: "all", now, limit: rows.length }).rows.map(r => r.member)).toEqual([8, 4, 5, 6, 3, 2, 1]);
     for (const [i, row] of sorted.entries()) {
       const { after } = pulsePosition(row, now);
-      expect(pulseSlice(rows, { queue: "shift", now, limit: rows.length, after }).rows).toEqual(sorted.slice(i + 1));
+      expect(pulseSlice(rows, { queue: "answer", now, limit: rows.length, after }).rows).toEqual(sorted.slice(i + 1));
     }
   });
 
