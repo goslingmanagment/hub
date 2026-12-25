@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fanPulseListSchema } from "@agency_hub_core/contracts";
-import { createFanslyPage, createModel, pulseFacts, pulseOperationAt, savePulseDate } from "@agency_hub_core/db";
+import {
+  contactEntries, contactRestriction, createFanslyPage, createModel, pulseFacts, pulseOperationAt, saveContact, savePulseDate,
+} from "@agency_hub_core/db";
 import { fanPulseListBuilder, fanPulsePreviewsBuilder, millsFromDollars } from "@agency_hub_core/shared";
 import type { HumanAuthPrincipal } from "../apps/runtime/src/services/auth.ts";
 import { peerWeekBounds } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
@@ -88,6 +90,35 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   expect(await setDay(1)).toBeNull();
   expect((await list()).rows[0]?.teamDate).toEqual({ revision: 2, schedule: null });
 
+  // Neither concurrent tabs nor an edited message can silently replace a decision. A reminder is private
+  // and a different slot from the shared date, even while the fan is waiting for a reply.
+  const otherReader = Number((await pool.query("insert into users (username,role) values ('pulse-second','owner') returning id")).rows[0].id);
+  const tail = (await list()).rows[0]!.tail!;
+  const current = { conversation: record.conversation, tail, revision: 0 };
+  const take = (user: number) => saveContact(db, scope, member, user, false, { asOf: new Date() }, { ...current, slot: "holder", to: user });
+  expect(await Promise.all([take(sender), take(otherReader)])).toEqual(expect.arrayContaining([{ revision: 1 }, null]));
+  const source = (await pulseHistory(app, scope, member, { contact: true, focus: "47001" })).messages.find((m) => m.ref === "47001")!.source!;
+  expect(source.ref).toBe("47001");
+  const put = (user: number, entry: Parameters<typeof saveContact>[6]) => saveContact(db, scope, member, user, false, { asOf: new Date() }, entry);
+  const remind = { ...current, slot: "remind" as const, day: "2100-01-03" };
+  expect(await Promise.all([put(sender, remind), put(otherReader, remind)])).toEqual([{ revision: 1 }, { revision: 1 }]);
+  const note = { ...current, slot: "topic" as const, source, memo: "A question" };
+  expect(await put(sender, { ...note, source: { ...source, stamp: "0".repeat(32) } })).toBeNull();
+  expect(await put(sender, note)).toEqual({ revision: 1 });
+  const entries = () => contactEntries(db, id, [record], { asOf: new Date() });
+  expect((await entries()).find((e) => e.slot === "topic")).toMatchObject({ line: { ref: "47001" }, memo: note.memo });
+  expect(await put(sender, { ...note, slot: "boundary", condition: "stop" })).toEqual({ revision: 1 });
+  expect(await put(otherReader, { ...current, slot: "boundary", revision: 1 })).toBeNull();
+  expect(await contactRestriction(db, id, member, new Date())).toBe("stop");
+  expect(await put(sender, { ...current, slot: "boundary", revision: 1 })).toEqual({ revision: 2 });
+  expect(await contactRestriction(db, id, member, new Date())).toBeNull();
+  await pool.query("update message_archive set text_plain='New words' where account_id=$1 and message_ref='47001'", [id]);
+  const changed = (await entries()).find((e) => e.slot === "topic");
+  expect(changed?.missing).toBe(true);
+  expect(changed?.memo).toBeUndefined();
+  expect(await put(sender, { ...remind, revision: 1 })).toBeNull();
+  await pool.query("update message_archive set text_plain='Are you around?' where account_id=$1 and message_ref='47001'", [id]);
+
   // The queue and the extension journal the same send independently. A greeting
   // before the intact campaign caption is safe to reconcile only for one candidate.
   const queue = (await pool.query(`insert into fan_queues (page_id,name,scenario,requested_by_user_id,created_by_user_id)
@@ -114,6 +145,7 @@ it("binds a historic assessment to its exact thread and keeps the original cohor
   // A deleted last line can expose neither its caption nor an earlier line as the latest one.
   await pool.query("update message_archive set deleted_at=now() where account_id=$1 and message_ref='47004'", [id]);
   expect(await latest()).toMatchObject([{ member, kind: "deleted", sender: null, text: "", media: 0 }]);
+  await expect(pulseHistory(app, scope, member, { contact: true, focus: "47004", showDeleted: true })).rejects.toThrow("No current message here");
   expect((await pulseHistory(app, scope, member, { showDeleted: true })).messages.at(-1))
     .toMatchObject({ kind: "deleted", originalKind: "fundraiser", text: "hey Alex, " + draft });
 

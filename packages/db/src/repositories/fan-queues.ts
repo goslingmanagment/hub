@@ -870,6 +870,7 @@ export async function completeFanQueueItem(
     outcome: "sent" | "skipped" | "dropped" | "later" | "uncertain"; act: string | null; templateId: string | null; reason: string | null; notBefore: Date | null;
     /** When it happened, if not now: a send's own moment. */
     doneAt?: Date;
+    receipt?: string | undefined;
   },
 ): Promise<FanQueueItemRow["state"]> {
   // «Позже»: the fan waits in the queue again; who put him off and when stay on the row for the day's count.
@@ -878,7 +879,7 @@ export async function completeFanQueueItem(
     update fan_queue_items set state = ${state}, leased_to_user_id = null, lease_until = null,
       done_at = ${ts(input.doneAt ?? input.now)}, done_by_user_id = ${input.userId}, act = ${input.act}, template_id = ${input.templateId},
       reason = ${input.reason}, not_before = ${input.notBefore === null ? null : input.notBefore.toISOString()}::timestamptz,
-      observation_id = ${input.observationId}, updated_at = ${ts(input.now)}
+      observation_id = ${input.observationId}, receipt_message_ref = ${input.receipt ?? null}, updated_at = ${ts(input.now)}
     where id = ${input.itemId}`);
   return state;
 }

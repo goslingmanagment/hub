@@ -9,8 +9,8 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accessSignal, accountLabel, action, cues, elapsed, fanIdentity, inRadar, lanes, reasons, resumeOn, signalLabel, startsWithPayment, subject, teamContact, type Mark, type Row } from "./model.js";
-import { historyQuery, type PulseBoard } from "./pageData.js";
+import { accessSignal, accountLabel, action, cues, elapsed, fanIdentity, inRadar, lanes, reasons, resumeOn, signalLabel, startsWithPayment, subject, teamContact, type Mark, type PulseBoard, type Row } from "./model.js";
+import { historyQuery } from "./pageData.js";
 
 type Context = { user: number; board: PulseBoard; row: Row; mask: boolean };
 

@@ -162,6 +162,7 @@ type PulseOperation = PulseAccessFacts & {
 /** The fan's last finished task and what of it the chat confirms (`pulseTasks`). */
 export type PulseTask = {
   lastTask: Date | null;
+  fromChat?: boolean;
   confirmation?: { at: number; by: string | null; post: boolean } | null;
   similarPostAt?: Date | null;
   /** The task was a link to a post: it may be confirmed for as long as a chat's tail is read. */
@@ -379,7 +380,7 @@ export async function pulseFacts(
       (select ${msOf(sql`max(o.clicked_at)`)}::float8 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref
         and o.send_state in ('sending','uncertain')) as "outreachAt",
       (select i.done_at from fan_queue_items i where i.page_id=${page} and i.fan_id=c.fan_id
-        and (i.state='uncertain' or (i.state='sent' and i.reason='uncertain' and i.observation_id is null))
+        and (i.state='uncertain' or (i.state='sent' and i.reason='uncertain'))
         order by i.id desc limit 1) as "uncertainAt",
       (select jsonb_build_object('condition',i.send_condition,'why',i.why,'goal',q.goal,
           'scenario',jsonb_build_object('hint',q.scenario->>'hint','condition',q.scenario->>'condition'))
@@ -475,10 +476,11 @@ export async function pulseTasks(
       from unnest(${ids(fans.map((fan) => fan.member))},${sql.param(fans.map((fan) => fan.conversation))}::text[]) w(fan_id,conversation)
         join fans f on f.id=w.fan_id
     )
-    select c.fan_id::int as member,last_task.done_at as "lastTask",proof.confirmation,proof.similar as "similarPostAt",
+    select c.fan_id::int as member,last_task.done_at as "lastTask",coalesce(last_task.reason='chat',false) as "fromChat",
+      proof.confirmation,proof.similar as "similarPostAt",
       ${postRef(sql`c.platform`, sql`last_task.text`)} is not null as "linkedTask"
     from wanted c join lateral (
-      select i.done_at,i.done_by_user_id,i.observation_id,i.text,i.reason from fan_queue_items i
+      select i.done_at,i.done_by_user_id,i.observation_id,i.text,i.reason,i.receipt_message_ref from fan_queue_items i
       where i.page_id=${page} and i.fan_id=c.fan_id and i.fan_ref=c.ref and i.state='sent' and i.done_at<=${now}
       order by i.done_at desc nulls last,i.id desc limit 1
     ) last_task on true
@@ -491,7 +493,7 @@ export async function pulseTasks(
       from (
         select m.occurred_at,pe.display_name,g.platform_post_id is not null as post,
           ${greeted} as greeted,
-          coalesce(att.observation_id=last_task.observation_id or
+          coalesce(m.message_ref=last_task.receipt_message_ref or att.observation_id=last_task.observation_id or
             (nullif(btrim(last_task.text),'') is not null and btrim(last_task.text)=btrim(m.text_plain)),false) as exact,
           coalesce(g.platform_post_id=${postRef(sql`m.platform`, sql`last_task.text`)},false) as same_goal
         from client_send_attributions att
@@ -657,8 +659,9 @@ export async function pulseOlderOutgoing(db: Db, page: number, conversations: re
     select d.platform_conversation_id as conversation,max(m.occurred_at) as at,
       (array_agg(m.author order by m.occurred_at desc,m.id desc))[1] as author,
       json_agg(json_build_array(m.message_ref,${msOf(sql`m.occurred_at`)},
-        case when m.observation_id is not null and exists(select from fan_queue_items i
-          where i.page_id=p.id and i.fan_id=f.id and i.state='sent' and i.observation_id=m.observation_id)
+        case when exists(select from fan_queue_items i
+          where i.page_id=p.id and i.fan_id=f.id and i.state='sent' and i.reason is distinct from 'chat'
+            and (i.observation_id=m.observation_id or i.receipt_message_ref=m.message_ref))
         then 'task' else 'us' end,m.author,left(coalesce(m.text_plain,''),1000),
         coalesce(jsonb_array_length(m.media_metadata),0),m.in_reply_to_ref) order by m.occurred_at,m.id) as fragments
     from pages p join page_dm_threads d on d.platform_account_id=p.id
@@ -711,8 +714,9 @@ export async function pulseTalks(
         join client_send_attributions a on a.page_id=${page} and a.fan_ref=s.ref
       union all select null, null, null, null, null from generate_series(1,(select 0))
     ), assignments as materialized (
-      select distinct i.fan_ref,i.observation_id from fan_queue_items i
-      where i.page_id=${page} and i.state='sent' and i.observation_id is not null and i.fan_id in (select fan_id from selected)
+      select distinct i.fan_ref,coalesce(i.receipt_message_ref,a.platform_message_id) as ref
+      from fan_queue_items i left join sends a on i.receipt_message_ref is null and a.fan_ref=i.fan_ref and a.observation_id=i.observation_id
+      where i.page_id=${page} and i.state='sent' and i.reason is distinct from 'chat' and i.fan_id in (select fan_id from selected)
     ), facts as (
       select c.conversation, m.occurred_at, m.id, m.is_sent_by_me, m.is_tip,
         m.media as attachments,m.in_reply_to_ref,m.media>0 as media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
@@ -723,7 +727,7 @@ export async function pulseTalks(
     ), classified as (
       select f.*, pe.display_name as author, a.user_id::int as sender,
         t.fingerprint is not null and a.user_id is null and f.message_type is distinct from 2 as automated,
-        i.observation_id is not null as assignment,
+        i.ref is not null as assignment,
         case when not f.is_sent_by_me then case when f.is_tip then 'tip' else 'in' end
           when f.message_type=2 then 'bulk'
           when not coalesce(f.content_pending,false) and ${isFundraiser(page, sql`f.platform`, sql`f.text_plain`)} then 'fundraiser'
@@ -734,7 +738,7 @@ export async function pulseTalks(
         and r.fingerprint=f.fingerprint and r.price=f.price
       left join templates t on f.is_sent_by_me and t.fingerprint=f.fingerprint
       left join sends a on f.is_sent_by_me and a.platform=f.platform and a.platform_message_id=f.message_ref and a.fan_ref=f.ref
-      left join assignments i on i.fan_ref=f.ref and i.observation_id=a.observation_id
+      left join assignments i on f.is_sent_by_me and i.fan_ref=f.ref and i.ref=f.message_ref
       left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
     ), ordered as (
       select *, row_number() over(partition by conversation, kind, (deleted_at is null) order by occurred_at desc,id desc,message_ref desc) as pos
@@ -876,8 +880,9 @@ async function chatLines(db: Db, page: number, platform: string, fans: readonly 
       m.deleted_at is not null as deleted,
       ${input.contact ? sql`case when not ${hidden} and m.id is not null then ${contactStamp(sql`m.media`)} end as stamp,
         case when not ${hidden} and m.is_sent_by_me and coalesce(m.message_type,1)<>2 then
-          case when a.observation_id is not null and exists(select from fan_queue_items i where i.page_id=${page} and i.fan_id=c.member
-              and i.state='sent' and i.observation_id=a.observation_id) then 'task'
+          case when exists(select from fan_queue_items i where i.page_id=${page} and i.fan_id=c.member
+              and i.state='sent' and i.reason is distinct from 'chat'
+              and (i.observation_id=a.observation_id or i.receipt_message_ref=m.message_ref)) then 'task'
             when a.user_id is null and exists(select from page_automated_messages t
               where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain) then 'auto'
           end end as activity,` : sql``}

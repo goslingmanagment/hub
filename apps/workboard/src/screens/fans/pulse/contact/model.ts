@@ -3,10 +3,9 @@ import {
 } from "@agency_hub_core/shared";
 import { readBookmarks } from "../bookmarks.js";
 import {
-  collections, compare, marked, markKey, millis, visible, type Mark, type Row,
+  collections, compare, marked, markKey, millis, visible, type Mark, type PulseBoard, type Row,
 } from "../model.js";
 import type { Order, PageSlice } from "./data.js";
-import type { PulseBoard } from "../pageData.js";
 
 export const sections = {
   today: "На смену", incoming: "Входящие", promises: "Обещания", care: "Связь", written: "Уже писали",

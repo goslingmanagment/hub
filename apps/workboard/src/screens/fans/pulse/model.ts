@@ -1,11 +1,12 @@
 import {
   comparePulsePriority, pulseAccessPending, pulseInRadar as inRadar, pulseNeedsReview, pulseOnShift, pulseVisible as visible, pulseWhale as whale,
 } from "@agency_hub_core/shared";
-import type { FanPulseRow } from "@agency_hub_core/contracts";
+import type { FanPulseRow, FanPulseList } from "@agency_hub_core/contracts";
 
 export { inRadar, visible, whale };
 
 export type Row = FanPulseRow;
+export type PulseBoard = Omit<FanPulseList, "next">;
 export type Mark = "seen" | "later";
 export type Marks = ReadonlyMap<string, Mark>;
 // The evidence digest already covers the member. Never persist an id, a fan name or messages.

@@ -456,9 +456,10 @@ describe("fan queues", () => {
     const closed = await edit({ status: "done" });
     expect(closed.json().counts).toMatchObject({ leased: 0, pending: 0, dropped: 2, uncertain: 1, sent: 0 });
     expect((await start(second!)).statusCode).toBe(409);
-    const confirm = (who: string) => done(who, first!.itemId, { outcome: "sent", act: "own", attempt });
+    const confirm = (who: string) => done(who, first!.itemId, { outcome: "sent", act: "own", attempt, platformMessageId: "777101" });
     expect((await confirm("vanya")).statusCode).toBe(409);
     expect((await confirm("max")).json()).toMatchObject({ state: "sent", today: { mine: 1, page: 1 } });
+    expect((await q("select receipt_message_ref from fan_queue_items where id=$1", [first!.itemId])).rows[0].receipt_message_ref).toBe("777101");
     expect((await confirm("max")).statusCode).toBe(409);
   });
 

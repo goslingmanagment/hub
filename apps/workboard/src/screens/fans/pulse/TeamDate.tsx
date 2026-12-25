@@ -7,8 +7,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
 import { day } from "../sources/model.js";
-import type { PulseBoard } from "./pageData.js";
-import type { Row } from "./model.js";
+import type { PulseBoard, Row } from "./model.js";
 
 type Schedule = NonNullable<FanPulseDate["schedule"]>;
 const labels = {

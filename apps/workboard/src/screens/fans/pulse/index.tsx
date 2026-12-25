@@ -25,7 +25,7 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
-import { historiesKey, usePulseDesk, type PulseBoard } from "./pageData.js";
+import { historiesKey, usePulseDesk } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
 import { Details } from "./Details.js";
@@ -41,6 +41,7 @@ import {
   type Collection,
   type Collections,
   type Mark,
+  type PulseBoard,
   type Row,
   type Sort,
 } from "./model.js";

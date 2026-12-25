@@ -507,6 +507,8 @@ export const clientFanQueueItemDoneBodySchema = z.strictObject({
   check: fanQueueCheckSchema.optional(),
   /** The single reservation returned by begin. */
   attempt: intId.optional(),
+  /** The platform receipt of that exact send, scoped to this page and fan. */
+  platformMessageId: z.string().min(1).max(255).optional(),
   batch: z.boolean().optional(),
   act: z.enum(FAN_QUEUE_SENT_ACTS).optional(),
   templateId: z.string().min(1).max(32).optional(),
@@ -518,6 +520,9 @@ export const clientFanQueueItemDoneBodySchema = z.strictObject({
   if (value.outcome === "begin" && !value.check) ctx.addIssue({ code: "custom", path: ["check"], message: "begin checks the assignment" });
   if (value.outcome === "rejected" && !value.attempt) ctx.addIssue({ code: "custom", path: ["attempt"], message: "a rejection names an attempt" });
   if (value.attempt && value.outcome !== "sent" && value.outcome !== "rejected") ctx.addIssue({ code: "custom", path: ["attempt"], message: "only a receipt carries an attempt" });
+  if (value.platformMessageId && (!value.attempt || value.outcome !== "sent" || value.uncertain)) {
+    ctx.addIssue({ code: "custom", path: ["platformMessageId"], message: "only a confirmed reservation can carry a platform receipt" });
+  }
   if (value.outcome === "skipped" && value.skipReason === undefined) ctx.addIssue({ code: "custom", path: ["skipReason"], message: "a skip says why" });
   if (value.outcome === "skipped" && (value.act !== undefined || value.templateId !== undefined || value.uncertain !== undefined)) {
     ctx.addIssue({ code: "custom", path: ["outcome"], message: "a skip carries no send" });

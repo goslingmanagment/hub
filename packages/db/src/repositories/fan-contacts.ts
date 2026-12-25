@@ -83,7 +83,8 @@ export async function contactEntries(db: Db, page: number, fans: readonly { memb
           cross join lateral ${lastTeam(sql`sibling.id`, sql`c.platform`, sql`d.platform_conversation_id`, sql`c.ref`,
             sql`m.occurred_at>c.changed_at and m.occurred_at<=${time(read.asOf)}
               and not exists(select from fan_queue_items i where i.page_id=sibling.id and i.fan_id=c.fan_id
-                and i.state='sent' and i.observation_id=a.observation_id)`)} after_claim
+                and i.state='sent' and i.reason is distinct from 'chat'
+                and (i.observation_id=a.observation_id or i.receipt_message_ref=m.message_ref))`)} after_claim
           where sibling.model_id=c.model_id and sibling.platform=c.platform and sibling.deleted_at is null)
         else false end as active,
       c.condition,c.basis,c.message_ref as source,c.memo,

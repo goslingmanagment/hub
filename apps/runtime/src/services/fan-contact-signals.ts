@@ -110,7 +110,10 @@ export interface ContactInput {
  * Retain only the union of short excerpts the indicators actually use. */
 export function contactSignals(input: ContactInput, now: number): ContactSignal {
   const all = input.fragments.filter((one) => one[1] <= now).map(toLine);
-  for (const line of all) if (line.side === "us" && line.at === input.task.confirmation?.at) line.side = "task";
+  if (!input.task.fromChat) {
+    const matched = all.filter((line) => line.side === "us" && line.at === input.task.confirmation?.at);
+    if (matched.length === 1) matched[0]!.side = "task";
+  }
   const lines = all.filter((l) => l.side === "fan" || l.side === "us");
   const keep = new Set<string>();
   const taskRule = input.instructions ? fanQueuePolicy(input.instructions, { ...input.instructions, text: null }).condition : null;

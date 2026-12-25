@@ -1,7 +1,7 @@
 import {
   CUSTOM_STATE_WORDS, customOrderCode, fanPulseListBuilder, type ContactReading, type WbBuilder,
 } from "@agency_hub_core/shared";
-import type { PulseBoard } from "../pageData.js";
+import type { PulseBoard } from "../model.js";
 
 export interface Order {
   code: string;

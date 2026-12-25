@@ -813,6 +813,7 @@ export async function completeClientFanQueueItem(
       pageLabel: page.label, queueId: item.queueId, itemId: item.id, fanRef: item.fanRef, outcome: body.outcome,
       act, templateId, skipReason: body.skipReason ?? null, uncertain: body.uncertain ?? false,
       attempt: body.attempt ?? null, version: held?.current.version ?? null, condition: held?.current.condition ?? null,
+      ...(body.platformMessageId && { platformMessageId: body.platformMessageId }),
       evidence: held?.current.condition === "on_return" ? held.current.evidence[0]?.ref ?? null : body.check?.evidence ?? null,
       at: now.toISOString(),
     };
@@ -832,7 +833,7 @@ export async function completeClientFanQueueItem(
     if (receipt) {
       const rejected = body.outcome === "rejected";
       const state = await completeFanQueueItem(tx, {
-        itemId: item.id, userId: me, now, doneAt: receipt.at,
+        itemId: item.id, userId: me, now, doneAt: receipt.at, receipt: body.platformMessageId,
         // A late platform receipt can prove an uncertain attempt sent.
         // The reservation remains consumed and its original key stays unique.
         observationId: !rejected && body.uncertain && body.attempt ? body.attempt : journaled.observationId,
