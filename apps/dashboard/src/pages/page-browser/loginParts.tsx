@@ -157,7 +157,7 @@ export function LoginForm({
         <div>
           <label htmlFor="pb-code" className="field-label">{emailCode ? "Код из письма" : "Код из приложения (2FA)"}</label>
           <input id="pb-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} value={code} disabled={pending}
-            onChange={(event) => setCode(event.target.value)} placeholder={emailCode ? "Код из письма Fansly" : "Код из приложения"} className="input tracking-widest" required maxLength={32} />
+            onChange={(event) => setCode(event.target.value)} placeholder={emailCode ? "Код из письма Fansly" : "Код из приложения"} className="input tracking-[0.1em]" required maxLength={32} />
         </div>
       ) : (
         <>

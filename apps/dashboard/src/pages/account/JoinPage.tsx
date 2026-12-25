@@ -176,7 +176,7 @@ export function JoinPage() {
 
       <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4" aria-busy={redeem.isPending}>
         <div className="flex flex-col gap-2">
-          <label htmlFor="join-password" className="field-label mb-0">Пароль</label>
+          <label htmlFor="join-password" className="field-label">Пароль</label>
           <PasswordInput
             id="join-password"
             aria-describedby="password-hint"
@@ -191,7 +191,7 @@ export function JoinPage() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor="join-password-again" className="field-label mb-0">Повторите пароль</label>
+          <label htmlFor="join-password-again" className="field-label">Повторите пароль</label>
           <PasswordInput
             id="join-password-again"
             autoComplete="new-password"

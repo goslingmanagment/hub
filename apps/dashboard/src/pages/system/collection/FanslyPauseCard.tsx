@@ -38,7 +38,7 @@ export function FanslyPauseCard({ filteredPage }: { filteredPage: string | null 
         ) : (
           <div className="sys-pause-grid">
             <div className="sys-pause-now">
-              <span className="text-text-secondary">Сейчас</span>
+              <span className="text-ink-2">Сейчас</span>
               <span className="sys-pause-value">
                 {!item.drift && item.running.length > 0 && item.running.every((entry) => entry.state !== "unknown") && typeof item.running[0]?.value === "number"
                   ? `${formatCount(item.running[0].value)} мс`

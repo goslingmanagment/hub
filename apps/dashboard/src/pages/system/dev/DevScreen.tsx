@@ -16,7 +16,7 @@ const SECTIONS = {
   database: () => <DbStatsPage />,
   // The period of these two is the screen's own (`?period=`), drawn here: the other sections have none.
   extension: () => (
-    <div className="space-y-4">
+    <div>
       <div className="screen-part-controls"><PeriodControl /></div>
       <ClientHealthPage />
     </div>

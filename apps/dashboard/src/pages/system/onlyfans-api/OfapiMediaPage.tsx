@@ -55,11 +55,11 @@ function consentShort(forms: ReadonlyArray<{ status?: string | null | undefined 
 
 /** One numbered step of the upload: the number, its title, its controls. */
 function Step({ number, title, state, children }: { number: number; title: string; state: "done" | "current" | "todo"; children: ReactNode }) {
-  const mark = state === "done" ? "bg-accent-soft text-accent" : state === "current" ? "bg-accent text-on-accent" : "bg-hover text-text-muted";
+  const mark = state === "done" ? "bg-accent-soft text-accent" : state === "current" ? "bg-accent text-on-accent" : "bg-hover text-ink-3";
   return <li className="flex gap-4">
-    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${mark}`}>{state === "done" ? <Check size={15} /> : number}</span>
+    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-14 font-semibold ${mark}`}>{state === "done" ? <Check size={15} /> : number}</span>
     <div className="min-w-0 flex-1 space-y-3">
-      <h3 className={`text-sm font-semibold leading-7 ${state === "todo" ? "text-text-secondary" : "text-text-primary"}`}><span className="sr-only">Шаг {number}. </span>{title}</h3>
+      <h3 className={`text-14 font-semibold leading-7 ${state === "todo" ? "text-ink-2" : "text-ink"}`}><span className="sr-only">Шаг {number}. </span>{title}</h3>
       {children}
     </div>
   </li>;
@@ -252,7 +252,7 @@ export function OfapiMediaPage() {
       <PageHeader fresh={saved.dataUpdatedAt ? { at: saved.dataUpdatedAt, frozen: ofapi.status === "off", refreshing: busy, onRefresh: () => void run(async () => {}, "Данные обновлены.") } : undefined} />
       {owner && <OfapiOffBar ofapi={ofapi} />}
       <label className="sys-inline-field">
-        <span className="text-text-secondary">Страница</span>
+        <span className="text-ink-2">Страница</span>
         <select
           disabled={busy || !pages.data}
           className="select sys-select"
@@ -283,7 +283,7 @@ export function OfapiMediaPage() {
       )}
       {saved.isError && saved.data && !unbound && <Notice tone="warning">Показаны прежние данные: текущее состояние проверить не удалось.</Notice>}
       {notice && <Notice role="status">{notice}</Notice>}
-      {(pages.isPending || (pageId > 0 && saved.isPending && !unbound)) && <p role="status" className="text-text-secondary">Загружаем медиа…</p>}
+      {(pages.isPending || (pageId > 0 && saved.isPending && !unbound)) && <p role="status" className="text-ink-2">Загружаем медиа…</p>}
       {pages.data && !pages.isError && pages.data.pages.length === 0 && (
         <div className="card">
           <StatusPanel
@@ -369,10 +369,10 @@ export function OfapiMediaPage() {
                 {matches?.map((media) => (
                   <tr key={`${media.materialKind}:${media.mediaRef}`}>
                     <td title={`ID ${media.mediaRef}`}>
-                      <span className="block text-text-primary">
+                      <span className="block text-ink">
                         {media.filename ?? (media.materialKind === "cdn" ? "Вложение для сообщения" : `Файл ${media.mediaRef}`)}
                       </span>
-                      <span className="block text-xs text-text-muted">
+                      <span className="block text-13 text-ink-3">
                         {media.materialKind === "cdn" ? "Для одного сообщения" : "Медиатека"}
                         {media.providerType ? ` · ${providerTypeLabels[media.providerType] ?? media.providerType}` : ""}
                       </span>
@@ -382,7 +382,7 @@ export function OfapiMediaPage() {
                         ? <span className="badge badge-danger">Ошибка у OnlyFans</span>
                         : <span className={readyBadge(media.isReady)}>{ready(media.isReady)}</span>}
                     </td>
-                    <td data-field="Размер" className="muted whitespace-nowrap">
+                    <td data-field="Размер" className="muted md:whitespace-nowrap">
                       {media.width !== null && media.height !== null ? `${media.width}×${media.height} · ` : ""}
                       {media.bytes === null ? "размер неизвестен" : formatSize(media.bytes)}
                     </td>
@@ -403,7 +403,7 @@ export function OfapiMediaPage() {
                         )
                         : "Нет"}
                     </td>
-                    <td data-cell="action" className="text-right">
+                    <td data-cell="action" className="md:text-right">
                       {owner && media.materialKind === "vault" && (
                         <RowMenu
                           label={`Действия файла ${media.filename ?? media.mediaRef}`}
@@ -455,10 +455,10 @@ export function OfapiMediaPage() {
             </div>
           </div>
           {saved.data?.inventory.note && (
-            <div className="border-t border-border-light px-6 py-3">
+            <div className="border-t border-line-soft px-6 py-3">
               <details className="help">
                 <summary>Подробнее</summary>
-                <div className="help-body text-xs">
+                <div className="help-body text-13">
                   <p>{saved.data.inventory.note}</p>
                 </div>
               </details>
@@ -476,23 +476,23 @@ export function OfapiMediaPage() {
               <p className="empty-title">Загрузок для этой страницы пока нет</p>
             </div>
           )}
-          {saved.data && saved.data.uploads.length > 0 && <ul className="divide-y divide-border-light">
+          {saved.data && saved.data.uploads.length > 0 && <ul className="divide-y divide-line-soft">
             {saved.data.uploads.map((job) => {
               const status = job.reason === "indeterminate" ? "indeterminate" : job.uploadStatus ?? job.state;
               const filename = saved.data?.sources.find((row) => row.id === job.sourceId)?.filename;
               const canResume = owner && job.state === "blocked" && ["background_paused", "job_unavailable", "collection_off", "on_demand_only"].includes(job.reason ?? "");
               const readiness = collectionPreview?.selection.length === 1 && collectionPreview.selection[0] === `vault_item:${job.mediaRef}`;
               return (
-                <li key={job.id} className="space-y-2 px-6 py-4 text-sm">
+                <li key={job.id} className="space-y-2 px-6 py-4 text-14">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-text-primary">{filename ?? destinationLabels[job.destination]}</span>
+                        <span className="font-medium text-ink">{filename ?? destinationLabels[job.destination]}</span>
                         <span className={status === "indeterminate" ? "badge badge-warning" : uploadStatusBadges[status] ?? "badge"} title={status}>
                           {status === "indeterminate" ? "Результат неизвестен — нужна проверка" : uploadStatusLabels[status] ?? status}
                         </span>
                       </div>
-                      <p className="text-xs text-text-muted">{filename ? `${destinationLabels[job.destination]} · ` : ""}{formatDateTime(job.createdAt)}</p>
+                      <p className="text-13 text-ink-3">{filename ? `${destinationLabels[job.destination]} · ` : ""}{formatDateTime(job.createdAt)}</p>
                     </div>
                     {(canResume || (owner && job.state === "complete")) && (
                       <div className="flex flex-wrap gap-2">
@@ -555,13 +555,13 @@ export function OfapiMediaPage() {
                       </div>
                     )}
                   </div>
-                  <p className="text-text-secondary">
+                  <p className="text-ink-2">
                     Обработка: {ready(job.isReady)} · Списано OnlyFans API:{" "}
                     {job.actualCredits === null ? "ещё неизвестно" : credits(job.actualCredits)}
                     {" "}· Учтено: {credits(job.spentCredits)}
                   </p>
                   {job.reason && job.reason !== "upload_processing" && job.reason !== "indeterminate" && (
-                    <p className="text-xs text-text-muted" title={job.reason}>
+                    <p className="text-13 text-ink-3" title={job.reason}>
                       {reasonLabels[job.reason] ?? job.reason.replaceAll("_", " ")}
                     </p>
                   )}
@@ -575,7 +575,7 @@ export function OfapiMediaPage() {
       {handoff && (
         <section className="card" aria-label="ID для ChatGoose">
           <div className="card-body space-y-3">
-            <p className="text-sm text-text-secondary" title={handoff.note}>
+            <p className="text-14 text-ink-2" title={handoff.note}>
               {handoff.materialKind === "vault"
                 ? "Файл медиатеки: этот ID можно использовать повторно — файл заново не загружается."
                 : "Вложение для одного сообщения: используйте ID один раз. Готовность превью может остаться неизвестной; если отправка закончится неизвестным результатом, ID останется заблокированным."}
@@ -610,7 +610,7 @@ export function OfapiMediaPage() {
           <ol className="sys-fold-body space-y-6">
             <Step number={1} title="Файл" state={source ? "done" : "current"}>
               <div className="flex flex-wrap items-end gap-3">
-                <label className="w-full min-w-0 sm:w-auto sm:max-w-sm sm:flex-1">
+                <label className="w-full min-w-0 sm:w-auto sm:max-w-[384px] sm:flex-1">
                   <span className="field-label">Новый файл</span>
                   <input
                     disabled={busy}
@@ -637,7 +637,7 @@ export function OfapiMediaPage() {
                   {file.name} · {formatSize(file.size)}
                 </p>
               )}
-              <label className="block max-w-xl">
+              <label className="block max-w-[576px]">
                 <span className="field-label">Или сохранённый ранее</span>
                 <select
                   disabled={busy}
@@ -666,7 +666,7 @@ export function OfapiMediaPage() {
               </label>
             </Step>
             <Step number={2} title="Куда загрузить" state={preview ? "done" : source ? "current" : "todo"}>
-              <div className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+              <div className="grid gap-3 sm:grid-cols-2 lg:max-w-[672px]">
                 <label className="block min-w-0">
                   <span className="field-label">Назначение</span>
                   <select
@@ -713,11 +713,11 @@ export function OfapiMediaPage() {
             <Step number={3} title="Подтверждение с ценой" state={preview ? "current" : "todo"}>
               {preview ? (
                 <div className="space-y-3">
-                  <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:max-w-2xl">
-                    <div><dt className="text-xs text-text-muted">Страница</dt><dd className="text-text-primary">{preview.pageLabel}</dd></div>
-                    <div><dt className="text-xs text-text-muted">Файл</dt><dd className="break-all text-text-primary">{preview.sourceFilename} · {formatSize(preview.receipt.bytes)}</dd></div>
-                    <div><dt className="text-xs text-text-muted">Куда</dt><dd className="text-text-primary">{destinationLabels[preview.receipt.destination]}</dd></div>
-                    <div><dt className="text-xs text-text-muted">Цена</dt><dd className="text-text-primary">около {credits(preview.receipt.estimatedCredits)} · не больше {credits(preview.receipt.maxCredits)}</dd></div>
+                  <dl className="grid gap-x-6 gap-y-2 text-14 sm:grid-cols-2 lg:max-w-[672px]">
+                    <div><dt className="text-13 text-ink-3">Страница</dt><dd className="text-ink">{preview.pageLabel}</dd></div>
+                    <div><dt className="text-13 text-ink-3">Файл</dt><dd className="break-all text-ink">{preview.sourceFilename} · {formatSize(preview.receipt.bytes)}</dd></div>
+                    <div><dt className="text-13 text-ink-3">Куда</dt><dd className="text-ink">{destinationLabels[preview.receipt.destination]}</dd></div>
+                    <div><dt className="text-13 text-ink-3">Цена</dt><dd className="text-ink">около {credits(preview.receipt.estimatedCredits)} · не больше {credits(preview.receipt.maxCredits)}</dd></div>
                   </dl>
                   <p className="field-hint">Статус загрузки проверяется не больше 99 раз.</p>
                   <button
@@ -739,15 +739,15 @@ export function OfapiMediaPage() {
                   </button>
                 </div>
               ) : (
-                <p className="text-sm text-text-muted">Цена появится здесь после шага 2. Без подтверждения ничего не загружается.</p>
+                <p className="text-14 text-ink-3">Цена появится здесь после шага 2. Без подтверждения ничего не загружается.</p>
               )}
             </Step>
           </ol>
           {(source || preview) && (
-            <div className="border-t border-border-light px-6 py-3">
+            <div className="border-t border-line-soft px-6 py-3">
               <details className="help">
                 <summary>Подробнее</summary>
-                <div className="help-body break-all text-xs">
+                <div className="help-body break-all text-13">
                   {source && <p>Файл: {source.mimeType} · {source.bytes} байт · SHA256 {source.sha256}</p>}
                   {source && <p>ID сохранённого файла: {source.id}</p>}
                   {preview && <p>Подтверждаемая загрузка: страница {preview.body.pageId} · файл {preview.body.sourceId} · SHA256 {preview.receipt.sha256}</p>}

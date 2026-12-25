@@ -85,7 +85,7 @@ function DateRangeDialog({ query, onApply, onClose }: {
 
 function FanCell({ item, backTo }: { item: CrossPageTransactionItem; backTo: string }) {
   const fan = item.fan;
-  if (!fan) return <span className="text-text-muted">—</span>;
+  if (!fan) return <span className="text-ink-3">—</span>;
   const handle = fan.username ? `@${fan.username}` : null;
   const name = fan.displayName || handle || "Фан без имени";
   // The row's own page and platform: the fan opens on the page he paid on.
@@ -101,7 +101,7 @@ function FanCell({ item, backTo }: { item: CrossPageTransactionItem; backTo: str
 function StateCell({ state }: { state: string }) {
   const word = TRANSACTION_STATUS[state];
   if (word === null) return <span className="tx-posted">{STATE_WORD.posted}</span>;
-  return word ? <StatusBadge status={word} /> : <span className="text-text-secondary">{state}</span>;
+  return word ? <StatusBadge status={word} /> : <span className="text-ink-2">{state}</span>;
 }
 
 function SortHeader({ label, column, query, onSort, num = false }: {
@@ -288,7 +288,7 @@ export function TransactionsPage() {
                 <tbody>
                   {data ? data.items.map((item) => (
                     <tr key={`${item.pageLabel}:${item.transactionId}`}>
-                      <td className="whitespace-nowrap" title={`ID операции: ${item.transactionId} · ${UTC_TIME.format(new Date(item.occurredAt))} UTC`}>
+                      <td className="md:whitespace-nowrap" title={`ID операции: ${item.transactionId} · ${UTC_TIME.format(new Date(item.occurredAt))} UTC`}>
                         {formatDateTime(item.occurredAt, { yearUnlessCurrent: true })}
                       </td>
                       <td><FanCell item={item} backTo={here} /></td>

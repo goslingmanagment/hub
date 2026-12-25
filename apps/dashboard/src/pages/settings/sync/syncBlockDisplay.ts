@@ -276,7 +276,7 @@ export function formatBlockProgressCaption(block: SyncBlockStatus): string | nul
 
 export function getBlockProgressFillClass(block: SyncBlockStatus): string {
   if (isHealthyQueueWaitingBlock(block)) {
-    return "bg-green";
+    return "bg-good";
   }
   return "bg-accent";
 }

@@ -1085,7 +1085,7 @@
   .cf-find {
     scroll-margin-top: calc(var(--wb-bar) + 10px);
   }
-  /* What stays free under an opened card (facts-motion.tsx): on a phone the menu's bar is there too (app/site.css). */
+  /* What stays free under an opened card (facts-motion.tsx): on a phone the dock is there too (packages/ui place.css). */
   .cf-card {
     scroll-margin-bottom: 16px;
   }

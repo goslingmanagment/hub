@@ -65,7 +65,7 @@
   --model-col: 16%;
   --cell-pad: clamp(14px, 1.7cqw, 26px);
   --row-size: clamp(55px, calc((100dvh - 237px) / 8), 85px);
-  background: var(--ui-surface); border-radius: var(--wb-radius); border: 1px solid var(--ui-line);
+  background: var(--ui-surface); border-radius: var(--ui-radius-lg); border: 1px solid var(--ui-line);
   overflow: clip; box-shadow: 0 2px 6px #10193304;
 }
 .fp-roster-head, .fp-roster-group { display: grid; grid-template-columns: var(--model-col) minmax(0, 1fr); }

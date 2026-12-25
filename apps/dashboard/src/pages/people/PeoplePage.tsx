@@ -17,7 +17,6 @@ import { InvitePerson } from "./InvitePerson";
 import { LinkReveal, type RevealedLink } from "./LinkReveal";
 import { ProposalRow } from "./PersonBlocks";
 import { useCreatePerson, useOpenProposals, useTeamPeople } from "./registry";
-import "./people.css";
 
 /**
  * Hub «Люди» (products plan §2.2, §4.3): the registry of everyone — chatters, team leads, content managers,

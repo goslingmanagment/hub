@@ -149,7 +149,7 @@ function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
                     </span>
                   </span>
                 </td>
-                <td className="sys-col-platform text-text-secondary">{platformName(page.platform)}</td>
+                <td className="sys-col-platform text-ink-2">{platformName(page.platform)}</td>
                 <td className="status-col">
                   {row.word === null ? (
                     <span className="skeleton" style={{ width: 96 }} aria-hidden="true" />
@@ -160,7 +160,7 @@ function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
                   )}
                   {row.second && <span className="cell-second sys-clamp">{row.second}</span>}
                 </td>
-                <td className="text-text-secondary">{telegram ? "—" : <MomentCell at={row.lastAt} />}</td>
+                <td className="text-ink-2">{telegram ? "—" : <MomentCell at={row.lastAt} />}</td>
                 <td className="sys-actions"><RowActions row={row} /></td>
               </tr>
             );

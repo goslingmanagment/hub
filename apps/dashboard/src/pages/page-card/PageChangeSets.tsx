@@ -49,7 +49,7 @@ function ListDiff({ before, after }: { before: string[]; after: string[] }) {
     <span className="pm-chips">
       {after.map((item) => <span key={`+${item}`} className={`badge ${had.has(item.toLowerCase()) ? "" : "pm-added"}`}>{had.has(item.toLowerCase()) ? item : `+ ${item}`}</span>)}
       {removed.map((item) => <span key={`-${item}`} className="badge pm-removed" title="уберётся">{item}</span>)}
-      {after.length === 0 && removed.length === 0 && <span className="text-text-muted">пусто</span>}
+      {after.length === 0 && removed.length === 0 && <span className="text-ink-3">пусто</span>}
     </span>
   );
 }
@@ -59,7 +59,7 @@ function OrderDiff({ before, after, name }: { before: string[]; after: string[];
   const column = (ids: string[], label: string) => (
     <div>
       <p className="pm-col-label">{label}</p>
-      {ids.length === 0 ? <p className="text-text-muted">ничего</p> : <ol className="pm-order">{ids.map((id) => <li key={id}>{name(id)}</li>)}</ol>}
+      {ids.length === 0 ? <p className="text-ink-3">ничего</p> : <ol className="pm-order">{ids.map((id) => <li key={id}>{name(id)}</li>)}</ol>}
     </div>
   );
   return <div className="pm-columns">{column(before, "Было")}{column(after, "Станет")}</div>;
@@ -69,14 +69,14 @@ function OrderDiff({ before, after, name }: { before: string[]; after: string[];
 function TextDiff({ before, after }: { before: unknown; after: unknown }) {
   return (
     <div className="pm-columns">
-      <div><p className="pm-col-label">Было</p><p className="pm-text">{typeof before === "string" && before !== "" ? before : <span className="text-text-muted">пусто</span>}</p></div>
-      <div><p className="pm-col-label">Станет</p><p className="pm-text pm-text-after">{typeof after === "string" && after !== "" ? after : <span className="text-text-muted">пусто</span>}</p></div>
+      <div><p className="pm-col-label">Было</p><p className="pm-text">{typeof before === "string" && before !== "" ? before : <span className="text-ink-3">пусто</span>}</p></div>
+      <div><p className="pm-col-label">Станет</p><p className="pm-text pm-text-after">{typeof after === "string" && after !== "" ? after : <span className="text-ink-3">пусто</span>}</p></div>
     </div>
   );
 }
 
 function Swatch({ color }: { color: string | null }) {
-  return color ? <span className="pm-swatch-line"><span className="pm-swatch" style={{ background: color }} aria-hidden="true" />{color}</span> : <span className="text-text-muted">—</span>;
+  return color ? <span className="pm-swatch-line"><span className="pm-swatch" style={{ background: color }} aria-hidden="true" />{color}</span> : <span className="text-ink-3">—</span>;
 }
 
 function PostLink({ postId }: { postId: string }) {
@@ -84,7 +84,7 @@ function PostLink({ postId }: { postId: string }) {
 }
 
 function scalar(field: string, value: unknown, names: Names): ReactNode {
-  if (value === null || value === undefined) return <span className="text-text-muted">—</span>;
+  if (value === null || value === undefined) return <span className="text-ink-3">—</span>;
   switch (field) {
     case "triggerType": return triggerLabel(typeof value === "number" ? value : null);
     case "tierId": return typeof value === "string" ? names.tier(value) : "—";
@@ -110,7 +110,7 @@ function DiffValue({ kind, field, before, after, names }: { kind: Change["kind"]
 /** The diff lines of one change, each named only where the change has several fields. */
 export function ChangeDiff({ change, names }: { change: Change; names: Names }) {
   const named = change.kind === "automated_message" || change.kind === "tier" || change.kind === "wall";
-  if (change.diff.length === 0) return <p className="text-text-muted">Без изменений.</p>;
+  if (change.diff.length === 0) return <p className="text-ink-3">Без изменений.</p>;
   return (
     <dl className={named ? "pm-diff pm-diff-named" : "pm-diff"}>
       {change.diff.map((line) => (
@@ -165,7 +165,7 @@ function SetCard({ set, names, open }: { set: ChangeSet; names: Names; open: (di
   const can = (action: ChangeSet["allowedActions"][number]) => set.allowedActions.includes(action);
   return (
     <article className="card pm-set" aria-labelledby={`pm-set-${set.id}`}>
-      <div className="card-header pm-set-head">
+      <div className="card-header">
         <div className="pm-set-title">
           <StatusBadge status={status} />
           <h3 id={`pm-set-${set.id}`} className="card-title">{title}</h3>
@@ -226,7 +226,7 @@ export function PageChangeSets({ pageLabel, sets, names, profileUrl, loading, fa
   return (
     <section className="pm-sets" aria-labelledby="pm-sets-title">
       <div className="pm-sets-head">
-        <h2 id="pm-sets-title" className="section-title scroll-mt-16">Изменения</h2>
+        <h2 id="pm-sets-title" className="section-title">Изменения</h2>
         <Segmented
           label="Какие изменения показать"
           value={view}

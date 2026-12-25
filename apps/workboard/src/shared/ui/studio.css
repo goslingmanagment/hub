@@ -1,7 +1,6 @@
 .wb-studio {
   /* Use the same palette inside the analytical views, popovers and the shell. */
   --bg: var(--ui-bg);
-  --side: var(--wb-side);
   --card: var(--ui-surface);
   --raised: var(--ui-raised);
   --hover: var(--ui-hover);
@@ -21,17 +20,16 @@
   --purple: var(--wb-purple);
   --mint: var(--green);
   --blue: var(--wb-blue);
-  --amber: var(--wb-amber);
+  --amber: var(--ui-warn-text);
   --grid: var(--wb-grid);
-  --compare: var(--wb-compare);
-  --plot: var(--wb-plot);
+  --compare: var(--ui-series-compare);
+  --plot: var(--ui-series-1);
   --ring: var(--wb-ring);
   --wash: var(--wb-wash);
   --gap: var(--wb-gap);
   --pad: var(--wb-pad);
   --gutter: var(--wb-gutter);
-  --width: 1480px;
-  --radius: var(--wb-radius);
+  --radius: var(--ui-radius-lg);
   color: var(--text);
 
   font-family: var(--ui-font);

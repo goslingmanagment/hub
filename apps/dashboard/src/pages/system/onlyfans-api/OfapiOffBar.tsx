@@ -13,11 +13,11 @@ export const OfapiSaidAbove = createContext(false);
  */
 export function OfapiOffBar({ ofapi, detail }: { ofapi: OfapiView; detail?: string | undefined }) {
   const said = useContext(OfapiSaidAbove);
-  if (said) return ofapi.status === "off" && detail ? <p className="text-sm text-text-secondary">{detail}</p> : null;
+  if (said) return ofapi.status === "off" && detail ? <p className="text-14 text-ink-2">{detail}</p> : null;
   if (ofapi.status === "off") {
     return (
       <OfapiOffBanner>
-        Кнопки записи отключены. Данные на экране — по 1 ноября.{detail ? <span className="block text-text-secondary">{detail}</span> : null}
+        Кнопки записи отключены. Данные на экране — по 1 ноября.{detail ? <span className="block text-ink-2">{detail}</span> : null}
       </OfapiOffBanner>
     );
   }

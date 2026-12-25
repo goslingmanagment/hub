@@ -92,7 +92,7 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
         </thead>
         <tbody>
           {items.length === 0 && (
-            <tr><td colSpan={6} className="text-center text-text-secondary">{filter ? "Среди последних записей совпадений нет." : "Записей нет."}</td></tr>
+            <tr><td colSpan={6} className="text-ink-2 md:text-center">{filter ? "Среди последних записей совпадений нет." : "Записей нет."}</td></tr>
           )}
           {items.slice(page.start, page.end).map((row) => {
             const isOpen = expanded === row.key;
@@ -112,7 +112,7 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
                   }}
                 >
                   <td className="muted"><MomentCell at={row.emittedAt} /></td>
-                  <td className="whitespace-nowrap">{row.pageLabel ?? "—"}</td>
+                  <td className="md:whitespace-nowrap">{row.pageLabel ?? "—"}</td>
                   <td className="muted">{row.stream ? syncStreamLabel(row.stream) : "—"}</td>
                   <td className="status-col"><SeverityBadge severity={row.displaySeverity} off={off} /></td>
                   <td data-cell="wide"><span className="sys-code">{(problems ? row.code : row.type) ?? "—"}</span></td>
@@ -182,7 +182,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
               <h2 id="codes-heading" className="card-title">Коды за 7 дней</h2>
               {code && (
                 <span className="sys-row-between">
-                  <span className="text-text-secondary">Показан код: <span className="sys-code">{code}</span></span>
+                  <span className="text-ink-2">Показан код: <span className="sys-code">{code}</span></span>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCode(null)}>Показать все</button>
                 </span>
               )}
@@ -210,7 +210,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
                             if (entry.code !== null) onCode(active ? null : entry.code);
                           }}
                         >
-                          <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
+                          <td>{entry.code === null ? <span className="text-ink-2">Без кода</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
                           <td className="status-col">{off ? <span className="badge badge-off">{severityLabel(entry.severity)}</span> : <SeverityBadge severity={entry.severity} />}</td>
                           <td data-field="Сколько" className="num">{entry.count}</td>
                         </tr>

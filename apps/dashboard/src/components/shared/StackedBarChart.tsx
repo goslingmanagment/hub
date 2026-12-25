@@ -90,7 +90,7 @@ export function StackedBarChart(props: {
   // The card-coloured hairline is the gap between segments; on a year of days or a phone's 72 hours
   // a bar is a few pixels and the hairline would wipe it out. Before the first measure: by count.
   const hairline = width > 0 ? width / Math.max(1, props.data.length) >= HAIRLINE_MIN_BAND : props.data.length <= 60;
-  const stroke = hairline ? { stroke: "var(--color-card)", strokeWidth: 1 } : { stroke: "none", strokeWidth: 0 };
+  const stroke = hairline ? { stroke: "var(--ui-surface)", strokeWidth: 1 } : { stroke: "none", strokeWidth: 0 };
 
   const extent = stackedExtent(props.data, props.series.map((series) => series.key));
   const yScale = props.scale?.(extent.min, extent.max) ?? linearTicks(extent.min, extent.max, { integer: true });
@@ -122,14 +122,14 @@ export function StackedBarChart(props: {
             tickFormatter={axisFormat}
             {...(props.yAxisWidth != null ? { width: props.yAxisWidth } : {})}
           />
-          {extent.min < 0 ? <ReferenceLine y={0} stroke="var(--color-border-strong)" /> : null}
+          {extent.min < 0 ? <ReferenceLine y={0} stroke="var(--ui-line-strong)" /> : null}
           {(props.markers ?? []).map((marker, index) => (
             <ReferenceLine
               key={`${marker.x}-${index}`}
               x={marker.x}
-              stroke="var(--color-text-muted)"
+              stroke="var(--ui-text-3)"
               strokeDasharray="3 3"
-              label={{ value: marker.label, position: "insideTopLeft", fontSize: 13, fill: "var(--color-text-muted)" }}
+              label={{ value: marker.label, position: "insideTopLeft", fontSize: 13, fill: "var(--ui-text-3)" }}
             />
           ))}
           {props.series.map((series) => (

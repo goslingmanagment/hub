@@ -169,7 +169,6 @@
   --axis: 188px;
   --tg: 21px;
   --th: 68px;
-  --tp: 20px;
   position: relative;
   padding: 19px var(--pad) 13px;
 }

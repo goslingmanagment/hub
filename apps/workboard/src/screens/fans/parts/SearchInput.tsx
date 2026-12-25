@@ -46,7 +46,7 @@ export function SearchInput({ value, onChange, placeholder = "Поиск…" }: 
       onKeyDown={(e) => { if (e.key === "Enter" && local !== value) tell(local); }}
       placeholder={placeholder}
       aria-label={placeholder}
-      className="input w-full placeholder:text-text-muted sm:w-[240px]"
+      className="input w-full placeholder:text-ink-3 sm:w-[240px]"
     />
   );
 }

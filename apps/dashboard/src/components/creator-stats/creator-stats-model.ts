@@ -24,11 +24,11 @@ export const SOURCE_LABELS: Readonly<Record<number, string>> = {
 
 /** The colour belongs to the source, never to its place in a list (DL §8). */
 export const SOURCE_COLORS: Readonly<Record<number, string>> = {
-  0: "var(--color-chart-aqua)",
-  1: "var(--color-chart-blue)",
-  2: "var(--color-chart-violet)",
-  3: "var(--color-chart-orange)",
-  4: "var(--color-chart-magenta)",
+  0: "var(--ui-series-3)",
+  1: "var(--ui-series-1)",
+  2: "var(--ui-series-4)",
+  3: "var(--ui-series-2)",
+  4: "var(--ui-series-5)",
 };
 
 export function sourceLabel(source: number): string {
@@ -36,7 +36,7 @@ export function sourceLabel(source: number): string {
 }
 
 export function sourceColor(source: number): string {
-  return SOURCE_COLORS[source] ?? "var(--color-text-muted)";
+  return SOURCE_COLORS[source] ?? "var(--ui-text-3)";
 }
 
 /** On profile visits source 1 is more than the subscribers' feed: direct visits
@@ -51,7 +51,7 @@ export function profileSourceLabel(source: number): string {
 }
 
 /** «Все» is no one source: its own colour, never source 1's blue. */
-export const ALL_SOURCES_COLOR = "var(--color-accent)";
+export const ALL_SOURCES_COLOR = "var(--ui-accent)";
 
 /** Video and photo views as one number («Просмотры» everywhere); null when the row carries neither. */
 export function rowTotalViews(row: { views: number | null; imageViews?: number | null | undefined }): number | null {
@@ -90,15 +90,15 @@ export function revenueTypeLabel(typeLabel: string): string {
  * a period without tips must not repaint subscriptions. Refunds are muted; the
  * rest share «Прочее». */
 const TYPE_COLORS: Readonly<Record<string, string>> = {
-  subscriptions: "var(--color-chart-blue)",
-  tips: "var(--color-chart-orange)",
-  media: "var(--color-chart-aqua)",
-  media_sets: "var(--color-chart-violet)",
-  locked_text: "var(--color-chart-magenta)",
-  stream_tickets: "var(--color-chart-lime)",
-  refund: "var(--color-text-muted)",
+  subscriptions: "var(--ui-series-1)",
+  tips: "var(--ui-series-2)",
+  media: "var(--ui-series-3)",
+  media_sets: "var(--ui-series-4)",
+  locked_text: "var(--ui-series-5)",
+  stream_tickets: "var(--ui-series-6)",
+  refund: "var(--ui-text-3)",
 };
-export const OTHER_TYPE_COLOR = "var(--color-chart-compare)";
+export const OTHER_TYPE_COLOR = "var(--ui-series-compare)";
 
 export function revenueTypeColor(typeLabel: string): string {
   return TYPE_COLORS[typeLabel] ?? OTHER_TYPE_COLOR;
@@ -779,12 +779,12 @@ export function conversions(stats: CreatorStats, money: { salesNet: bigint; purc
 
 /** A tier's colour is the chart palette's by its place, never Fansly's own hex (unreadable in the dark theme). */
 const TIER_COLORS = [
-  "var(--color-chart-violet)",
-  "var(--color-chart-magenta)",
-  "var(--color-chart-orange)",
-  "var(--color-chart-aqua)",
-  "var(--color-chart-lime)",
-  "var(--color-chart-blue)",
+  "var(--ui-series-4)",
+  "var(--ui-series-5)",
+  "var(--ui-series-2)",
+  "var(--ui-series-3)",
+  "var(--ui-series-6)",
+  "var(--ui-series-1)",
 ];
 
 export interface TierRow {

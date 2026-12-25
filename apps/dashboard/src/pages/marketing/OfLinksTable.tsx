@@ -47,14 +47,14 @@ function StateCell({ link }: { link: OfLink }) {
 function HubCell({ link }: { link: OfLink }) {
   const hub = hubMoneyView(link);
   return <>
-    <span className={hub.amount === null ? "text-text-muted" : undefined}>{hub.amount ?? "нет данных"}</span>
+    <span className={hub.amount === null ? "text-ink-3" : undefined}>{hub.amount ?? "нет данных"}</span>
     {hub.note && <Sub>{hub.note.replace(" · ", ", ")}</Sub>}
   </>;
 }
 
 function ChannelCell({ link }: { link: OfLink }) {
   const binding = bindingView(link);
-  if (binding === null) return <span className="text-text-muted">без канала</span>;
+  if (binding === null) return <span className="text-ink-3">без канала</span>;
   return <>
     <span>{binding.channel}</span>
     <Sub>{binding.contractor}</Sub>
@@ -71,7 +71,7 @@ export function LinkDetails({ link, now, withHub = false }: { link: OfLink; now:
     <dl className="kv of-link-details">
       <dt>Доход по OnlyFans</dt>
       <dd>
-        <span className={vendor.amount === null ? "text-text-muted" : undefined}>{vendor.amount ?? "нет данных"}</span>
+        <span className={vendor.amount === null ? "text-ink-3" : undefined}>{vendor.amount ?? "нет данных"}</span>
         <Sub>{vendor.note}</Sub>
       </dd>
       {withHub && <>
@@ -83,11 +83,11 @@ export function LinkDetails({ link, now, withHub = false }: { link: OfLink; now:
         {vendor.recalculation ? <>
           {vendor.recalculation.when}: {vendor.recalculation.change}
           {vendor.recalculation.account && <Sub>{vendor.recalculation.account}</Sub>}
-        </> : <span className="text-text-muted">не было</span>}
+        </> : <span className="text-ink-3">не было</span>}
       </dd>
       <dt>Разница</dt>
       <dd>
-        {difference.amount ?? <span className="text-text-muted">—</span>}
+        {difference.amount ?? <span className="text-ink-3">—</span>}
         {difference.period && <Sub>{difference.period}</Sub>}
         {difference.figures && <Sub>{difference.figures}</Sub>}
         {difference.note && <Sub>{difference.note}</Sub>}
@@ -111,7 +111,7 @@ export function OfLinksTable({ links, now }: { links: readonly OfLink[]; now: nu
     return next;
   });
   return <div className="@container">
-    <div className="table-wrap hidden @4xl:block">
+    <div className="table-wrap hidden @min-[896px]:block">
       <table className="data-table fan-table" data-of-links="table">
         <thead>
           <tr>
@@ -156,7 +156,7 @@ export function OfLinksTable({ links, now }: { links: readonly OfLink[]; now: nu
         </tbody>
       </table>
     </div>
-    <ul className="of-link-cards @4xl:hidden" data-of-links="list">
+    <ul className="of-link-cards @min-[896px]:hidden" data-of-links="list">
       {links.map((link) => {
         const fans = fansView(link);
         return <li key={keyOf(link)} data-of-link={link.linkRef}>

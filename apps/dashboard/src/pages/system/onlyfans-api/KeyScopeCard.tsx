@@ -31,7 +31,7 @@ export function KeyScopeCard({ blocked }: { blocked: string | null }) {
   return (
     <div className="sys-stack-16">
       <div className="sys-row-between">
-        <p className="text-text-secondary">Какие операции разрешены текущему ключу, по вашей декларации.</p>
+        <p className="text-ink-2">Какие операции разрешены текущему ключу, по вашей декларации.</p>
         <button
           type="button"
           className="btn"
@@ -58,7 +58,7 @@ export function KeyScopeCard({ blocked }: { blocked: string | null }) {
           }}
         >
           <p>Команда у OnlyFans API: {scope.observedTeam ?? "неизвестна"} · проверка: {preflightLabels[scope.preflightStatus] ?? scope.preflightStatus}</p>
-          <p className="text-text-secondary sys-measure">
+          <p className="text-ink-2 sys-measure">
             Это локальная декларация ограничений. Выдайте права в консоли OnlyFans API, затем отразите их здесь. Hub не меняет ключ у
             OnlyFans API и не проверяет права на запись пробной отправкой.
           </p>
@@ -90,7 +90,7 @@ export function KeyScopeCard({ blocked }: { blocked: string | null }) {
           </div>
         </form>
       )}
-      {pending && <p className="text-text-secondary" role="status">Проверяем…</p>}
+      {pending && <p className="text-ink-2" role="status">Проверяем…</p>}
       {error && <p className="sys-error" role="alert">{error} Черновик сохранён. При конфликте сначала перечитайте права.</p>}
     </div>
   );

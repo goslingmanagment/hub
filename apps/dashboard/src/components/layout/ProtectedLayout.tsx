@@ -40,7 +40,7 @@ function ConsoleLayout() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-bg">
-        <div role="status" className="text-text-muted text-sm">Проверяем вход…</div>
+        <div role="status" className="text-ink-3 text-14">Проверяем вход…</div>
       </div>
     );
   }
@@ -49,9 +49,9 @@ function ConsoleLayout() {
     return <Navigate to={buildLoginRoute(`${location.pathname}${location.search}${location.hash}`)} replace />;
   }
   if (isError || !data) return <div className="flex min-h-screen items-center justify-center bg-bg p-6">
-    <div role="alert" className="card card-body max-w-md">
+    <div role="alert" className="card card-body max-w-[448px]">
       <h1 className="card-title">Не удалось проверить вход</h1>
-      <p className="mt-2 text-sm text-text-secondary">Hub не подтвердил состояние сессии. Повторите запрос, когда связь восстановится.</p>
+      <p className="mt-2 text-14 text-ink-2">Hub не подтвердил состояние сессии. Повторите запрос, когда связь восстановится.</p>
       <button type="button" disabled={isFetching} onClick={() => void refetch()} className="btn btn-primary mt-4">{isFetching ? "Проверяем…" : "Повторить"}</button>
     </div>
   </div>;
@@ -90,7 +90,7 @@ function ConsoleLayout() {
       <ConsoleFrame user={data.user} products={data.products} searchOpen={paletteOpen} setSearchOpen={setPaletteOpen}>
         <main className="app-main">
           <div className="app-content">
-            {isPageCatalogError && <div className="mb-6"><p className="mb-1 text-sm font-medium text-text-primary">Каталог страниц</p><QueryNotice error stale={Boolean(pages)} retry={refetchPages} /></div>}
+            {isPageCatalogError && <div className="mb-6"><p className="mb-1 text-14 font-medium text-ink">Каталог страниц</p><QueryNotice error stale={Boolean(pages)} retry={refetchPages} /></div>}
             <ErrorBoundary resetKey={location.pathname}>
               <Outlet />
             </ErrorBoundary>

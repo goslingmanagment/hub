@@ -48,7 +48,7 @@ export function ToContentops() {
     );
   }
   return (
-    <div role="status" className="flex items-center justify-center h-full py-20 text-text-muted">
+    <div role="status" className="flex items-center justify-center h-full py-20 text-ink-3">
       {stuck ? "Публикации и статистика контента живут в ContentOps: откройте его." : "Открываем ContentOps…"}
     </div>
   );

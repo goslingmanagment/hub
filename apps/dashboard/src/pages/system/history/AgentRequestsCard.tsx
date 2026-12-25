@@ -326,7 +326,7 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
         {filterControl}
       </div>
       {isError && data && (
-        <div className="card-body sys-card-notice">
+        <div className="card-body">
           <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
             {staleDataText(query.dataUpdatedAt)} Решения на паузе, пока список не обновится.
           </Notice>
@@ -368,13 +368,13 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
                 return (
                   <Fragment key={request.requestRef}>
                     <tr className="sys-click-row" data-hydration-request={request.requestRef} onClick={toggle}>
-                      <td className="status-col whitespace-nowrap">
+                      <td className="status-col">
                         <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={toggle} />
                         {word ? <StatusBadge status={word} /> : request.state}
                       </td>
                       <td data-cell="wide">
                         <Link to={buildPageRoute(request.pageLabel)} className="sys-row-link">{request.pageLabel}</Link>
-                        <span className="text-text-secondary"> {platformName(request.platform)}</span>
+                        <span className="text-ink-2"> {platformName(request.platform)}</span>
                         <span className="cell-second">чат {request.conversationRef}</span>
                       </td>
                       <td data-field="Что просит" data-cell="wide">
@@ -495,7 +495,7 @@ function DecisionForm({ request, draft, error, attempt, pending, listFailed, ofa
         </Notice>
       )}
       {!approvable && (
-        <p className="text-text-secondary">Историю этой страницы загружает сбор данных Fansly, одобрять здесь нечего. Ждущую заявку можно отклонить.</p>
+        <p className="text-ink-2">Историю этой страницы загружает сбор данных Fansly, одобрять здесь нечего. Ждущую заявку можно отклонить.</p>
       )}
       <fieldset disabled={pending || Boolean(attempt)} className="sys-decision-fields">
         {approvable && (
@@ -542,12 +542,12 @@ function DecisionForm({ request, draft, error, attempt, pending, listFailed, ofa
         >
           Отклонить
         </button>
-        {vendorBlock !== null && <span className="text-text-secondary">{vendorBlock === OFAPI_OFF_REASON ? OFAPI_OFF_REASON : vendorBlock}</span>}
+        {vendorBlock !== null && <span className="text-ink-2">{vendorBlock === OFAPI_OFF_REASON ? OFAPI_OFF_REASON : vendorBlock}</span>}
       </div>
       {approvable && approvalError && <p className="sys-error">{approvalError}</p>}
       {error && <p role="alert" className="sys-error">{error}</p>}
       {attempt && (
-        <div className="text-text-secondary" role="status">
+        <div className="text-ink-2" role="status">
           {attempt.confirmed
             ? "Сервер принял решение. Обновите список, чтобы увидеть состояние заявки."
             : `Решение отправлено (${attempt.body.decision === "approve" ? "одобрение" : "отказ"}); его лимиты и срок зафиксированы, пока не известен итог.`}

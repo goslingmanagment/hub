@@ -35,7 +35,7 @@ const moscow = (at: string) => formatDateTimeMsk(at);
 
 function Text({ children, label }: { children: string; label: string }) {
   return (
-    <pre aria-label={label} className="min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-hover-alt px-3 py-2 font-mono text-xs leading-5 text-text-primary">
+    <pre aria-label={label} className="min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-line bg-hover-soft px-3 py-2 font-mono text-13 leading-5 text-ink">
       {children}
     </pre>
   );
@@ -117,7 +117,7 @@ function KindCard({ kind, tokenSet, onTurn, done }: {
         {kind.blockedFor.map((line) => <Notice key={line} tone="warning">{line}. Для этой модели вид не сработает, пока чат не задан.</Notice>)}
         {done && (
           <Notice tone="success" role="status">
-            {done.sentence} <span className="text-text-secondary">Записано: {done.audit.by}, {moscow(done.audit.at)}.</span>
+            {done.sentence} <span className="text-ink-2">Записано: {done.audit.by}, {moscow(done.audit.at)}.</span>
           </Notice>
         )}
         <KeyValue rows={[
@@ -129,22 +129,22 @@ function KindCard({ kind, tokenSet, onTurn, done }: {
         ]} />
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="min-w-0 space-y-2">
-            <h3 className="text-sm font-medium text-text-secondary">Шаблон</h3>
+            <h3 className="text-14 font-medium text-ink-2">Шаблон</h3>
             <Text label={`Шаблон: ${kind.title}`}>{kind.template}</Text>
           </div>
           <div className="min-w-0 space-y-2">
-            <h3 className="text-sm font-medium text-text-secondary">Пример{kind.example ? `: ${kind.example.about}` : ""}</h3>
-            {kind.example ? <Text label={`Пример: ${kind.title}`}>{kind.example.text}</Text> : <p className="text-sm text-text-secondary">{kind.exampleMissing}</p>}
+            <h3 className="text-14 font-medium text-ink-2">Пример{kind.example ? `: ${kind.example.about}` : ""}</h3>
+            {kind.example ? <Text label={`Пример: ${kind.title}`}>{kind.example.text}</Text> : <p className="text-14 text-ink-2">{kind.exampleMissing}</p>}
           </div>
         </div>
         {kind.held.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-sm font-medium text-text-secondary">Задержанные за 7 дней</h3>
+            <h3 className="text-14 font-medium text-ink-2">Задержанные за 7 дней</h3>
             <HeldList rows={kind.held} />
           </div>
         )}
         <Disclosure label="Чтобы включить, нужно">
-          <ul className="list-disc space-y-1 pl-5 text-sm">
+          <ul className="list-disc space-y-1 pl-5 text-14">
             {kind.needs.map((need) => <li key={need}>{need}</li>)}
           </ul>
         </Disclosure>
@@ -170,7 +170,7 @@ function ChatsBlock({ chats }: { chats: PeopleMessagesResponse["chats"] }) {
         <span className="card-description">Куда идут виды для групп: настройка peopleMessageChats в «Для разработчика», «Все параметры»</span>
       </div>
       <div className="px-6 pb-6">
-        {chats.length === 0 ? <p className="text-sm text-text-secondary">Моделей нет.</p> : (
+        {chats.length === 0 ? <p className="text-14 text-ink-2">Моделей нет.</p> : (
           <table className="data-table">
             <thead><tr><th>Модель</th><th>«Отчётность»</th><th>Кастомы</th></tr></thead>
             <tbody>

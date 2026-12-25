@@ -91,7 +91,7 @@ export function AgentReportsPage() {
                       </td>
                       <td>{AGENT_REPORT_SECTION_WORD[report.section]}</td>
                       <td>{report.teamLeads ? "Владелец и тимлиды" : "Владелец"}</td>
-                      <td className="muted whitespace-nowrap">{formatMomentAgo(report.publishedAt, now)}</td>
+                      <td className="muted md:whitespace-nowrap">{formatMomentAgo(report.publishedAt, now)}</td>
                       <td className="status-col">
                         {freshness === null
                           ? <span className="muted">Срок не задан</span>

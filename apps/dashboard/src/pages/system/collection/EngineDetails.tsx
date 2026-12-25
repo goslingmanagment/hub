@@ -208,7 +208,7 @@ export function EngineDetails({ page, state, now = Date.now() }: { page: SyncBlo
             <ul className="sys-commands">
               {commands.map((item) => (
                 <li key={item.command}>
-                  <span className="text-text-secondary">{item.label}</span>
+                  <span className="text-ink-2">{item.label}</span>
                   <code className="sys-command">{item.command}</code>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void copy(item.command)}>Скопировать</button>
                 </li>

@@ -401,7 +401,7 @@
     display: block;
     height: 12px;
     border-radius: 6px;
-    background: var(--ui-track, var(--ui-hover));
+    background: var(--ui-track);
     overflow: hidden;
   }
 

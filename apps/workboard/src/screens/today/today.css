@@ -226,7 +226,7 @@
   .today-shift__sums {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--ui-space-2) var(--ui-space-6, 32px);
+    gap: var(--ui-space-2) var(--ui-space-6);
     margin: var(--ui-space-3) 0;
   }
 

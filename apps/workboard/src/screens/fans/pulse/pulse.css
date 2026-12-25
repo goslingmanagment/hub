@@ -32,7 +32,7 @@
 .fp-inventory dl, .fp-facts dl { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px 12px; }
 .fp-inventory dd, .fp-facts dd { font-weight: 500; text-align: right; color: var(--ui-text); }
 .fp-queue {
-  display: flex; flex-direction: column; flex: 1; min-height: 0; border-radius: var(--wb-radius);
+  display: flex; flex-direction: column; flex: 1; min-height: 0; border-radius: var(--ui-radius-lg);
   border: 1px solid var(--ui-line); background: var(--ui-surface); overflow: hidden;
 }
 .fp-top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 14px 16px; }

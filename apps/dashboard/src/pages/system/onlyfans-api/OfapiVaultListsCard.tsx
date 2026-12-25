@@ -90,7 +90,7 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
             {filtered.map((album) => (
               <tr key={album.listRef} className={album.missingSince ? "opacity-60" : undefined}>
                 <td title={`ID ${album.listRef} · видели ${formatDateTime(album.lastSeenAt)}`}>
-                  <span className="text-text-primary">{album.name || "Без названия"}</span>
+                  <span className="text-ink">{album.name || "Без названия"}</span>
                   {album.missingSince && (
                     <span className="badge ml-2" title={`Нет в полном обходе с ${formatDateTime(album.missingSince)}`}>пропал</span>
                   )}

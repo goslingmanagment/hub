@@ -83,7 +83,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
               <Fragment key={request.ref}>
                 <tr className="sys-click-row" data-history-request={request.ref} onClick={() => setOpen(isOpen ? null : request.ref)}>
                   {showPage && (
-                    <td className="whitespace-nowrap">
+                    <td className="md:whitespace-nowrap">
                       <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={() => setOpen(isOpen ? null : request.ref)} />
                       <Link to={`/system/collection/${encodeURIComponent(request.pageLabel ?? "")}`} className="sys-row-link">{request.pageLabel ?? "—"}</Link>
                     </td>
@@ -95,7 +95,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                     {historyDepthText(request.depth)}
                     <span className={`cell-second${showPage ? "" : " sys-indent"}`}>{historyRequesterText(request.requesterKind)}</span>
                   </td>
-                  <td data-field="Готово" data-cell="wide" className="sys-ready">
+                  <td data-field="Готово" data-cell="wide">
                     <span className="sys-ready-line">
                       <span
                         className={`sys-bar${live ? "" : " sys-bar-done"}`}
@@ -107,7 +107,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                       >
                         <span style={{ width: `${historyReadyPercent(request)}%` }} />
                       </span>
-                      <span className="whitespace-nowrap tabular-nums">{historyFansText(request)}</span>
+                      <span className="md:whitespace-nowrap tabular-nums">{historyFansText(request)}</span>
                     </span>
                     {counts && <span className="cell-second">{counts}</span>}
                   </td>
@@ -115,7 +115,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                   <td data-field="Подана" className="sys-col-opened">
                     <WhenCell at={request.createdAt} />
                     {live && (
-                      <span className="cell-second whitespace-nowrap">
+                      <span className="cell-second">
                         {request.queuePosition === null ? "ждёт очереди" : `№ ${request.queuePosition} в очереди страницы`}
                       </span>
                     )}
@@ -163,7 +163,7 @@ export function EngineRequestsCard({ pageLabel }: { pageLabel?: string | undefin
           <button type="button" className="btn btn-sm" onClick={() => void open.refetch()}>Повторить</button>
         </div>
       ) : openList.length === 0 ? (
-        <p className="card-body text-text-secondary">Открытых заявок нет.</p>
+        <p className="card-body text-ink-2">Открытых заявок нет.</p>
       ) : (
         <>
           <EngineRequestsTable requests={openList} />

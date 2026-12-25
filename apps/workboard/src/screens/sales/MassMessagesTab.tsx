@@ -71,7 +71,7 @@ function money(value: number | null): string {
 /** One text cell: two lines, a click opens all of it. */
 function TextCell({ text }: { text: string | null }) {
   const [open, setOpen] = useState(false);
-  if (!text) return <span className="text-text-muted">без текста</span>;
+  if (!text) return <span className="text-ink-3">без текста</span>;
   return (
     <button type="button" className={`mass-text ${open ? "is-open" : ""}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {text}
@@ -103,7 +103,7 @@ function Automations({ items }: { items: PageMassMessagesResponse["automations"]
                     {item.tierName && <div className="fan-cell-sub">уровень {item.tierName}</div>}
                   </td>
                   <td>{delay(millisOf(item.delayMs, item.delaySeconds))}</td>
-                  <td>{millisOf(item.cooldownMs, item.cooldownSeconds) ? delay(millisOf(item.cooldownMs, item.cooldownSeconds)) : <span className="text-text-muted">—</span>}</td>
+                  <td>{millisOf(item.cooldownMs, item.cooldownSeconds) ? delay(millisOf(item.cooldownMs, item.cooldownSeconds)) : <span className="text-ink-3">—</span>}</td>
                   <td className="mass-auto-text">
                     <span className="whitespace-pre-wrap">{item.messageText ?? ""}</span>
                     {item.attachmentCount > 0 && <span className="badge mass-attach">вложений: {item.attachmentCount}</span>}
@@ -179,7 +179,7 @@ function MassMessagesPage({ page }: { page: string }) {
                           {percent(row.read, row.sent) && <div className="fan-cell-sub">{percent(row.read, row.sent)}</div>}
                         </td>
                         <td>
-                          {offer === "" ? <span className="text-text-muted">—</span> : (
+                          {offer === "" ? <span className="text-ink-3">—</span> : (
                             <>
                               <div className="mass-offer">{offer}</div>
                               {row.minPriceMills !== null && <div className="fan-cell-sub">{row.minPriceMills === row.maxPriceMills ? money(row.minPriceMills) : `${money(row.minPriceMills)}–${money(row.maxPriceMills)}`}</div>}

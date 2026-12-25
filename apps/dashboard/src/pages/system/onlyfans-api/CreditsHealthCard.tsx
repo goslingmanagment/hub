@@ -171,7 +171,7 @@ export function CreditsHealthCard({ ofapi }: { ofapi: OfapiStatus }) {
                       {microUsdPerCredit > 0 ? ` (≈ ${creditsToUsd(burn.total, microUsdPerCredit)})` : ""}
                       {burn.threshold > 0 ? ` · тревога выше ${credits(burn.threshold)} в час` : " · тревога выключена"}
                       {(burn.topOperations.length > 0 || burn.topPages.length > 0) && (
-                        <span className="block text-text-secondary">
+                        <span className="block text-ink-2">
                           больше всего тратят: {[
                             ...burn.topOperations.map((op) => `${op.operation ? operationLabel(op.operation) : "без атрибуции"} · ${fmtCredits(op.credits)}`),
                             ...burn.topPages.map((page) => `${page.pageLabel} · ${fmtCredits(page.credits)}`),

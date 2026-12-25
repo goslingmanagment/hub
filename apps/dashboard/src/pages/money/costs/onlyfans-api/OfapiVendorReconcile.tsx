@@ -45,7 +45,7 @@ export function OfapiVendorReconcile({ ofapi }: { ofapi: OfapiStatus }) {
   return (
     <DisclosureCard title="Сверка с поставщиком">
       <div className="card-body space-y-4">
-        <p className="text-text-secondary">
+        <p className="text-ink-2">
           Запрос отчёта бесплатный. Суммы поставщика и Hub показаны отдельно; неизвестная область ключа не означает всю команду.
         </p>
         <fieldset disabled={blocked !== null || pending} className="tx-filters">
@@ -62,8 +62,8 @@ export function OfapiVendorReconcile({ ofapi }: { ofapi: OfapiStatus }) {
           </button>
           {blocked && <span className="ofc-note pb-2">{blocked}</span>}
         </fieldset>
-        {blocked === null && invalidWindow && <p className="ai-warn text-sm">Выберите от 1 до 366 закрытых дней; начало не может быть позже конца.</p>}
-        {error && <p className="ai-warn text-sm" role="alert">{error}</p>}
+        {blocked === null && invalidWindow && <p className="ai-warn text-14">Выберите от 1 до 366 закрытых дней; начало не может быть позже конца.</p>}
+        {error && <p className="ai-warn text-14" role="alert">{error}</p>}
         {report && (
           <div className="space-y-4">
             <StatGrid>
@@ -71,7 +71,7 @@ export function OfapiVendorReconcile({ ofapi }: { ofapi: OfapiStatus }) {
               <Stat label="Hub" value={credits(report.local.recordedCredits)} meta={`из них оценочные: ${fmtCredits(report.local.estimatedCredits)}`} />
               <Stat label="Разница" value={credits(report.difference)} meta={`остаток сверки баланса: ${fmtCredits(report.local.externalResidualCredits)}`} />
             </StatGrid>
-            <p className="text-sm text-text-secondary">
+            <p className="text-14 text-ink-2">
               Период отчёта: {report.vendor.from} — {report.vendor.to}, сутки по UTC. Область: {VISIBILITY[report.visibility] ?? report.visibility}.
               Совпадение исторической области ключа не доказано; разница сама по себе не подтверждает потерю расходов.
               Отчёт получен {formatDateTime(report.observedAt)}.

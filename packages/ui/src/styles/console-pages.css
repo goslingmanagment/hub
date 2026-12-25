@@ -369,7 +369,6 @@
 @layer components {
   .pc-promo .card-header,
   .pc-mass .card-header { flex-wrap: wrap; }
-  .pc-promo .card-header .segmented,
   .pc-mass .card-header .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .pc-promo .card-header .segment,
   .pc-mass .card-header .segment { flex: 0 0 auto; }

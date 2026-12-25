@@ -13,7 +13,7 @@ export function forbiddenWordLabel(word: Pick<ModelForbiddenWord, "term" | "matc
 
 function WordChips({ words, tone, modelSlug }: { words: ModelForbiddenWord[]; tone: "danger" | "warning"; modelSlug: string }) {
   const remove = useAdminRemoveForbiddenWord(modelSlug);
-  if (words.length === 0) return <p className="text-text-muted">Нет</p>;
+  if (words.length === 0) return <p className="text-ink-3">Нет</p>;
   return (
     <div className="forbidden-chips" role="list">
       {words.map((word) => (
@@ -74,7 +74,7 @@ export function ForbiddenWordsWindow({ modelSlug, modelName, words, onClose }: {
   return (
     <ModalShell title={`Стоп-слова: ${modelName}`} onClose={() => { if (!add.isPending) onClose(); }} size="short">
       <div className="space-y-4">
-        <p className="text-text-secondary">
+        <p className="text-ink-2">
           Hub проверяет по ним текст новых постов страниц модели. Старые посты не трогает.
         </p>
         {words.length === 0 && <p className="forbidden-empty">Стоп-слова не заданы: посты модели не проверяются.</p>}

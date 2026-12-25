@@ -88,7 +88,7 @@ function LoadingReport({ reconnecting }: { reconnecting: boolean }) {
   return (
     <div role="status" className="space-y-6">
       <div className="card agency-loading">
-        <span className={reconnecting ? "block text-sm text-text-secondary" : "sr-only"}>
+        <span className={reconnecting ? "block text-14 text-ink-2" : "sr-only"}>
           {reconnecting ? "Восстанавливаем связь с Hub…" : "Загружаем доход…"}
         </span>
         {!reconnecting && <Skeleton width="10rem" className="h-5" />}
@@ -146,7 +146,7 @@ function ChartScope({ report, scope, valid, onChange }: { report: Report; scope:
   return (
     <select
       id="overview-chart-scope"
-      className="select w-auto max-w-full sm:min-w-56"
+      className="select max-w-full"
       aria-label="Графики моделей и страниц"
       value={scope}
       onChange={(event) => onChange(event.target.value)}
@@ -581,7 +581,7 @@ export function OverviewPage() {
                                       <span className="home-account">
                                         {page.status === "deleted" ? (
                                           <>
-                                            <span className="text-text-secondary">{page.pageLabel}</span>
+                                            <span className="text-ink-2">{page.pageLabel}</span>
                                             <span className="badge">Архив</span>
                                           </>
                                         ) : (

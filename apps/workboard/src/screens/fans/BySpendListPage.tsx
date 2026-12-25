@@ -137,7 +137,7 @@ export function BySpendListPage() {
                         ? (item.subscriptionExpiresAt ? `Подписан до ${formatDate(item.subscriptionExpiresAt)}` : "Подписан")
                         : item.subscriptionStatus === "expired"
                           ? (item.lastSubscriptionEndedAt ? `Подписка кончилась ${formatDate(item.lastSubscriptionEndedAt)}` : "Подписка кончилась")
-                          : <span className="text-text-muted">Без подписки</span>}
+                          : <span className="text-ink-3">Без подписки</span>}
                     </td>
                     {fansly && <td className={item.isFollower ? undefined : "muted"}>{item.isFollower ? "Фолловит" : "—"}</td>}
                     <td className="num">{formatMills(item.creatorNetAmountMills)}</td>

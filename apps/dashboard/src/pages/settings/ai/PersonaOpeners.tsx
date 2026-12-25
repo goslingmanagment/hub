@@ -86,7 +86,7 @@ function Payers({ outcome }: { outcome: AdminAiPersonaOpenerOutcome }) {
     <>
       <div className="tabular-nums">{outcome.payers}</div>
       {outcome.payers > 0 && (
-        <div className="settings-second whitespace-nowrap tabular-nums" title="Плательщиков на 100 отправок">
+        <div className="settings-second tabular-nums" title="Плательщиков на 100 отправок">
           {((outcome.payers / outcome.sent) * 100).toFixed(1).replace(".", ",")} на 100
         </div>
       )}
@@ -100,7 +100,7 @@ function PayersMoney({ outcome }: { outcome: AdminAiPersonaOpenerOutcome }) {
   return (
     <>
       <div className="whitespace-nowrap tabular-nums">{formatMills(outcome.payersGrossMills)}</div>
-      <div className="settings-second whitespace-nowrap tabular-nums" title="Сколько из суммы дал один самый крупный фан">
+      <div className="settings-second tabular-nums" title="Сколько из суммы дал один самый крупный фан">
         {outcome.payers === 1 ? "от одного фана" : `один фан ${formatMills(outcome.topPayerGrossMills)}`}
       </div>
     </>
@@ -196,7 +196,7 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
                 return (
                   <tr key={opener.id} title={`Текст №${opener.id}`}>
                     <td className="persona-opener-text">
-                      <div className={opener.enabled ? undefined : "text-text-secondary"}>{opener.body}</div>
+                      <div className={opener.enabled ? undefined : "text-ink-2"}>{opener.body}</div>
                       {notes.length > 0 && <div className="settings-second">{notes.join(", ")}</div>}
                     </td>
                     <td>

@@ -19,7 +19,7 @@ export function ChatterLayout() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg">
-        <div role="status" className="text-sm text-text-muted">Проверяем вход…</div>
+        <div role="status" className="text-14 text-ink-3">Проверяем вход…</div>
       </div>
     );
   }
@@ -31,9 +31,9 @@ export function ChatterLayout() {
   if (isError || !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg p-6">
-        <div role="alert" className="card card-body max-w-md">
+        <div role="alert" className="card card-body max-w-[448px]">
           <h1 className="card-title">Не удалось проверить вход</h1>
-          <p className="mt-2 text-sm text-text-secondary">Повтори, когда связь восстановится.</p>
+          <p className="mt-2 text-14 text-ink-2">Повтори, когда связь восстановится.</p>
           <button
             type="button"
             disabled={isFetching}

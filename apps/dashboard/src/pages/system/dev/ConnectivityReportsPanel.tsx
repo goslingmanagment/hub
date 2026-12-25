@@ -73,15 +73,15 @@ function ReportRow({ head, onOpen }: { head: ConnectivityReportHead; onOpen: () 
         <span className="sys-connect-status">
           <span className={status.badge}>{status.label}</span>
           {head.vpnAgencyEgress !== null && <span className="badge badge-accent" title={`Отчёт пришёл через узел VPN агентства: ${head.vpnAgencyEgress}`}>наш VPN</span>}
-          {head.correlation !== null && <span className="text-text-secondary" title={CORRELATION_WORDS[head.correlation.state].why}>{correlationLabel(head)}</span>}
+          {head.correlation !== null && <span className="text-ink-2" title={CORRELATION_WORDS[head.correlation.state].why}>{correlationLabel(head)}</span>}
         </span>
         <span className="block">{head.verdictTitle}</span>
         <span className="cell-second">{suiteWord(head.suite)} · <code className="sys-code">{head.verdictCode}</code></span>
       </td>
-      <td className="whitespace-nowrap"><span className="hub-duration">Длилось </span>{lastedWord(head)}</td>
+      <td className="md:whitespace-nowrap"><span className="hub-duration">Длилось </span>{lastedWord(head)}</td>
       <td>
-        <span className="block whitespace-nowrap">{SOURCE_WORDS[head.source]}</span>
-        <span className="cell-second whitespace-nowrap">{PLATFORM_WORDS[head.platform]} · {head.clientVersion}</span>
+        <span className="block md:whitespace-nowrap">{SOURCE_WORDS[head.source]}</span>
+        <span className="cell-second">{PLATFORM_WORDS[head.platform]} · {head.clientVersion}</span>
       </td>
     </tr>
   );
@@ -253,7 +253,7 @@ function Reports() {
         )}
       </section>
       {data && data.total > data.items.length && (
-        <p className="text-text-secondary">Показаны последние {formatCount(data.items.length)} из {formatCount(data.total)}. Остальные видны, если выбрать человека или меньше дней.</p>
+        <p className="text-ink-2">Показаны последние {formatCount(data.items.length)} из {formatCount(data.total)}. Остальные видны, если выбрать человека или меньше дней.</p>
       )}
 
       {receiptId !== null && location.hash === "#connectivity" && <ConnectivityReportDrawer receiptId={receiptId} onOpen={openReport} onClose={closeReport} />}

@@ -2,7 +2,7 @@
 // Vendor Hub's look (packages/look: token values, formats, the dictionary) into
 // a client as a compiled, dependency-free `@hub/look` package: the same contract
 // as scripts/vendor-hotkeys.mjs and vendor-sdk.mjs. Compile HERE with Hub's tsc,
-// ship js + d.ts, the values as tokens.json and Workboard's CSS copy, and stamp
+// ship js + d.ts, the values as tokens.json and as `--ui-*` CSS, and stamp
 // a manifest the client can verify.
 //
 // Usage: node scripts/vendor-look.mjs <target-dir> [--allow-dirty]
@@ -94,7 +94,7 @@ try {
   process.exit(1);
 }
 
-// ── The values as data and Workboard's CSS copy, from the compiled module itself ──
+// ── The values as data and as CSS, from the compiled module itself ──
 const look = await import(pathToFileURL(join(staging, "dist/index.js")).href);
 const tokensJson = `${JSON.stringify(look.TOKENS, null, 2)}\n`;
 const uiCss = [

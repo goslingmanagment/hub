@@ -29,7 +29,7 @@ import { usePageFilter, usePageFilterSync } from "./usePageFilter.js";
 import { ScreenWithHistory, useListCrumb } from "./ListHistory.js";
 
 export function ScreenFallback() {
-  return <div role="status" className="py-16 text-center text-sm text-text-muted">Загружаем экран…</div>;
+  return <div role="status" className="py-16 text-center text-14 text-ink-3">Загружаем экран…</div>;
 }
 
 /** Tabs inside a section carry the page and the period of the current address. */

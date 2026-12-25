@@ -132,8 +132,8 @@ export function SyncStatusPage() {
                     const displaySeverity = getEventDisplaySeverity({ eventCode, severity: event.severity, details: event.details });
                     return (
                       <tr key={event.id}>
-                        <td className="muted whitespace-nowrap">{formatMomentAgo(event.emittedAt)}</td>
-                        <td className="whitespace-nowrap">{syncStreamLabel(event.stream)}</td>
+                        <td className="muted md:whitespace-nowrap">{formatMomentAgo(event.emittedAt)}</td>
+                        <td className="md:whitespace-nowrap">{syncStreamLabel(event.stream)}</td>
                         <td className="status-col"><SeverityBadge severity={displaySeverity} off={off} /></td>
                         <td data-cell="wide"><span className="sys-code">{event.eventType}</span></td>
                         <td data-cell="wide" className="muted">{event.message}</td>
@@ -173,7 +173,7 @@ export function SyncStatusPage() {
                             <td className="tabular-nums">№ {attempt.attemptNumber}</td>
                             <td className="muted">{ATTEMPT_STATES[attempt.state] ?? attempt.state}</td>
                             <td data-field="HTTP" className="num muted">{attempt.httpStatus ?? "—"}</td>
-                            <td data-field="Начата" className="muted whitespace-nowrap">{formatDateTime(attempt.startedAt, { yearUnlessCurrent: true })}</td>
+                            <td data-field="Начата" className="muted md:whitespace-nowrap">{formatDateTime(attempt.startedAt, { yearUnlessCurrent: true })}</td>
                             <td data-field="Длительность" className="num">{attempt.durationMs != null ? `${attempt.durationMs.toLocaleString("ru-RU")} мс` : "—"}</td>
                             <td data-field="Ошибка" data-cell="wide" className="muted">{attempt.errorMessage ?? "—"}</td>
                           </tr>

@@ -179,11 +179,11 @@ function LegacyDetail({ block, off }: { block: SyncBlockStatus; off: boolean }) 
               <tbody>
                 {block.substreams.map((sub) => (
                   <tr key={sub.stream}>
-                    <td className="whitespace-nowrap">{syncStreamLabel(sub.stream)}</td>
+                    <td className="md:whitespace-nowrap">{syncStreamLabel(sub.stream)}</td>
                     <td className="muted">{off ? "выключено" : formatSubstreamStateLabel(sub)}</td>
-                    <td className="muted whitespace-nowrap">{momentOr(sub.succeededAt)}</td>
-                    <td className="muted whitespace-nowrap">{off ? "—" : formatNextTime(sub.nextDueAt) ?? "—"}</td>
-                    <td className="muted whitespace-nowrap">{off || sub.cadenceSeconds <= 0 ? "—" : formatCadence(sub.cadenceSeconds)}</td>
+                    <td className="muted md:whitespace-nowrap">{momentOr(sub.succeededAt)}</td>
+                    <td className="muted md:whitespace-nowrap">{off ? "—" : formatNextTime(sub.nextDueAt) ?? "—"}</td>
+                    <td className="muted md:whitespace-nowrap">{off || sub.cadenceSeconds <= 0 ? "—" : formatCadence(sub.cadenceSeconds)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -193,7 +193,7 @@ function LegacyDetail({ block, off }: { block: SyncBlockStatus; off: boolean }) 
       )}
       {server.length > 0 && (
         <Disclosure label="Подробнее">
-          <p className="text-text-secondary" lang="en">{server.join(" · ")}</p>
+          <p className="text-ink-2" lang="en">{server.join(" · ")}</p>
         </Disclosure>
       )}
     </div>
@@ -239,7 +239,7 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
                       <span className="cell-second sys-indent">{description}</span>
                     </td>
                     <td className="status-col">
-                      {word === null ? <span className="text-text-secondary">Недоступно</span> : <StatusBadge status={word} bare />}
+                      {word === null ? <span className="text-ink-2">Недоступно</span> : <StatusBadge status={word} bare />}
                       {!off && block.state !== "not_available" && (
                         <>
                           <span className="cell-second sys-clamp">{formatBlockSummary(block)}</span>
@@ -248,8 +248,8 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
                       )}
                     </td>
                     <td className="muted"><MomentCell at={block.succeededAt} empty="ещё не было" /></td>
-                    <td className="sys-col-next muted whitespace-nowrap">{off ? "—" : formatNextTime(block.nextDueAt) ?? "—"}</td>
-                    <td className="sys-col-cadence muted whitespace-nowrap">{off || !first ? "—" : formatCadence(first.cadenceSeconds)}</td>
+                    <td className="sys-col-next muted md:whitespace-nowrap">{off ? "—" : formatNextTime(block.nextDueAt) ?? "—"}</td>
+                    <td className="sys-col-cadence muted md:whitespace-nowrap">{off || !first ? "—" : formatCadence(first.cadenceSeconds)}</td>
                     <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
                       <LegacyLevers pageLabel={page.pageLabel} block={block} blocked={off ? blocked ?? OFAPI_OFF_REASON : null} />
                     </td>

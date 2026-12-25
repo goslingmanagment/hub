@@ -29,7 +29,7 @@
   }
 
   .pots-negative {
-    color: var(--ui-bad-text, var(--ui-warn-text));
+    color: var(--ui-bad-text);
   }
 
   .pots-badges {

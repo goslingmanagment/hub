@@ -34,7 +34,7 @@
 
 /* A segment's count on the ported lists: the secondary ink, as Workboard's own segments, for 4.5:1 on the track. */
 .console-kit .segment-count {
-  color: var(--color-text-secondary);
+  color: var(--ui-text-2);
 }
 
 /* The header's period segments in the size of every other Workboard header control, and the stat numbers in

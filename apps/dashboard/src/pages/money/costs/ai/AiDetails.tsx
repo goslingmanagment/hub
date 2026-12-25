@@ -32,10 +32,10 @@ export function AiUnitPrices({ features }: { features: Spend["features"] }) {
           <tbody>
             {features.map((feature) => (
               <tr key={feature.feature}>
-                <td className="font-medium">{anyFeatureLabel(feature.feature)}</td>
+                <td className="md:font-medium">{anyFeatureLabel(feature.feature)}</td>
                 <td data-field="Траты" className="num">{formatAiUsd(feature.costMicroUsd)}</td>
                 <td data-field="За вызов" className="num">{feature.perCallMicroUsd == null ? "—" : formatAiUnitPrice(feature.perCallMicroUsd)}</td>
-                <td data-field="За сообщение" className="num font-medium">{feature.tracksUse && feature.perSentMessageMicroUsd != null ? formatAiUsd(feature.perSentMessageMicroUsd) : "—"}</td>
+                <td data-field="За сообщение" className="num md:font-medium">{feature.tracksUse && feature.perSentMessageMicroUsd != null ? formatAiUsd(feature.perSentMessageMicroUsd) : "—"}</td>
                 <td data-field="Отправлено" className="num">{feature.tracksUse ? formatCount(feature.sentMessages) : "—"}</td>
                 <td data-field="Не использовано" className="num">
                   {feature.tracksUse
@@ -152,7 +152,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
               <tbody>
                 {data.settingChanges.map((change) => (
                   <tr key={`${change.at}-${change.key}`}>
-                    <td className="whitespace-nowrap">{formatDateTime(change.at)}{change.username && <div className="ai-sub">{change.username}</div>}</td>
+                    <td className="md:whitespace-nowrap">{formatDateTime(change.at)}{change.username && <div className="ai-sub">{change.username}</div>}</td>
                     <td data-cell="wide">
                       {CONFIG_COPY_RU[change.key]?.title ?? change.key}
                       {change.features && `: ${change.features.map(anyFeatureLabel).join(", ")}`}
@@ -211,7 +211,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
               <tbody>
                 {data.conversations.top.map((chat) => (
                   <tr key={`${chat.pageLabel}-${chat.conversationId}`}>
-                    <td className="tabular-nums text-text-secondary">{chat.conversationId}</td>
+                    <td className="tabular-nums text-ink-2">{chat.conversationId}</td>
                     <td data-field="Страница" data-cell="wide">{chat.pageLabel ?? "—"}</td>
                     <td data-field="Траты" className="num">{formatAiUsd(chat.costMicroUsd)}</td>
                     <td data-field="Вызовов" className="num">{formatCount(chat.calls)}</td>
@@ -241,7 +241,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
               <tbody>
                 {data.topCalls.map((call) => (
                   <tr key={call.id}>
-                    <td className="whitespace-nowrap">{formatDateTime(call.completedAt)} <span className="ai-sub-inline">#{call.id}</span></td>
+                    <td className="md:whitespace-nowrap">{formatDateTime(call.completedAt)} <span className="ai-sub-inline">#{call.id}</span></td>
                     <td data-field="Функция">
                       {anyFeatureLabel(call.feature)}
                       <div className="ai-sub">
@@ -251,7 +251,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
                     <td data-field="Кто">{call.username ?? "Сам Hub"}{call.pageLabel && <div className="ai-sub">{call.pageLabel}</div>}</td>
                     <td data-field="Вход / кэш / запись / выход" data-cell="wide" className="num muted">{compact(call.inputTokens)} / {compact(call.cacheReadTokens)} / {compact(call.cacheWriteTokens)} / {compact(call.outputTokens)}</td>
                     <td data-field="Сообщений" className="num">{call.contextMessages ?? "—"}</td>
-                    <td data-field="Цена" className="num font-medium">{call.costApproximate ? "≈ " : ""}{formatAiUsd(call.costMicroUsd)}</td>
+                    <td data-field="Цена" className="num md:font-medium">{call.costApproximate ? "≈ " : ""}{formatAiUsd(call.costMicroUsd)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -21,7 +21,7 @@
  * components/Palette.tsx, styles/place.css (the console imports that file and the tokens and components).
  */
 export { Avatar, type AvatarProps } from "./components/Avatar.js";
-export { Badge, CountBadge, StatusDot, type Tone } from "./components/Badge.js";
+export { Badge, StatusDot, type Tone } from "./components/Badge.js";
 export { Bar } from "./components/Bar.js";
 export { Button, IconButton, LinkButton, type ButtonProps, type ButtonSize, type ButtonVariant, type IconButtonProps, type IconComponent, type LinkButtonProps } from "./components/Button.js";
 export { Card, Section, type CardProps, type SectionProps } from "./components/Card.js";

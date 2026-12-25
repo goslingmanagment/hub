@@ -18,7 +18,6 @@ import { AccessTab } from "./AccessTab";
 import { PersonAccess } from "./PersonAccess";
 import { DecidedBlock, PersonBlock, PersonModal, RightsBlock, WaitingBlock } from "./PersonBlocks";
 import { useOwnerCard, useSetTeamRole, useTeamPeople, useTeamRoles } from "./registry";
-import "./people.css";
 
 /** The card's tabs (products plan §2.2): who the person is and what they may. Their work is Workboard «Команда». */
 const TAB_LABEL: Readonly<Record<HubPersonTab, string>> = {

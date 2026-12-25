@@ -168,12 +168,12 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
       <Part title="Профиль" at={oldest(readAt.settings, readAt.profile, readAt.tags)}>
         <dl className="kv pm-kv">
           <dt>Имя</dt>
-          <dd className="pm-kv-row"><span>{facts.displayName ?? <span className="text-text-muted">—</span>}</span><EditButton onClick={() => onEdit("display_name")} /></dd>
+          <dd className="pm-kv-row"><span>{facts.displayName ?? <span className="text-ink-3">—</span>}</span><EditButton onClick={() => onEdit("display_name")} /></dd>
           <dt>Описание</dt>
-          <dd className="pm-kv-row"><span className="whitespace-pre-wrap">{facts.about || <span className="text-text-muted">пусто</span>}</span><EditButton onClick={() => onEdit("bio")} /></dd>
+          <dd className="pm-kv-row"><span className="whitespace-pre-wrap">{facts.about || <span className="text-ink-3">пусто</span>}</span><EditButton onClick={() => onEdit("bio")} /></dd>
           <dt>Теги</dt>
           <dd className="pm-kv-row">
-            <span className="pm-chips">{facts.tags.length === 0 ? <span className="text-text-muted">нет</span> : facts.tags.map((tag) => <span key={tag.id} className="badge">{tag.tag}</span>)}</span>
+            <span className="pm-chips">{facts.tags.length === 0 ? <span className="text-ink-3">нет</span> : facts.tags.map((tag) => <span key={tag.id} className="badge">{tag.tag}</span>)}</span>
             <EditButton onClick={() => onEdit("tags")} />
           </dd>
         </dl>
@@ -187,14 +187,14 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
               <tbody>
                 {facts.automatedMessages.map((rule) => (
                   <tr key={rule.id} className={rule.triggerType === 0 ? "pm-row-off" : undefined}>
-                    <td className="whitespace-nowrap">
+                    <td className="md:whitespace-nowrap">
                       <div>{triggerLabel(rule.triggerType)}</div>
                       {rule.triggerType === 15 && <div className="fan-cell-sub">{rule.tierId ? names.tier(rule.tierId) : "любой тир"}</div>}
                     </td>
-                    <td data-field="Задержка" className="whitespace-nowrap">{secondsLabel(rule.delaySeconds)}</td>
-                    <td data-field="Не чаще" className="whitespace-nowrap">{rule.cooldownSeconds ? secondsLabel(rule.cooldownSeconds) : "—"}</td>
+                    <td data-field="Задержка" className="md:whitespace-nowrap">{secondsLabel(rule.delaySeconds)}</td>
+                    <td data-field="Не чаще" className="md:whitespace-nowrap">{rule.cooldownSeconds ? secondsLabel(rule.cooldownSeconds) : "—"}</td>
                     <td data-cell="wide" className="pm-message">
-                      {rule.content ?? <span className="text-text-muted">—</span>}
+                      {rule.content ?? <span className="text-ink-3">—</span>}
                       {rule.attachments > 0 && <span className="fan-cell-sub pm-attach"><Paperclip size={14} aria-hidden="true" /> {rule.attachments}</span>}
                     </td>
                     <td data-cell="action" className="pm-row-action">
@@ -216,14 +216,14 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
               <tbody>
                 {[...facts.tiers].sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0)).map((tier) => (
                   <tr key={tier.id} className={tier.active ? undefined : "pm-row-off"}>
-                    <td className="whitespace-nowrap">
+                    <td className="md:whitespace-nowrap">
                       <span className="pm-swatch-line">
                         <span className="pm-swatch" style={{ background: tier.color ?? "transparent" }} aria-hidden="true" />
                         {tier.name ?? "без названия"}
                       </span>
                       {!tier.active && <div className="fan-cell-sub">не продаётся</div>}
                     </td>
-                    <td data-field="Преимущества" data-cell="wide">{tier.benefits.length === 0 ? <span className="text-text-muted">—</span> : <ul className="pm-benefits">{tier.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>}</td>
+                    <td data-field="Преимущества" data-cell="wide">{tier.benefits.length === 0 ? <span className="text-ink-3">—</span> : <ul className="pm-benefits">{tier.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>}</td>
                     <td data-cell="action" className="pm-row-action"><EditButton onClick={() => onEdit("tier", tier.id)} disabled={!tier.active} title={tier.active ? undefined : "Тир без активного плана Hub не меняет"} /></td>
                   </tr>
                 ))}
@@ -250,7 +250,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
                     <tr key={wall.id} className={wall.hidden ? "pm-row-off" : undefined}>
                       <td><div>{wall.name ?? "без названия"}{marks && <span className="fan-cell-sub"> · {marks}</span>}</div></td>
                       <td data-field="Закреплено" data-cell="wide">
-                        {pins.length === 0 ? <span className="text-text-muted">—</span> : (
+                        {pins.length === 0 ? <span className="text-ink-3">—</span> : (
                           <span className="account-pins">
                             {pins.map((pin) => <a key={pin.postId} className="link" href={`https://fansly.com/post/${pin.postId}`} target="_blank" rel="noreferrer" title={pin.postId}>{shortPost(pin.postId)}</a>)}
                           </span>

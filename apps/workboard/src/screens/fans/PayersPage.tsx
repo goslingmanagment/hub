@@ -372,11 +372,11 @@ function SortHeader({ label, sortKey, sortBy, dir, enabled, align = "right", onS
 }
 
 function SubscriptionCell({ state }: { state: SubscriptionState | null }) {
-  if (state === null) return <span className="text-text-muted">—</span>;
+  if (state === null) return <span className="text-ink-3">—</span>;
   const words = subscriptionWords(state);
   return (
     <div>
-      <div className={words.first === "—" ? "text-text-muted" : undefined}>{words.first}</div>
+      <div className={words.first === "—" ? "text-ink-3" : undefined}>{words.first}</div>
       {words.second && <div className="fan-cell-sub">{words.second}</div>}
     </div>
   );
@@ -384,7 +384,7 @@ function SubscriptionCell({ state }: { state: SubscriptionState | null }) {
 
 function LastPurchase({ row }: { row: Row }) {
   const last = row.lastTransaction;
-  if (!last) return <span className="text-text-muted">—</span>;
+  if (!last) return <span className="text-ink-3">—</span>;
   return (
     <div>
       <div className="tabular-nums">{formatDateTime(last.occurredAt, { yearUnlessCurrent: true })}</div>
@@ -404,7 +404,7 @@ function PagesCell({ pages, platform, platformUserId, backTo, period }: {
   backTo: string;
   period: string;
 }) {
-  if (pages.length === 0) return <span className="text-text-muted">—</span>;
+  if (pages.length === 0) return <span className="text-ink-3">—</span>;
   const shown = pages.slice(0, 3);
   const rest = pages.length - shown.length;
   return (

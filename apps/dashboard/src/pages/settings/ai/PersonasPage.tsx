@@ -29,7 +29,7 @@ function OpenersCell({ persona }: { persona: AdminAiPersona }) {
   if (isError && !data) return <span className="muted">Hub не ответил</span>;
   const openers = data?.openers ?? [];
   const to = personaRoute(persona.key, "openers");
-  if (openers.length === 0) return <Link to={to} className="settings-link text-text-secondary">Текстов нет: Hi пишет сам</Link>;
+  if (openers.length === 0) return <Link to={to} className="settings-link is-quiet">Текстов нет: Hi пишет сам</Link>;
   const enabled = openers.filter((opener) => opener.enabled).length;
   return (
     <Link to={to} className="settings-link persona-opener-count">

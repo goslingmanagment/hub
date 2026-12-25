@@ -26,10 +26,10 @@ export const BREAKDOWN_DAYS = [7, 30, 90] as const;
 
 /** The validated chart hues in their categorical order (never the status colours). */
 export const SOURCE_SERIES = [
-  { key: "rest", label: "Приложение", color: "var(--color-chart-blue)" },
-  { key: "webhookAccrual", label: "События OnlyFans", color: "var(--color-chart-orange)" },
-  { key: "external", label: "Сверка баланса", color: "var(--color-chart-aqua)" },
-  { key: "adjustment", label: "Корректировки", color: "var(--color-text-muted)" },
+  { key: "rest", label: "Приложение", color: "var(--ui-series-1)" },
+  { key: "webhookAccrual", label: "События OnlyFans", color: "var(--ui-series-2)" },
+  { key: "external", label: "Сверка баланса", color: "var(--ui-series-3)" },
+  { key: "adjustment", label: "Корректировки", color: "var(--ui-text-3)" },
 ] as const;
 
 export const SOURCE_FILTER_OPTIONS = [
@@ -88,7 +88,7 @@ export function BudgetMeter({ spentToday, dailyCeiling, state, retryAt, ofapi }:
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-medium">Все траты OnlyFans API</span>
-        <span className="tabular-nums text-text-secondary">{fmtCredits(spentToday)} из {credits(dailyCeiling)}</span>
+        <span className="tabular-nums text-ink-2">{fmtCredits(spentToday)} из {credits(dailyCeiling)}</span>
       </div>
       <div
         className="ofc-bar"
@@ -119,7 +119,7 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
   usd?: ((amount: number) => string) | undefined;
   window: string;
 }) {
-  const color = "var(--color-chart-blue)";
+  const color = "var(--ui-series-1)";
   // Draw only observed values. Missing days stay gaps.
   const data = days.map((day) => ({ day, value: balanceByDay.get(day) ?? null }));
   const hasReadings = balanceByDay.size > 0;
@@ -135,7 +135,7 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
     <section className="card" aria-labelledby="ofc-balance-title">
       <div className="card-header">
         <h2 id="ofc-balance-title" className="card-title">Баланс</h2>
-        <span className="text-sm text-text-secondary">{window}</span>
+        <span className="text-14 text-ink-2">{window}</span>
       </div>
       <div className="card-body">
         {!hasReadings ? (
@@ -146,7 +146,7 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
               <CartesianGrid {...chartGridProps} />
               <XAxis {...xAxisProps} dataKey="day" ticks={xTicks} tickFormatter={formatBusinessDateShort} />
               <YAxis {...yAxisProps} domain={yScale.domain} ticks={yScale.ticks} tickFormatter={fmtCredits} width={64} />
-              {refills.map((refill) => <ReferenceLine key={refill.day} x={refill.day} stroke="var(--color-chart-compare)" strokeDasharray="4 4" />)}
+              {refills.map((refill) => <ReferenceLine key={refill.day} x={refill.day} stroke="var(--ui-series-compare)" strokeDasharray="4 4" />)}
               <Line
                 type="linear"
                 dataKey="value"
@@ -224,7 +224,7 @@ export function LedgerRow({ row, showHttp, ofapi }: { row: OfapiCreditsLedgerRes
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </td>
-        <td className="whitespace-nowrap tabular-nums">{formatDateTime(row.occurredAt)}</td>
+        <td className="md:whitespace-nowrap tabular-nums">{formatDateTime(row.occurredAt)}</td>
         <td className="muted">{sourceLabel(row.source)}</td>
         <td>
           {row.operation ? <span title={row.operation}>{operationLabel(row.operation)}</span> : "—"}

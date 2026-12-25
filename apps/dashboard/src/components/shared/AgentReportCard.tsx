@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import "@agency_hub_core/ui/styles/markdown.css";
 
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
 import { Markdown } from "@agency_hub_core/ui/components/Markdown";
