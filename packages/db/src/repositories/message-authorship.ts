@@ -188,6 +188,10 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
         and not (m.deleted_at is not null and m.content_pending and coalesce(m.text_plain, '') = ''
           and jsonb_array_length(m.media_metadata) = 0 and coalesce(m.price_mills, 0) = 0)
         and m.account_id = ${pages}
+        -- One of our pages writing to another (a video handed to its vault) is no work with a fan.
+        and not coalesce((m.platform, m.fan_native_id) in (
+          select own.platform, own.external_page_id from pages own where own.external_page_id is not null
+        ), false)
     ),
     bursts as (
       select page_id, shape, date_trunc('hour', occurred_at) as hour
