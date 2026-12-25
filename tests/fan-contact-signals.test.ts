@@ -72,6 +72,21 @@ describe("the two parallel views of a chat", () => {
     expect(other.request?.day).toBe("2026-02-13");
   });
 
+  it("keeps funding out of personal topics and requires an actual, uncancelled request for the date", () => {
+    const topic = read([line("a", 9, "fan", "I was in London with my friends"), line("b", 4, "fan", "I donated to your trip to the mountains")]);
+    expect(topic.topic?.ref).toBe("a");
+    expect(topic.related).toBeUndefined();
+    for (const text of ["I could barely walk", "I like your mountains", "I can make it work for you", "I wish you a happy holiday"]) {
+      expect(read([line("a", 9, "fan", text)]).topic).toBeUndefined();
+    }
+    expect(read([line("a", 4, "fan", "I contributed to your trip to the mountains")]).topic).toBeUndefined();
+    const two = read([line("a", 4, "fan", "Text me anytime. I have an exam tomorrow")]);
+    expect(two.request).toBeUndefined();
+    expect(two.event?.day).toBe("2026-02-14");
+    expect(read([line("a", 4, "fan", "Remind me tomorrow"), line("b", 3, "fan", "Actually, never mind")]).request).toBeUndefined();
+    expect(read([line("a", 80, "fan", "Remind me tomorrow"), line("b", 3, "us", "How was your day?")]).request).toBeUndefined();
+  });
+
   it("does not reveal a different page or another login's bookmarks, and retires a hand after an actual team reply", () => {
     const r = read([line("a", 2, "fan", "Hi")]);
     const entry = { member: 1, by: "private", revision: 1, page: 2, label: "hidden", at: asOf, author: 43 };

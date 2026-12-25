@@ -40,6 +40,12 @@ function connected(text: string, date: RegExpMatchArray, trigger: RegExp) {
   return /^(?:\s|,|please|пожалуйста)*$/iu.test(part) && trigger.test(after.split(/[.!?…;]/u)[0] ?? "");
 }
 
+/** Only a date tied to a request in the same sentence can raise a personal reminder. */
+export function contactRequest(text: string, match: RegExpMatchArray, later: string[]) {
+  return request.test(text) && !uncertain.test(text) && !cancelled.test(text) && connected(text, match, request)
+    && !later.some((words) => cancelled.test(words));
+}
+
 /** Read the fan's own timing, including a direct answer to a payday question.
  * The team's last explicit weekend plan can also delay a review, even on a weekday.
  * It can schedule a human check only. Campaigns cannot create or fulfil it. */

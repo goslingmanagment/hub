@@ -7,7 +7,7 @@ import {
 import { contactPatterns as patterns } from "./fan-pulse-context.ts";
 import { fanQueuePolicy } from "./fan-queue-rules.ts";
 import { DAY, HOUR, ms } from "./fan-pulse-metrics.ts";
-import { dayOf } from "./fan-pulse-reminder.ts";
+import { contactRequest, dayOf } from "./fan-pulse-reminder.ts";
 import { contactBoundary } from "./fan-source-review.ts";
 
 const normalize = (text: string) => text.replace(/<[^>]{1,120}>/gu, " ").replace(/[’‘]/gu, "'").replace(/\s+/gu, " ").trim();
@@ -32,7 +32,7 @@ const topics: [ContactTopic, RegExp][] = [
 const personal = /\b(?:my|our|we|me|i|mine|friends|family)\b|(?:^| )(?:я|мо[йяеи]|мне|мы|нас) /iu;
 const finance = /\b(?:financial (?:issues?|trouble|situation|problems?|difficulties)|money is tight|tight (?:on money|budget)|broke right now|low on (?:cash|funds|money)|struggl\w* financially|can't afford)\b|тяжело с деньгами/iu;
 const distance = /\b(?:if i (?:ever )?(?:need|want) (?:any|some)thing.{0,45}(?:text|message|write|contact|reach out)|(?:write to|text|message|contact) you myself|give me (?:some |a little )?space|need (?:some |a little )?space|rather not talk|not ready to talk|don't push me)\b|сам напишу.{0,35}если|не навязывай|не хочу общаться/iu;
-const avoid = /https?:\/\/|\b(?:tip|paid|payment|purchase|price|money|financial|payday|discount|unlock|sale|custom|nsfw|nudes?|porn|pussy|dick|sex|sexy|boobs?|asshole|tits?|breasts?|cum|jerk|naked|video of you|photos? of you|paywall|fuck\w*|masturbat\w*|mistress|good boy|onlyfans|fansly|fetish|hospital|violence|died|passed away|funeral|cancer|abuse|suicide)\b|[$€£]|(?:купить|оплат|платить|больниц|умер|похорон)/iu;
+const avoid = /https?:\/\/|\b(?:tips?|tipp(?:ed|ing)|paid|payments?|pay(?:ing)?|purchas(?:e[sd]?|ing)|prices?|money|financial|payday|discount|unlock|sale|custom|contribut(?:e[ds]?|ing|ions?)|donat(?:e[sd]?|ions?|ing)|fundrais(?:ers?|ing)|funding|pledg(?:e[ds]?|ing)|bought|nsfw|nudes?|porn|pussy|dick|sex|sexy|boobs?|asshole|tits?|breasts?|cum|jerk(?:ing|ed)?|strap(?:on)?|naughty|slept with you|naked|video of you|photos? of you|paywall|fuck\w*|masturbat\w*|mistress|good boy|onlyfans|fansly|fetish|costs?|expensive|savings?|meds|medication|hospital|violence|died|passed away|funeral|cancer|abuse|suicide)\b|[$€£]|(?:купить|оплат|платить|сбор средств|взнос|донат|больниц|умер|похорон)/iu;
 const pledge = /\b(?:(?:i|we)(?:'ll| will|ll) (?:send|check|ask|find out|look into|let you know|get back to you|tell you tomorrow|finish|deliver|have (?:it|that) ready|film)|(?:it|that|video|custom)(?:'ll| will| is going to) be (?:ready|done)|as i promised)\b|постараюсь (?:успеть|сделать)|обещаю (?:прислать|снять|узнать)|завтра (?:уточню|пришлю)/iu;
 const tentative = /\b(?:try(?:ing)?|do my best|hope)\b.{0,58}\b(?:ready|finish|deliver|send|make it|have it|by|film|check|find out)\b|постара[ею]|попробую/iu;
 const deadline = /\b(?:this weekend|by the weekend|(?:by|for|before|until|on) christmas|(?:by|for|before|until) (?:the )?new year|tomorrow|(?:on|by|until|this) (?:saturday|sunday|monday|tuesday|wednesday|thursday|friday)|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}(?:st|nd|rd|th)?)\b|на выходных|к выходным|завтра|до нового года/iu;
@@ -90,9 +90,14 @@ function topicOf(line: Line) {
   if (line.side !== "fan" || isQuestion(line) || line.words.length < 8 || avoid.test(line.words) || nuance(line.words)
     || patterns.withdrawn.test(line.words) || patterns.close.test(line.words) || distance.test(line.words)) return;
   if (/\b(?:like (?:a |my )?(?:dog|cat|puppy|kitten)|mountain man|good (?:puppy|girl|boy)|puppy eyes|little pet|lingerie|take (?:your|my) clothes off)\b/iu.test(line.words)) return;
+  // Keep the literal setting. “Make it work”, a physical ability to walk, a greeting or a
+  // figurative compliment are weak evidence of a job, a trip or a personal plan.
+  if (/\b(?:your mountains?|work (?:it )?out|make .{0,26}work for|(?:wish|wishing) .{0,32}(?:merry|happy)|don'?t plan|not (?:my|a) pet)\b/iu.test(line.words)) return;
   const excerpt = pulsePreviewText(line.words);
   const kind = topics.find(([, match]) => match.test(excerpt))?.[0];
   if (!kind || !personal.test(line.words) && !["support", "nature", "language"].includes(kind) && !/\bgoogle\b/iu.test(excerpt)) return;
+  if (kind === "travel" && /\bwalk\b/iu.test(excerpt) && !/\b(?:a walk|walk (?:in|on|by|along)|beach walk|trip|vacation)\b/iu.test(excerpt)) return;
+  if (kind === "work" && /\bwork\b/iu.test(excerpt) && !/\b(?:(?:from|for|at|to|of|my|after|about|before|off|with|on|back|finished|leave|busy|more|much|long|hard) work|i work|work (?:day|today|tomorrow|tonight|schedule|shift))\b/iu.test(excerpt)) return;
   return { ref: line.ref, kind };
 }
 
@@ -180,9 +185,13 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
       if (!result.event && plan.test(text) && deadline.test(text) && personal.test(text) && !isQuestion(l) && !kind && !avoid.test(text)) {
         result.event = { ref: use(l), kind: "date", ...calendar(l) };
       }
-      if (!result.request && /\b(?:message|text|remind|ask|contact) me\b|напомни мне|напиши мне/iu.test(text)
-        && deadline.test(text) && !/\b(?:don't|not|never)\b|не пиши/iu.test(text) && !kind) {
-        result.request = { ref: use(l), kind: "request", ...calendar(l) };
+      const timing = !result.request && !kind && !avoid.test(text) && deadline.exec(text);
+      if (timing && contactRequest(text, timing, recent.filter((x) => x.side === "fan" && x.at > l.at).map((x) => x.words))) {
+        const date = calendar(l);
+        const due = date.day && Date.parse(date.day + "T00:00:00+03:00");
+        if (due && now - due <= 7 * DAY && !recent.some((x) => x.at > l.at && x.at >= due)) {
+          result.request = { ref: use(l), kind: "request", ...date };
+        }
       }
     }
     const trying = tentative.test(text);
