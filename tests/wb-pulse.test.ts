@@ -143,6 +143,19 @@ describe("a fan's row", () => {
     expect(at(first, sent, [1], NOW)).toMatchObject({ shift: true, otherContact: null });
   });
 
+  it("returns an outstanding manual check to reactivation after a full day without personal messages", () => {
+    const due = NOW + 21 * MINUTE + 123;
+    const one = reading([fan(NOW - 6 * DAY), team(due - DAY), said(NOW - HOUR, "bulk", "Announcement")], { custom: true });
+    const get = (t: number) => fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(t));
+    const before = get(NOW);
+    expect(before.doc.fan).toMatchObject({ shift: false, lane: "check", reason: "order" });
+    expect(before.dueAt).toEqual(new Date(due));
+    expect(get(due - 1).doc.fan).toMatchObject({ shift: false });
+    const returned = get(due).doc.fan;
+    expect(returned).toMatchObject({ shift: true, lane: "check", reason: "order" });
+    expect(returned?.version).not.toBe(before.doc.fan?.version);
+  });
+
   it("wakes at the exact end of a repeat pause even if the fan has been quiet for 90 days", () => {
     const due = NOW + 37 * MINUTE + 123;
     const one = reading([fan(due - 105 * DAY), team(due - 30 * DAY)], {}, {

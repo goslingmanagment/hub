@@ -96,7 +96,7 @@ export interface WbPulseLine {
 /**
  * A fan of a page's «Пульс» for one reader. The key is `<page id>:<fan id>`. What the clock or another row says is worked out
  * by the builder: the place (`pulsePage`), when they were last seen (`presence`) and the time-sensitive priority
- * (`pulsePriority`). Outside the shift the latter uses the stored score.
+ * (`pulsePriority`). Deferred chats use the stored score.
  */
 export interface WbPulseDoc extends Omit<WbPulseFan, "rank" | "seenAt" | "priority" | "contact" | "otherContact"> {
   contact: WbPulseContact | null;

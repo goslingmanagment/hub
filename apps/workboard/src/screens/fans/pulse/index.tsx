@@ -177,7 +177,7 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const desk = usePulseDesk(pageLabel, page.counts, queue);
+  const desk = usePulseDesk(pageLabel, queue);
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
@@ -271,7 +271,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
   const [limit, setLimit] = useState(60);
   const groups = useMemo(() => marked(unmarked, marks), [unmarked, marks]);
   // The marks of this tab are the browser's own.
-  const done = useMemo(() => groups.seen.rows.reduce((n, r) => r.shift ? n + 1 : n, 0), [groups]);
+  const done = useMemo(() => unmarked.shift.rows.reduce((n, r) => marks.get(markKey(r)) === "seen" ? n + 1 : n, 0), [unmarked, marks]);
   const size = (name: Collection) => groups[name].rows.length;
   const [order, setOrder] = useState<{ view: Collection; sort: Sort; reverse?: boolean }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
@@ -323,6 +323,8 @@ function Board({ params, view, board, unmarked, mask, user }: {
   const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
   const row = asked ? rows[index] : undefined;
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
+  const movedTo = view === "shift" && missing && visible(missing) && !missing.shift && (missing.lane === "answer" || missing.lane === "check")
+    ? missing.lane : undefined;
   const elsewhere = useMemo(() => {
     if (!key) return [];
     const shown = new Set(rows);
@@ -513,9 +515,6 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {view === "pause" && <div className="fp-frozen">
           Пока ждём, повторно писать не нужно. В «Сверить сроки» видны просроченные задания и переносы за пределы кампании. Время по Москве.
         </div>}
-        {view === "check" && <div className="fp-frozen">
-          В «Сегодня из 90+» входят чаты со сроком за последние сутки и часть давних чатов по очереди. Весь список есть в «На смену» → «Давние 90+ д».
-        </div>}
         {view === "afterGoal" && <div className="fp-frozen">
           В чате есть ссылка на сбор. С тех пор личных сообщений в истории нет. Сверьте срок проверки. На входящие отвечайте сразу.
         </div>}
@@ -524,8 +523,8 @@ function Board({ params, view, board, unmarked, mask, user }: {
           В списке сохранены и те, кто уже вышел из риска.
         </div>}
         {asked && !row && <div className="fp-moved" role="status">
-          {missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
-          {missing && <button onClick={() => select(visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other", missing.member)}>
+          {movedTo ? `Диалог теперь во вкладке «${groups[movedTo].label}».` : missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
+          {missing && <button onClick={() => select(movedTo ?? (visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other"), missing.member)}>
             Открыть {fanIdentity(missing, mask).label}</button>}
           <button onClick={() => update(view, undefined, true)}>К списку</button>
         </div>}
@@ -539,12 +538,13 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {hint && <div className="fp-frozen" role="status">{hint}</div>}
         <div ref={list} className="fp-list">
           {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
-            rows={rows} shownTo={shownTo} shift={view === "shift"} asOf={board.asOf} frozen={frozen}
+            rows={rows} shownTo={shownTo} groupByPriority={view === "shift" || view === "answer"} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
           {!rows.length && (
             <div className="fp-blank">
-              {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли" : view === "shift" && done ? "Все диалоги смены просмотрены" : "В этой группе пока пусто"}
+              {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли"
+                : view !== "shift" ? "В этой группе пока пусто" : done ? "Все диалоги смены просмотрены" : "Пока нет чатов для реактивации"}
               {narrowed ? (
                 <button onClick={() => select(view)}>Сбросить условия</button>
               ) : (

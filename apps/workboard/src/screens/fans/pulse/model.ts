@@ -1,4 +1,4 @@
-import { comparePulsePriority, pulseAccessPending, spenderTierOf } from "@agency_hub_core/shared";
+import { comparePulsePriority, pulseAccessPending, pulseOnShift, spenderTierOf } from "@agency_hub_core/shared";
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 
 export type Row = FanPulseRow;
@@ -321,7 +321,7 @@ export function collections(rows: Row[], asOf: string) {
     g.all.rows.push(r);
     if (r.reason === "access") g.channel.rows.push(r);
     const radar = inRadar(r);
-    if (r.shift) g.shift.rows.push(r);
+    if (pulseOnShift(r, now)) g.shift.rows.push(r);
     if (r.reconnect) g.reconnect.rows.push(r);
     if (radar) g.risk.rows.push(r);
     if (r.lane === "answer" || r.lane === "return" || r.lane === "personal" || r.lane === "check") g[r.lane].rows.push(r);

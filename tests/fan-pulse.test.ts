@@ -76,7 +76,8 @@ describe("access evidence in reactivation", () => {
     }
     const back = row([team(4), fan(0.1, "Back?")], { ...miss, accountProbeAt: iso(at(0.1)),
       accountProbeResolved: true, accountContactability: "contactable", accountMissSince: null });
-    expect(back).toMatchObject({ account: "seen", shift: true, lane: "answer" });
+    expect(back).toMatchObject({ account: "seen", shift: false, lane: "answer" });
+    expect(collections([back], iso(now)).answer.rows).toEqual([back]);
     expect(back.access).toBeUndefined();
   });
 
@@ -96,7 +97,7 @@ describe("access evidence in reactivation", () => {
     const noChat = pulseRow({ ...account, conversation: null }, undefined, now);
     expect(denied.shift).toBe(false);
     const answered = row(incoming, { ...seen, accountProbeAt: iso(at(0.05)), accountLookupAt: iso(at(0.05)) });
-    expect(answered).toMatchObject({ lane: "answer", shift: true });
+    expect(answered).toMatchObject({ lane: "answer", shift: false });
     expect(row(incoming, { ...seen, historyPaused: true })).toMatchObject({ reason: "history", reconnect: false });
     expect(collections([noChat, closed, denied, answered], iso(now)).channel.rows).toEqual([noChat, closed, denied]);
   });
@@ -110,7 +111,7 @@ describe("Pulse conversation decisions", () => {
   );
 
   it("does not lose an earlier question in the same turn and catches a prompt without punctuation", () => {
-    expect(row([team(1), fan(0.8, "When is your next stream?"), fan(0.7, "Thanks!")])).toMatchObject({ lane: "answer", shift: true });
+    expect(row([team(1), fan(0.8, "When is your next stream?"), fan(0.7, "Thanks!")])).toMatchObject({ lane: "answer", shift: false });
     expect(row([...regular, team(6.99, "Tell me about your plans")])).toMatchObject({ reason: "question", lane: "check" });
     expect(row([...regular, team(6, "Ready?"), team(5.99, "Was it fun?")])).toMatchObject({ reason: "repeat", attempts: 1 });
   });
@@ -120,7 +121,9 @@ describe("Pulse conversation decisions", () => {
     const ask = (days: number) => team(days, "Should I show you the other design?");
     for (const [days, answer] of [[0.1, "Yeah!"], [3, "Absolutely"], [0.2, "Да 😊"], [1, "Yes please"]] as const) {
       const exchange = [ask(days + 0.001), fan(days, answer)];
-      expect(row(exchange, paid)).toMatchObject({ lane: "check", reason: "reaction", shift: true, reconnect: false });
+      const reply = row(exchange, paid);
+      expect(reply).toMatchObject({ lane: "check", reason: "reaction", shift: days >= 1, reconnect: false });
+      expect(collections([reply], iso(now)).check.rows).toEqual([reply]);
       expect(row([...exchange, team(days / 2)], paid)).toMatchObject({ shift: false, reconnect: false });
     }
     const yes = fan(0.1, "Yes");
@@ -206,7 +209,7 @@ describe("Pulse conversation decisions", () => {
     expect(row(events, { lastTask, confirmation })).toMatchObject({ dispatch: "sent", lane: "hold", dispatchedBy: "Agent" });
     const post = { lastTask, confirmation: { ...confirmation, post: true } };
     expect(row(events, post)).toMatchObject({ dispatch: "post", lane: "hold" });
-    expect(row([...events, fan(0.3, "Did you see it?")], post)).toMatchObject({ lane: "check", shift: true });
+    expect(row([...events, fan(0.3, "Did you see it?")], post)).toMatchObject({ lane: "check", shift: false, needsAttention: true });
     const uncertain = row(events, { ...post, dispatched: true });
     expect(uncertain).toMatchObject({ dispatch: "pending", dispatchedAt: null, dispatchedBy: null });
     expect(filtered(uncertain, { ...initial, state: "reconcile" }, new Map())).toBe(true);
@@ -235,7 +238,7 @@ describe("Pulse conversation decisions", () => {
     expect(row(offer, confirmedTask).nextCheck).toBe(iso(at(1) + 14 * DAY));
     expect(row(personal, { ...confirmedTask, teamSentAt: at(0.25) }).nextCheck).toBeNull();
     expect(row([...regular, team(1)], confirmedTask).nextCheck).toBe(dated.nextCheck);
-    expect(row([...personal, fan(0.5, "What time?")], { lastTask })).toMatchObject({ shift: true, lane: "check", nextCheck: null });
+    expect(row([...personal, fan(0.5, "What time?")], { lastTask })).toMatchObject({ shift: false, lane: "check", needsAttention: true, nextCheck: null });
     expect(row([...personal, team(0.25, "One more", true)], { lastTask }).nextCheck).toBe(iso(at(0.25) + 14 * DAY));
     expect(row([...regular, team(1)], { lastTask }).nextCheck).toBeNull();
     expect(row([...regular, team(1.01, "Older", true)], { lastTask }).nextCheck).toBeNull();
@@ -457,10 +460,13 @@ describe("Returning from a pause", () => {
     expect(groups.shift.rows).toEqual([returned]);
     const newQuestion = [...story, fan(0.1, "Can we talk now?")];
     const urgent = row(newQuestion, scheduled);
-    expect(urgent).toMatchObject({ lane: "answer", shift: true });
+    expect(urgent).toMatchObject({ lane: "answer", shift: false });
     const stillWaiting = pulseRow(scheduled, talk(newQuestion), due);
     expect(stillWaiting.lane).toBe("answer");
-    expect(marked(collections([stillWaiting], iso(due)), new Map([[markKey(urgent), "seen"]])).shift.rows).toEqual([stillWaiting]);
+    const atDeadline = marked(collections([stillWaiting], iso(due)), new Map([[markKey(urgent), "seen"]]));
+    expect(atDeadline.shift.rows).toEqual([]);
+    expect(atDeadline.answer.rows).toEqual([stillWaiting]);
+    expect(atDeadline.planned.rows).toEqual([stillWaiting]);
     expect(pulseRow(scheduled, talk([...story, fan(0.1, "Do not message me again")]), due))
       .toMatchObject({ reason: "boundary", reconnect: false });
     expect(pulseRow({ ...scheduled, incomplete: true }, talk(story), due))
@@ -570,10 +576,10 @@ describe("Returning from a pause", () => {
     const reply = fan(0.1, "How are the holidays going?");
     const latest = [...regular, thanks, team(0.2), reply];
     expect(row(latest, paid)).toMatchObject({
-      lane: "answer", reason: "waiting", shift: true, reconnect: false, supportAt: iso(at(6)), acknowledgedAt: iso(thanks[0]),
+      lane: "answer", reason: "waiting", shift: false, reconnect: false, supportAt: iso(at(6)), acknowledgedAt: iso(thanks[0]),
     });
     expect(row([...regular, thanks, team(0.2), fan(0.1, "Just made it home")], paid))
-      .toMatchObject({ lane: "answer", shift: true, reconnect: false });
+      .toMatchObject({ lane: "answer", shift: false, reconnect: false });
     expect(row([...latest, team(0.05)], paid)).toMatchObject({ shift: false, reconnect: false });
     expect(row([...regular, thanks, team(0.11, "Did you get it?"), fan(0.1, "Yes")], paid))
       .toMatchObject({ lane: "check", reason: "reaction", reconnect: false });
@@ -630,7 +636,7 @@ describe("Contact dates on a shared shift", () => {
     expect(pulseTaskState(timing, now)).toBe("conflict");
     expect(pulseTaskState(timing, at(-1))).toBe("ended");
     expect(row(events, { queue })).toMatchObject({ reason: "queued", shift: false, reconnect: false });
-    expect(row([...events, fan(0, "Are you here?")], { queue })).toMatchObject({ reason: "queued", shift: true });
+    expect(row([...events, fan(0, "Are you here?")], { queue })).toMatchObject({ reason: "queued", lane: "check", shift: false, needsAttention: true });
     const later = { ...queue, timing: { ...timing, endsAt: null } };
     expect(atTime(at(-1) - 1, events, { queue: later }).shift).toBe(false);
     expect(atTime(at(-1), events, { queue: later }).shift).toBe(true);
@@ -732,7 +738,7 @@ describe("Contact dates on a shared shift", () => {
     expect(atTime(due, lines)).toMatchObject({ shift: true, reason: "repeat", contact: { stage: "priority" } });
     const second = [...lines, line(due, "out", "Welcome back")];
     expect(atTime(due, second)).toMatchObject({ shift: false, nextCheck: iso(due + 14 * DAY), contact: { attempts: 2 } });
-    expect(row([...lines, fan(0, "Are you here?")])).toMatchObject({ shift: true, lane: "answer" });
+    expect(row([...lines, fan(0, "Are you here?")])).toMatchObject({ shift: false, lane: "answer" });
     expect(row([...lines, fan(0, "Thanks")]).contact).toMatchObject({ attempts: 0, stage: "waiting" });
   });
 
@@ -816,7 +822,7 @@ describe("Contact dates on a shared shift", () => {
     expect(recent).toMatchObject({ shift: false, lane: "hold", reason: "elsewhere", lastOut: iso(at(6.9)), author: "Agent",
       otherContact, contact: { stage: "waiting", attempts: 1 }, nextCheck: iso(at(2) + 7 * DAY) });
     const replied = row([...events, team(6.9), fan(0, "Where are you?")], { elsewhere: true, otherContact });
-    expect(replied.shift).toBe(true);
+    expect(replied).toMatchObject({ shift: false, lane: "check", needsAttention: true });
     expect(replied.otherContact).toBeUndefined();
     const latest = row([...events, team(0.1)], { elsewhere: true, otherContact });
     expect(latest.otherContact).toBeUndefined();
