@@ -4,7 +4,7 @@ import { Delta, type DeltaProps } from "@agency_hub_core/ui";
 export function ChangeCell({ mills, pct }: Pick<DeltaProps, "mills" | "pct">) {
   return (
     <td className="ui-table__num">
-      <Delta mills={mills} />
+      <Delta mills={mills} />{" "}
       {pct != null && <Delta pct={pct} className="change-pct" />}
     </td>
   );

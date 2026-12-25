@@ -216,7 +216,7 @@
 
   /* The breakdown */
   .home-breakdown > .ui-card__head { padding-block: 15px; }
-  .hub-income .change-pct { margin-left: 4px; color: var(--ui-text-3); font-weight: 425; }
+  .hub-income .change-pct { color: var(--ui-text-3); font-weight: 425; }
   .home-breakdown .change-pct { padding: 2px 6px; border-radius: 6px; font-size: 12.5px; font-weight: 570; line-height: 1.55; }
   .home-breakdown .change-pct.ui-delta--better { color: var(--ui-good-text); background: var(--ui-good-soft); }
   .home-breakdown .change-pct.ui-delta--worse { color: var(--ui-bad-text); background: var(--ui-bad-soft); }
@@ -334,7 +334,7 @@
     }
     .hub-screen[data-screen=home] .page-controls { display: contents; }
     .hub-screen[data-screen=home] .page-controls .ui-seg {
-      grid-area: 2 / 1 / 3 / -1; display: flex; width: 100%;
+      grid-area: 2 / 1 / 3 / -1; display: flex; width: 100%; height: auto;
     }
     .hub-screen[data-screen=home] .page-controls .ui-seg__item { flex: 1 1 auto; padding-inline: 5px; min-height: 34px; }
     .hub-screen[data-screen=home] .page-controls .chip-wrap {

@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import type { AdminSyncBlockResponse, SyncBlocksPage } from "@agency_hub_core/contracts";
 import { useAdminSyncBlockPause, useAdminSyncBlockReset, useAdminSyncBlockResume, useAdminSyncBlockTrigger } from "@/api/adminSync";
 import { Button, Card, Confirm, Disclosure, Menu, type MenuAction, Segmented, StatusBadge, toast } from "@agency_hub_core/ui";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { capitalized } from "@agency_hub_core/ui/people/words";
 import { COLLECTION_STATUS } from "@agency_hub_core/ui/statusWords";
 import { SYNC_LEVER_LABELS } from "@/pages/settings/sync/syncVocabulary";
@@ -71,7 +72,7 @@ function BlockLevers({ pageLabel, block }: { pageLabel: string; block: EngineBlo
       const response: AdminSyncBlockResponse = await mutations[action].mutateAsync({ pageLabel, block: block.block });
       notify(engineLeverNotice(action, block, response));
     } catch {
-      toast.error(LEVER_FAILED[action], { duration: Infinity, closeButton: true });
+      toastError(LEVER_FAILED[action]);
     }
     if (action === "reset") setConfirmRequeue(false);
   }

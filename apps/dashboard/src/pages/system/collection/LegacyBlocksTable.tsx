@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import type { SyncBlocksPage, SyncBlockStatus } from "@agency_hub_core/contracts";
 import { useAdminSyncBlockPause, useAdminSyncBlockReset, useAdminSyncBlockResume, useAdminSyncBlockTrigger } from "@/api/adminSync";
 import { Card, Confirm, Disclosure, Menu, type MenuAction, StatusBadge, toast } from "@agency_hub_core/ui";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import { SyncBlockProgress } from "@/pages/settings/sync/SyncBlockRow";
 import { getSyncBlockActionPresentation } from "@/pages/settings/sync/SyncBlockActions";
@@ -67,7 +68,7 @@ function LegacyLevers({ pageLabel, block, blocked }: { pageLabel: string; block:
       await mutations[action].mutateAsync({ pageLabel, block: blockKey });
       toast.success(`${label}: ${LEVERS[action].done}`);
     } catch {
-      toast.error(LEVERS[action].failed, { duration: Infinity, closeButton: true });
+      toastError(LEVERS[action].failed);
     }
     setConfirm(null);
   }

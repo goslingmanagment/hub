@@ -165,6 +165,7 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
       <form
         id={form}
         className="access-invite"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           submit();

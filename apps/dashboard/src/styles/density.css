@@ -1,6 +1,9 @@
 /* The shared kit (packages/ui) in Hub's density: the same parts, smaller text and closer rows. */
-@layer components {
+@layer base {
+  /* Under the kit, whose unavailable parts say «not allowed» themselves. */
   :where(button:enabled, select, summary) { cursor: pointer; }
+}
+@layer components {
   :where(button, a) { transition: color .14s, background-color .14s, border-color .14s; }
   :where(b, strong) { font-weight: 610; }
 
@@ -34,10 +37,11 @@
 
   .ui-field { gap: 4px; }
   .ui-field__label { font-size: 13.5px; font-weight: 540; }
-  .ui-input, .ui-select { box-shadow: var(--ui-shadow-raised); font-size: 14px; }
+  .ui-input, .ui-select { font-size: 14px; }
+  :is(.ui-input, .ui-select):not(:focus) { box-shadow: var(--ui-shadow-raised); }
   .ui-check { font-size: 14px; line-height: 20px; }
   .ui-check__control { margin-top: 1px; }
-  .ui-search { flex: 0 1 270px; min-width: 160px; }
+  .ui-search { flex: 0 1 280px; min-width: 160px; }
   .ui-badge { height: auto; min-height: 22px; font-size: 12.5px; font-weight: 530; }
   .ui-badge:is(.ui-badge--success, .ui-badge--info) { padding-inline: 0; }
   .ui-notice { border-radius: 11px; font-size: 13.5px; line-height: 1.5; }

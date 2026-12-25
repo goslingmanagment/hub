@@ -64,6 +64,8 @@
     .hub-model .settings-actions { flex-wrap: wrap; gap: 4px; }
     .hub-model .settings-actions .ui-btn { font-size: 12px; }
     .hub-model .hub-initials { width: 32px; height: 32px; }
+    .forbidden-add { grid-template-columns: minmax(0, 1fr) auto; }
+    .forbidden-add > :first-child { grid-column: 1 / -1; }
   }
   @media (max-width: 650px) {
     .hub-platform-choice { flex: 1 1 125px; }

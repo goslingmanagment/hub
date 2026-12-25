@@ -18,6 +18,7 @@ export function Toaster() {
       style={{ zIndex: 40 }}
       toastOptions={{
         unstyled: true,
+        closeButtonAriaLabel: "Закрыть",
         duration: 4000,
         classNames: { toast: "ui-toast", actionButton: "ui-btn ui-btn--sm" },
       }}

@@ -101,7 +101,7 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
   const total = data.total.costMicroUsd;
   const parts = data.total.parts;
   return (
-    <div className="grid gap-8 pt-1">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 pt-1">
       <DetailSection title="Из чего складывается цена" note={`вход без кэша ${sharePct(parts.inputMicroUsd, total)}, выход и рассуждения ${sharePct(parts.outputMicroUsd, total)}`}>
         <div className="ui-table-wrap">
           <table className="ui-table ui-table--dense hub-records" aria-label="Из чего складывается цена">

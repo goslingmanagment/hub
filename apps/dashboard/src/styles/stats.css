@@ -8,6 +8,7 @@
     .hub-screen[data-section="stats"] .page-controls .ui-seg { order: 1; }
   }
   @media (max-width: 370px) {
+    .hub-screen[data-section="stats"] .page-controls .ui-seg { height: auto; }
     .hub-screen[data-section="stats"] .page-controls .ui-seg__item { padding-inline: 5px; min-height: 34px; }
   }
 

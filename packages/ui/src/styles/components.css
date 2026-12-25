@@ -1550,7 +1550,7 @@
     gap: 8px;
     width: 100%;
     min-height: var(--ui-control);
-    padding: 0 12px;
+    padding: 4px 12px;
     border: 0;
     border-radius: var(--ui-radius-sm);
     background: transparent;
@@ -1568,13 +1568,14 @@
     outline: none;
   }
 
-  .ui-menu__item[aria-disabled="true"] {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   .ui-menu__item--danger {
     color: var(--ui-bad-text);
+  }
+
+  /* Grey, not see-through: the note under it says why it is unavailable. */
+  .ui-menu__item[aria-disabled="true"] {
+    color: var(--ui-text-3);
+    cursor: not-allowed;
   }
 
   .ui-menu__icon {
@@ -2237,6 +2238,10 @@
 
   .ui-search .ui-input {
     padding-left: 36px;
+  }
+
+  /* The cross or «/» stands at its end. */
+  .ui-search .ui-input:not(:last-child) {
     padding-right: 36px;
   }
 

@@ -97,7 +97,7 @@ function SourceDetails({ pageId, label }: { pageId?: number; label?: string }) {
           ) : allTime.isError ? <ErrorState onRetry={allTime.refetch} /> : <TableSkeleton rows={1} columns={3} />}
         </div>
 
-        <Card title={chartTitle} actions={view.counter ? undefined
+        <Card title={chartTitle} aria-label={chartTitle} actions={view.counter ? undefined
           : <Segmented label="Что показывает линия" value={metric} onChange={setMetric} options={DAY_METRICS} />}>
           <WeeksChart key={shown} chart={sourceChart(recent.data, shown)} title={`${chartTitle} за ${CHART_WEEKS} недель`}
             format={shown === "money" ? formatMills : undefined} />
@@ -157,7 +157,7 @@ function Payments({ payments, loading }: { payments: SourcePageView["payments"];
   const [all, setAll] = useState(false);
   if (!loading && payments.state === "quiet" && payments.text === null) return null;
   return (
-    <Card title="Оплаты">
+    <Card title="Оплаты" aria-label="Оплаты">
       {loading ? <TableSkeleton rows={2} columns={3} /> : payments.state === "quiet" ? <p className="text-15 text-ink-3">{payments.text}</p> : (
         <>
           <ul className="tsrc-list tsrc-payments">
@@ -186,7 +186,7 @@ function Payments({ payments, loading }: { payments: SourcePageView["payments"];
 
 function Contractors({ rows }: { rows: SourcePageView["contractors"] }) {
   return (
-    <Card title="Подрядчики">
+    <Card title="Подрядчики" aria-label="Подрядчики">
       <ul className="tsrc-list tsrc-contractors">
         {rows.map((row) => (
           <li key={row.key}>

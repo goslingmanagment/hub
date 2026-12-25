@@ -46,7 +46,7 @@
   }
   @media (max-width: 365px) {
     .hub-screen .page-actions:has(> .tx-period) { width: 100%; }
-    .tx-period { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; }
+    .tx-period { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: 100%; height: auto; }
     .tx-period .ui-seg__item { grid-column: span 2; min-height: 34px; justify-content: center; }
     .tx-period .ui-seg__item:nth-last-child(-n+2) { grid-column: span 3; }
   }

@@ -192,6 +192,8 @@ export function TransactionsPage() {
       label="Период"
       value={exact ? "custom" : period}
       onChange={choosePeriod}
+      // Pressed again, it opens the dates to change them.
+      reselect={["custom"]}
       options={[
         ...PERIODS.map((key) => ({ value: key as PeriodChoice, label: PERIOD_LABELS[key] })),
         { value: "custom" as const, label: "Свои даты" },

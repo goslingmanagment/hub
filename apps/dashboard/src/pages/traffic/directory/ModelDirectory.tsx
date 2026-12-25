@@ -102,7 +102,9 @@ export function ModelDirectory({ models, selected, children, params, update }: D
       <div className="tc-filters">
         <Segmented label="Платформа" value={platform} options={[
           { value: "", label: "Все" }, { value: "fansly", label: "Fansly" }, { value: "onlyfans", label: "OnlyFans" },
-        ]} onChange={(network) => update({ network, scope: null })} />
+        ]} onChange={(network) => update({ network, scope: null })}
+          // Pressed again, it closes the open report and brings the whole list back.
+          reselect={[platform]} />
         <form role="search" onSubmit={(event) => {
           event.preventDefault();
           if (first) navigate(directoryHref(params, first));

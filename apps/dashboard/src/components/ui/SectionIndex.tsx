@@ -69,7 +69,7 @@ export function SectionIndex({ label, items, rail = false }: { label: string; it
     if (!id || id !== selectedId) return;
     const target = document.getElementById(id);
     if (!target) return;
-    const heading = target.matches("h2, h3") ? target : target.querySelector("h2, h3");
+    const heading = target.matches("h2, h3") ? target : target.querySelector("h2, h3, summary .ui-card__title");
     heading?.setAttribute("data-hub-heading", "current");
     return () => heading?.removeAttribute("data-hub-heading");
   }, [id, selectedId]);

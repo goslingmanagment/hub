@@ -87,13 +87,13 @@ function LinkReport() {
           <p className="text-14 text-ink-3">{head.clicks}</p>
         </div>
 
-        <Card title={title} actions={<Segmented label="Что показывает линия" value={metric} onChange={setMetric} options={DAY_METRICS} />}>
+        <Card title={title} aria-label={title} actions={<Segmented label="Что показывает линия" value={metric} onChange={setMetric} options={DAY_METRICS} />}>
           {history.data && !history.isPlaceholderData
             ? <WeeksChart chart={linkChart(history.data, metric)} title={`${title} за восемь недель`} format={metric === "money" ? formatMills : undefined} />
             : history.isError ? <ErrorState onRetry={history.refetch} /> : <TableSkeleton rows={3} columns={CHART_WEEKS} />}
         </Card>
 
-        <Card title="Сверка дохода"><LinkDetails link={link} now={now} withHub /></Card>
+        <Card title="Сверка дохода" aria-label="Сверка дохода"><LinkDetails link={link} now={now} withHub /></Card>
 
         <div className="ui-card tl-drill">
           <Segmented label="Детализация ссылки" value={detail} onChange={setDetail} options={[
