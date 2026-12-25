@@ -6,7 +6,7 @@ import { useOfapiStatus } from "@/api/waiting";
 import { syncStatusWord } from "@/components/shared/syncUxDisplay";
 import { enginePageStatus } from "@/pages/settings/engine/enginePageSummary";
 import { engineStatusState } from "@/pages/settings/engine/engineDisplay";
-import { collectionWord, COLLECTION_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { collectionWord, COLLECTION_STATUS, type StatusWord } from "@agency_hub_core/ui/statusWords";
 
 const MINUTE = 60_000;
 

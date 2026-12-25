@@ -8,7 +8,7 @@ import { ModalShell } from "@/components/shared/ModalShell";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatAiUsd, formatBusinessDateShort } from "@agency_hub_core/look/format";
-import { isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
 
 /** The same reading as before: a comma is a point, `$` and spaces go, 0 to 1000. */
 export function parseLimitDollars(text: string): number | null {

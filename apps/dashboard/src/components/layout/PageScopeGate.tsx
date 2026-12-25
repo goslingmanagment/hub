@@ -9,7 +9,7 @@ import { useOfapiStatus } from "@/api/waiting";
 import { PLATFORM_WORD, PlatformBadge } from "@agency_hub_core/ui/console/PlatformBadge";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/statusWords";
 import { useDashboardShell } from "./DashboardShellContext.js";
 import { usePageFilter } from "./usePageFilter.js";
 

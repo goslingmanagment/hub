@@ -15,7 +15,7 @@ import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Switch } from "@/components/ui/Switch";
 import { formatMills } from "@agency_hub_core/look/format";
-import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 
 // Hi's first messages of a persona (hub 0320, owner 2026-10-25): the texts Hi
 // draws from on an empty chat, and how the fans each one went to answered. The

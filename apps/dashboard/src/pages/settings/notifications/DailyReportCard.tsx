@@ -8,8 +8,8 @@ import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Switch } from "@/components/ui/Switch";
 import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
-import { REPORT_STATUS } from "@agency_hub_core/ui/console/statusWords";
-import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { REPORT_STATUS } from "@agency_hub_core/ui/statusWords";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { hourLabel, moscowHourFromUtc, skippedReasonRu, telegramErrorRu, telegramHtml, utcHourFromMoscow } from "./notificationsView.js";
 
 const MOSCOW_HOURS = Array.from({ length: 24 }, (_, hour) => hour);

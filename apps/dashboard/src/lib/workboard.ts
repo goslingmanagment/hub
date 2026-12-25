@@ -16,7 +16,7 @@ import { addDays, isMoscowDay, moscowToday, type MoscowDay } from "@agency_hub_c
 import { decodedPath } from "@agency_hub_core/ui/path";
 import { hubPersonPath, type HubPersonTab } from "@agency_hub_core/contracts";
 import { WORKBOARD_PATH } from "@agency_hub_core/ui/screens";
-import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 
 /** Workboard's address on its name: its Vite `base` (apps/workboard/src/base.ts). */
 export const WORKBOARD_HREF = WORKBOARD_PATH;

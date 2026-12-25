@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePageSpenderAutoLists } from "@/screens/fans/data";
 import { usePageFilter } from "@/screens/fans/frame";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
@@ -12,7 +12,7 @@ import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatCount } from "@agency_hub_core/look/format";
 import { buildPageSpenderAutoListRoute } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { periodColumn, periodPhrase, spenderPeriodOf } from "./fanWords.js";
 

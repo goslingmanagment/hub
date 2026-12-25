@@ -1,4 +1,4 @@
-import { STATUS_TONE_CLASS, type StatusTone, type StatusWord } from "./statusWords.js";
+import { STATUS_TONE_CLASS, type StatusTone, type StatusWord } from "../statusWords.js";
 
 /** A state in one word from statusWords.ts. A state, not a button: what to do
  *  about it is a button beside it. `bare` drops the fill for a tight row. */

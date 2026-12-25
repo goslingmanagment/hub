@@ -9,7 +9,7 @@ import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { toast } from "sonner";
 import { pageLabelUses, PAGE_LABEL_KEYS } from "./pages/pageLabelUses.js";
 import { platformWord as platformName } from "@agency_hub_core/look/words";
-import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/settingsFeedback";
 
 /**
  * «Изменить страницу»: the name and the model; the platform is fixed. The body

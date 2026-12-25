@@ -7,7 +7,7 @@ import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
 import { platformWord as platformName } from "@agency_hub_core/look/words";
-import { errorCode, errorStatus, toastError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { errorCode, errorStatus, toastError } from "@agency_hub_core/ui/settingsFeedback";
 import type { PageCollection } from "./pageCollection.js";
 import { personHref } from "@/lib/workboard";
 

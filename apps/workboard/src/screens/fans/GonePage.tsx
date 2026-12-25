@@ -11,7 +11,7 @@ import { formatCount, formatDateTime, formatMills } from "@agency_hub_core/look/
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { fanAhead } from "./fanAhead.js";
 import { FanCell } from "./FanCell.js";
 import { fanName, lastPurchaseKind } from "./fanWords.js";

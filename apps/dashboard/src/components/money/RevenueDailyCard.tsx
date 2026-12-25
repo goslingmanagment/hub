@@ -13,7 +13,7 @@ import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { formatBusinessDateMonth, formatBusinessDateShort, formatMills, formatWindowRange, monthEnd } from "@agency_hub_core/look/format";
 import { PERIOD_LABELS } from "@/lib/overviewNavigation";
-import type { PeriodOption } from "@agency_hub_core/ui/console/periodStore";
+import type { PeriodOption } from "@agency_hub_core/ui/periodStore";
 import { businessDayOf, mainRevenueWindow, revenueComparisonRange, type RevenueWindow } from "@/lib/revenueWindow";
 
 const historyMonth = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });

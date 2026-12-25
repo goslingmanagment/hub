@@ -1,5 +1,5 @@
 import type { ConfigItem, ConfigViewResponse } from "@agency_hub_core/contracts";
-import { FEATURE_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { FEATURE_STATUS, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import type { HubFeature } from "./featureCatalog.js";
 
 export type FeatureState = { kind: "on" | "off" | "limited" | "unknown" | "pending" | "unavailable"; label: string; detail: string };

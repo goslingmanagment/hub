@@ -23,7 +23,7 @@ import { CreateModelModal } from "../CreateModelModal.js";
 import { CreatePageModal } from "../CreatePageModal.js";
 import { EditModelModal } from "../EditModelModal.js";
 import { EditPageModal } from "../EditPageModal.js";
-import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { AddPageWindow } from "./AddPageWindow.js";
 import { ForbiddenWordsWindow } from "./ForbiddenWordsWindow.js";
 import { ModelCard } from "./ModelCard.js";

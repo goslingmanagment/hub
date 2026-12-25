@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useAdminOfapiWebhookStatus } from "@/api/adminOfapiCollection";
 import { buildPageSectionRoute } from "@/lib/navigation";
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { AppLink } from "@/components/shared/AppLink";
 import { workboardHref } from "@/lib/workboard";
 import { contentopsScreen } from "@/lib/contentops";

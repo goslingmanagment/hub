@@ -5,7 +5,7 @@ import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAgo, formatDateTime, formatMills, transactionTypeLabel } from "@agency_hub_core/look/format";
-import { TRANSACTION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { TRANSACTION_STATUS } from "@agency_hub_core/ui/statusWords";
 
 interface Row {
   transactionId: string;

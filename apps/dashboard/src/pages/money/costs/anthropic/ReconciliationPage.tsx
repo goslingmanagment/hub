@@ -19,7 +19,7 @@ import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAiUsd, formatCount, formatDateTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { ANTHROPIC_RECONCILIATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { ANTHROPIC_RECONCILIATION_STATUS } from "@agency_hub_core/ui/statusWords";
 
 type Data = AdminAiReconciliationResponse;
 type Org = Data["orgs"][number];

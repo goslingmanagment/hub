@@ -1,6 +1,6 @@
 import type { SyncUxSummary } from "@agency_hub_core/contracts";
 import { platformSyncKind, type Platform } from "@agency_hub_core/shared";
-import { COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/statusWords";
 
 export function isAlertState(summary: SyncUxSummary) {
   return summary.requiresAction || summary.state === "attention" || summary.state === "off";

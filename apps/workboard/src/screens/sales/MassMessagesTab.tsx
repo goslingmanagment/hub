@@ -17,7 +17,7 @@ import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { formatCount, formatDate, formatMills } from "@agency_hub_core/look/format";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { useListParams } from "@agency_hub_core/ui/console/listParams";
+import { useListParams } from "@agency_hub_core/ui/listParams";
 
 const LIMIT = 50;
 

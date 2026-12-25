@@ -7,7 +7,7 @@ import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { COLLECTION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { COLLECTION_STATUS } from "@agency_hub_core/ui/statusWords";
 import { SYNC_LEVER_LABELS } from "@/pages/settings/sync/syncVocabulary";
 import {
   ENGINE_BLOCK_NOT_READ,

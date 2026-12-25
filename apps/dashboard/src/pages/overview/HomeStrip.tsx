@@ -1,7 +1,7 @@
 import { ArrowUpRight, CircleCheck, CircleHelp, ShieldAlert, SquareCheckBig } from "lucide-react";
 import { Link } from "react-router";
 import { useOwnerInbox } from "@/api/ownerInbox";
-import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 import { inboxCount, SECTION_NAMES, topicsOf, type InboxItem } from "@/lib/ownerInbox";
 
 const INBOX = `/waiting?page=${ALL_PAGES_PARAM}`;

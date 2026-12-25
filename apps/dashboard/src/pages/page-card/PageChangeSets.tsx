@@ -10,7 +10,7 @@ import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAgo, formatDateTime } from "@agency_hub_core/look/format";
-import { PAGE_CHANGE_SET_STATUS, PAGE_CHANGE_STATUS, PAGE_CHANGE_STEP_STATE } from "@agency_hub_core/ui/console/statusWords";
+import { PAGE_CHANGE_SET_STATUS, PAGE_CHANGE_STATUS, PAGE_CHANGE_STEP_STATE } from "@agency_hub_core/ui/statusWords";
 import { FIELD_LABEL, KIND_LABEL, SOURCE_LABEL, actorLabel, changeReasonLabel, secondsLabel, shortPost, stepLabel, triggerLabel, writeError } from "./pageManageWords.js";
 
 type Facts = PageManageState["state"];

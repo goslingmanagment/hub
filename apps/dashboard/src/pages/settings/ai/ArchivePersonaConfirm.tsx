@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import type { AdminAiPersona } from "@agency_hub_core/contracts";
 import { useAdminArchiveAiPersona } from "@/api/adminAiPersonas";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 
 /**
  * «В архив», the same on the list and on the persona: the version the row was

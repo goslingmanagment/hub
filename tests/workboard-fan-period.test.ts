@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { MemoryRouter } from "../packages/ui/node_modules/react-router/dist/development/index.js";
-import { useScreenPeriod } from "../packages/ui/src/console/useScreenPeriod.ts";
+import { useScreenPeriod } from "../packages/ui/src/useScreenPeriod.ts";
 
 function SelectedPeriod() {
   const { key } = useScreenPeriod();

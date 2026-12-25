@@ -92,7 +92,7 @@ import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatBytes } from "@agency_hub_core/look/format";
-import { OFAPI_OFF_REASON } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_OFF_REASON } from "@agency_hub_core/ui/statusWords";
 import { freshOf, useOfapi } from "../../shared.js";
 import { OfapiOffBar } from "../OfapiOffBar.js";
 

@@ -7,7 +7,7 @@ import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";
 import { TransactionsPreviewPanel } from "@/screens/fans/parts/TransactionsPreviewPanel";
 import { Drawer } from "@agency_hub_core/ui/console/Drawer";
 import { formatMills } from "@agency_hub_core/look/format";
-import { SOURCE_LABELS } from "@agency_hub_core/ui/console/revenueDisplay";
+import { SOURCE_LABELS } from "@agency_hub_core/ui/revenueDisplay";
 import { periodColumn } from "../fanWords.js";
 
 export type PanelKind = "chat" | "operations" | "trend";

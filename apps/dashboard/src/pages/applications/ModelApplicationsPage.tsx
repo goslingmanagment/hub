@@ -13,8 +13,8 @@ import { SearchFallback } from "@/components/ui/SearchFallback";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime, formatMomentAgo } from "@agency_hub_core/look/format";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
-import { MODEL_APPLICATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
+import { MODEL_APPLICATION_STATUS } from "@agency_hub_core/ui/statusWords";
 
 /**
  * Команда → Анкеты: the agency site's model questionnaire, followed live (every

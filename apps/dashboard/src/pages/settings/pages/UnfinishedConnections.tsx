@@ -9,7 +9,7 @@ import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { browserDraftRoute, browserProfileRoute } from "@/lib/navigation";
-import type { StatusTone } from "@agency_hub_core/ui/console/statusWords";
+import type { StatusTone } from "@agency_hub_core/ui/statusWords";
 import { browserStatusOf, onboardingChipOf } from "../../page-browser/pageBrowserOnboardingView.js";
 import { draftChipOf } from "../../page-browser/proxyEntryView.js";
 import { DeleteDraftConfirm } from "./PageConfirms.js";

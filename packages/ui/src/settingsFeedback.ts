@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { KernelApiError } from "../hubClient.js";
+import { KernelApiError } from "./hubClient.js";
 
 export const UNKNOWN_OUTCOME = "Hub не ответил: неизвестно, сохранилось ли.";
 

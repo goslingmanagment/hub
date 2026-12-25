@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofapiStatus";
+import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/ofapiStatus";
 
-import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import type { OfapiStatus } from "@agency_hub_core/ui/statusWords";
 import { kernel } from "./sdk.js";
 
 /**

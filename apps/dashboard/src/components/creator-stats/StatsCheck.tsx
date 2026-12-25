@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatCount, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
-import { FANSLY_RECONCILIATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { FANSLY_RECONCILIATION_STATUS } from "@agency_hub_core/ui/statusWords";
 
 import { Parts } from "./StatsCard.js";
 import type { CheckState, RefundState } from "./creator-stats-money.js";

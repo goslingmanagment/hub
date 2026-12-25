@@ -7,7 +7,7 @@ import { Markdown } from "@agency_hub_core/ui/components/Markdown";
 import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAgo, formatDateTimeMsk, formatTimeMsk } from "@agency_hub_core/look/format";
-import { AGENT_REPORT_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { AGENT_REPORT_STATUS } from "@agency_hub_core/ui/statusWords";
 
 /**
  * A page an agent published (package O): its title, when it came by Moscow's

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { formatMills } from "@agency_hub_core/look/format";
-import { SOURCE_LABELS } from "@agency_hub_core/ui/console/revenueDisplay";
+import { SOURCE_LABELS } from "@agency_hub_core/ui/revenueDisplay";
 import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 
 /** One kind of income of a report, with its previous window when it has one. */

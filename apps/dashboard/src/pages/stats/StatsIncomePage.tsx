@@ -10,7 +10,7 @@ import {
   todayUtc,
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
-import { PERIOD_LABELS } from "@agency_hub_core/ui/console/period";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 
 import {
   CardSkeleton,

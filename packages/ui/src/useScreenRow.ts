@@ -1,5 +1,5 @@
 import { useHref, useLocation } from "react-router";
-import { addressApp, matchScreen, WORKBOARD_PATH } from "../screens.js";
+import { addressApp, matchScreen, WORKBOARD_PATH } from "./screens.js";
 
 /** React Router strips the preview's base. The screen table always uses the canonical product path. */
 export function useScreenRow() {

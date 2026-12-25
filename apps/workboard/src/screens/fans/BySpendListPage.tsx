@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { usePageSpenderAutoList } from "@/screens/fans/data";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { usePageFilter } from "@/screens/fans/frame";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
@@ -14,7 +14,7 @@ import { formatCount, formatDate, formatDateTime, formatMills } from "@agency_hu
 import { buildFanProfileNavigation, buildFansRoute } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { bucketAmount, copyFanNames } from "./copyFanNames.js";
 import { fanAhead } from "./fanAhead.js";
 import { FanCell, GoneMark } from "./FanCell.js";

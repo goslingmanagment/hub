@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
 import { useAdminClientHealth } from "@/api/dev";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
 import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";

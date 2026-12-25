@@ -22,7 +22,7 @@ import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDate, formatDateTime, formatMills, formatSignedMills, transactionTypeLabel } from "@agency_hub_core/look/format";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
-import { TEAM_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
+import { TEAM_STATUS, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import { pageSubscriptionState, subscriptionWords } from "../fanWords.js";
 import { ListBody } from "../listParts.js";
 

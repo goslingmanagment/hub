@@ -10,7 +10,7 @@ import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { SectionTabs } from "@/components/ui/SectionTabs";
 import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
-import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
+import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
 import { StaleNotice } from "../StaleNotice.js";
 import { ArchivePersonaConfirm } from "./ArchivePersonaConfirm.js";
 import { PersonaDiff } from "./PersonaDiff.js";

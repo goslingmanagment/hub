@@ -6,7 +6,7 @@ import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useConnectivityReports } from "@/api/dev";
 import { PeriodControl } from "@agency_hub_core/ui/console/PeriodControl";
-import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
+import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
 import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";

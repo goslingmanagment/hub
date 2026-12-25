@@ -17,7 +17,7 @@ import { DayNav } from "@/components/ui/PeriodStepper";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatAiUsd, formatBusinessDateShort } from "@agency_hub_core/look/format";
-import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/statusWords";
 import { StaleNotice } from "../StaleNotice.js";
 import { LimitWindow } from "./LimitWindow.js";
 

@@ -4,8 +4,8 @@ import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-export { useListParams } from "@agency_hub_core/ui/console/listParams";
-import { OFAPI_FEED_NOTE } from "@agency_hub_core/ui/console/statusWords";
+export { useListParams } from "@agency_hub_core/ui/listParams";
+import { OFAPI_FEED_NOTE } from "@agency_hub_core/ui/statusWords";
 
 /**
  * What a list says of the rows on screen: their count, the period their sums are of. While the next answer is `waiting`

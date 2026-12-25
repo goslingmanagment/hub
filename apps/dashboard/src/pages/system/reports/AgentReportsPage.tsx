@@ -13,7 +13,7 @@ import { SearchFallback } from "@/components/ui/SearchFallback";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
-import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
+import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 
 /**
  * Система → Отчёты агентов: every page an agent published, with when it last

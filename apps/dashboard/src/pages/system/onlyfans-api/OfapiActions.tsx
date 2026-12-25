@@ -7,7 +7,7 @@ import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { OFAPI_OFF_WORD } from "@agency_hub_core/ui/console/statusWords";
+import { OFAPI_OFF_WORD } from "@agency_hub_core/ui/statusWords";
 import { freshOf, useOfapi } from "../shared.js";
 import { OfapiOffBar } from "./OfapiOffBar.js";
 import { formatDateTime } from "@agency_hub_core/look/format";

@@ -1,6 +1,6 @@
 import { Segmented } from "./Segmented.js";
-import { PERIOD_LABELS } from "./period.js";
-import { useScreenPeriod } from "./useScreenPeriod.js";
+import { PERIOD_LABELS } from "../screenPeriod.js";
+import { useScreenPeriod } from "../useScreenPeriod.js";
 
 /** One look and one place for time: segments in the screen's header. */
 export function PeriodControl() {

@@ -7,8 +7,8 @@ import { ModalShell } from "@/components/shared/ModalShell";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Switch } from "@/components/ui/Switch";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
-import { TELEGRAM_STATUS } from "@agency_hub_core/ui/console/statusWords";
-import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
+import { TELEGRAM_STATUS } from "@agency_hub_core/ui/statusWords";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { chatTypeRu, telegramErrorRu } from "./notificationsView.js";
 
 type DiscoveredChat = { id: string; type: string; title: string };
