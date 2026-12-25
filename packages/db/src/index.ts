@@ -9,6 +9,8 @@ export * from "./capture-queryable-fields.ts";
 export * from "./client.ts";
 // Pure liveness pulses committed without waiting for the WAL flush (H9): never inside a transaction.
 export * from "./liveness-commit.ts";
+export { inOneStatement } from "./one-statement.ts";
+export { withReadSnapshot } from "./read-snapshot.ts";
 export * from "./repositories/agent-dataset-map.ts";
 // Agents as participants (0396): whose a key is, its last call, «who is this key», the agents' ready reads.
 export * from "./repositories/agent-doors.ts";

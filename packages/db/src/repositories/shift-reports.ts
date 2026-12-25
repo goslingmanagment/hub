@@ -4,7 +4,8 @@ import type { Database } from "../client.ts";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
 import { saleWallSql } from "./purchase-target.ts";
-import { sendBeforeSale } from "./sale-facts-cut.ts";
+import { lastSentBefore, sendsBeforeSales } from "./sale-facts-cut.ts";
+import type { SaleHomeShareRow } from "./sale-homes.ts";
 
 // The sales of a shift and their facts (Chat Memory week 4). The draft shift
 // report's own tables of 0311 and 0318 (`shift_reports`, `shift_report_lines`,
@@ -28,42 +29,74 @@ export interface ShiftSale {
 }
 
 /** Sales on the pages (every page: "all") in [from, to) (of `fanIds` only, when given): money a fan paid (no refund, chargeback or reversal), oldest first. */
-export async function listShiftSales(
-  db: Database,
-  input: { pageIds: "all" | readonly number[]; from: Date; to: Date; fanIds?: readonly number[] },
-): Promise<ShiftSale[]> {
+export async function listShiftSales(db: Database, input: ShiftSalesInput): Promise<ShiftSale[]> {
+  return (await readShiftSales(db, input, false)).map(shiftSaleOf);
+}
+
+/** Where `sale_homes` holds a sale, as it is stored. */
+export interface StoredSaleHome {
+  occurredAt: Date;
+  home: string;
+  reason: string;
+  shares: SaleHomeShareRow[];
+}
+
+/** `listShiftSales`, each with its stored home (null — none yet). */
+export async function listShiftSalesWithHomes(db: Database, input: ShiftSalesInput): Promise<Array<ShiftSale & { home: StoredSaleHome | null }>> {
+  return (await readShiftSales(db, input, true)).map((row) => ({
+    ...shiftSaleOf(row),
+    home: row.home == null ? null : { occurredAt: new Date(row.home_at!), home: row.home, reason: row.reason!, shares: row.shares! },
+  }));
+}
+
+export interface ShiftSalesInput {
+  pageIds: "all" | readonly number[];
+  from: Date;
+  to: Date;
+  fanIds?: readonly number[];
+}
+
+interface ShiftSaleRow extends Record<string, unknown> {
+  id: string | number; page_id: string | number; label: string; platform: string; fan_id: string | number | null;
+  fan_ref: string | null; fan_name: string | null; kind: string; gross: string | number; net: string | number; occurred_at: Date | string;
+  home?: string | null; reason?: string | null; home_at?: Date | string | null; shares?: SaleHomeShareRow[] | null;
+}
+
+async function readShiftSales(db: Database, input: ShiftSalesInput, withHomes: boolean): Promise<ShiftSaleRow[]> {
   if ((input.pageIds !== "all" && input.pageIds.length === 0) || input.fanIds?.length === 0) return [];
   const pages = input.pageIds === "all" ? sql`true` : sql`t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])`;
   const fans = input.fanIds === undefined ? sql`` : sql`and t.fan_id = any(${sql.param(input.fanIds.map(String))}::bigint[])`;
-  const result = await db.execute<{
-    id: string | number; page_id: string | number; label: string; platform: string; fan_id: string | number | null;
-    fan_ref: string | null; fan_name: string | null; kind: string; gross: string | number; net: string | number; occurred_at: Date | string;
-  }>(sql`
+  const result = await db.execute<ShiftSaleRow>(sql`
     select t.id, t.platform_account_id as page_id, p.label, p.platform, t.fan_id, f.platform_user_id as fan_ref,
-      coalesce(f.display_name, f.username) as fan_name, t.canonical_type::text as kind, t.gross_amount_mills as gross, t.creator_net_amount_mills as net, t.occurred_at
+      coalesce(f.display_name, f.username) as fan_name, t.canonical_type::text as kind, t.gross_amount_mills as gross, t.creator_net_amount_mills as net, t.occurred_at${
+      withHomes ? sql`,
+      h.home, h.reason, h.occurred_at as home_at, h.shares` : sql``}
     from transactions t
     join pages p on p.id = t.platform_account_id
-    left join fans f on f.id = t.fan_id
+    left join fans f on f.id = t.fan_id${withHomes ? sql`
+    left join sale_homes h on h.transaction_id = t.id` : sql``}
     where ${pages}
       and t.is_active and t.gross_amount_mills > 0
       and t.canonical_type in ('subscription', 'tip', 'message_purchase', 'post_purchase', 'stream_tip')
       and t.occurred_at >= ${input.from.toISOString()}::timestamptz and t.occurred_at < ${input.to.toISOString()}::timestamptz
       ${fans}
     order by t.occurred_at, t.id`);
-  return result.rows.map((row) => ({
-    transactionId: Number(row.id),
-    pageId: Number(row.page_id),
-    pageLabel: row.label,
-    platform: row.platform,
-    fanId: row.fan_id === null ? null : Number(row.fan_id),
-    fanRef: row.fan_ref,
-    fanName: row.fan_name,
-    kind: row.kind,
-    grossMills: Number(row.gross),
-    netMills: Number(row.net),
-    occurredAt: new Date(row.occurred_at),
-  }));
+  return result.rows;
 }
+
+const shiftSaleOf = (row: ShiftSaleRow): ShiftSale => ({
+  transactionId: Number(row.id),
+  pageId: Number(row.page_id),
+  pageLabel: row.label,
+  platform: row.platform,
+  fanId: row.fan_id === null ? null : Number(row.fan_id),
+  fanRef: row.fan_ref,
+  fanName: row.fan_name,
+  kind: row.kind,
+  grossMills: Number(row.gross),
+  netMills: Number(row.net),
+  occurredAt: new Date(row.occurred_at),
+});
 
 export interface SaleFacts {
   transactionId: number;
@@ -81,8 +114,8 @@ export interface SaleFacts {
   campaign: boolean;
   /** Who wrote to the fan on the page in the 48 hours before the sale, most messages first. */
   writers: Array<{ userId: number; username: string; messages: number }>;
-  /** Personal messages to the fan in those 48 hours with no author. */
-  withoutAuthor: number;
+  /** The last of them to write, the owner passed over (`listSaleLastWriters` of the same 48 hours); null — nobody. */
+  lastWriter: number | null;
   /** What the purchase bought (only when asked, `withPurchaseTarget`); null — not a purchase of content. */
   purchaseTarget?: SalePurchaseTarget | null;
 }
@@ -152,12 +185,14 @@ function purchaseTargetOf(row: {
  * (`creator_post_tips`); an OnlyFans Campaign contribution is a tip whose fan
  * wrote «… to your Campaign» within CAMPAIGN_TEXT_MINUTES of it. What a purchase bought (`purchaseTarget`: the PPV
  * above, else the wall, purchase-target.ts) only when asked: the sale rule's hot path does not read the wall.
+ * The writers are read 48 hours back, as the runtime's SALE_LAST_WRITER_HOURS is.
+ * `originsOnly` — of who wrote before the sale the last alone (`lastWriter`), `writers` left empty: the rule asks no more.
  */
 const CAMPAIGN_TEXT_MINUTES = 2;
 
 export async function listSaleFacts(
   db: Database,
-  input: { transactionIds: readonly number[]; withPurchaseTarget?: boolean },
+  input: { transactionIds: readonly number[]; withPurchaseTarget?: boolean; originsOnly?: boolean },
 ): Promise<SaleFacts[]> {
   if (input.transactionIds.length === 0) return [];
   const ofPurchases = await db.execute<{ id: string | number; page_id: string | number; fan_ref: string; occurred_at: Date | string }>(sql`
@@ -173,13 +208,10 @@ export async function listSaleFacts(
     to: new Date(Math.max(...ofTimes)),
   });
   const ofLinks = unlocks.filter((match) => input.transactionIds.includes(match.transactionId));
-  // Who wrote in the 48 hours before the sale, by the moment the rule reads its last writer by (`sendBeforeSale`): the
-  // writer the rule names is always among them.
-  const writes = sendBeforeSale(sql`interval '48 hours'`);
   const result = await db.execute<{
     id: string | number; ppv_user_id: string | number | null; ppv_username: string | null; ppv_message_ref: string | null;
     ppv_sent_at: Date | string | null; post_tip: boolean; campaign: boolean;
-    writers: Array<{ user_id: number; username: string; messages: number }> | null; written: string | number; outgoing: string | number;
+    writers: Array<{ user_id: number; username: string; messages: number }> | null; last_writer: string | number | null;
     kind: string; correlated: boolean; wall: SaleWall | null;
   }>(sql`
     with of_links as (
@@ -229,6 +261,17 @@ export async function listSaleFacts(
         end as message_ref
       from sales s
       join chats c on c.id = s.id
+    ),
+    -- Who wrote before the sale, by the moment the rule reads its last writer by: the writer the rule names is among them.
+    ${sendsBeforeSales(sql`interval '48 hours'`)},
+    wrote as (
+      ${input.originsOnly === true ? sql`select null::bigint as sale_id, null::json as writers where false` : sql`
+      select w.sale_id, json_agg(json_build_object('user_id', w.user_id, 'username', wu.username, 'messages', w.messages) order by w.messages desc, w.user_id) as writers
+      from (select sale_id, user_id, count(*)::int as messages from sent_before group by 1, 2) w join users wu on wu.id = w.user_id
+      group by 1`}
+    ),
+    wrote_last as (
+      select distinct on (w.sale_id) w.sale_id, w.user_id from sent_before w where not ${isOwnerLogin(sql`w.user_id`)} order by ${lastSentBefore()}
     )
     select s.id, a.user_id as ppv_user_id, u.username as ppv_username, ppv.message_ref as ppv_message_ref,
       (select pm.occurred_at from message_archive pm
@@ -240,20 +283,7 @@ export async function listSaleFacts(
           and m.occurred_at between s.occurred_at - make_interval(mins => ${CAMPAIGN_TEXT_MINUTES})
             and s.occurred_at + make_interval(mins => ${CAMPAIGN_TEXT_MINUTES})
           and m.text_plain ~* '\\mto your campaign\\M')) as campaign,
-      (
-        select json_agg(json_build_object('user_id', w.user_id, 'username', w.username, 'messages', w.messages) order by w.messages desc)
-        from (
-          select a.user_id, xu.username, count(*)::int as messages
-          from ${writes.from} join users xu on xu.id = a.user_id
-          where ${writes.where}
-          group by 1, 2
-        ) w
-      ) as writers,
-      (select count(*) from ${writes.from} where ${writes.where}) as written,
-      (select count(*) from message_archive m, chats c
-        where c.id = s.id and m.account_id = s.page_id and m.conversation_ref = any(c.refs)
-          and m.is_sent_by_me and coalesce(m.message_type, 1) <> 2
-          and m.occurred_at > s.occurred_at - interval '48 hours' and m.occurred_at <= s.occurred_at) as outgoing,
+      wrote.writers, wrote_last.user_id as last_writer,
       s.kind, s.correlation_id is not null as correlated,
       ${input.withPurchaseTarget === true
         ? saleWallSql({ pageId: "s.page_id", platform: "s.platform", kind: "s.kind", correlationId: "s.correlation_id", rawType: "s.raw_type", occurredAt: "s.occurred_at" })
@@ -261,7 +291,9 @@ export async function listSaleFacts(
     from sales s
     left join ppv on ppv.id = s.id
     left join client_send_attributions a on a.page_id = s.page_id and a.platform = s.platform and a.platform_message_id = ppv.message_ref
-    left join users u on u.id = a.user_id`);
+    left join users u on u.id = a.user_id
+    left join wrote on wrote.sale_id = s.id
+    left join wrote_last on wrote_last.sale_id = s.id`);
   return result.rows.map((row) => ({
     transactionId: Number(row.id),
     ppvSender: row.ppv_user_id === null ? null : { userId: Number(row.ppv_user_id), username: row.ppv_username ?? "" },
@@ -271,7 +303,7 @@ export async function listSaleFacts(
     postTip: row.post_tip === true,
     campaign: row.campaign === true,
     writers: (row.writers ?? []).map((writer) => ({ userId: Number(writer.user_id), username: writer.username, messages: Number(writer.messages) })),
-    withoutAuthor: Math.max(0, Number(row.outgoing) - Number(row.written)),
+    lastWriter: row.last_writer === null ? null : Number(row.last_writer),
     ...(input.withPurchaseTarget === true ? { purchaseTarget: purchaseTargetOf(row) } : {}),
   }));
 }

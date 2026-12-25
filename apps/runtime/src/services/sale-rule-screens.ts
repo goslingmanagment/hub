@@ -1,15 +1,15 @@
 import {
-  SALE_FACTS_FIX_FROM, listCurrentReportsOfSales, listHandinSalesByIds, listLoginPeople, listOwnerLoginIds, listSaleHomes,
-  listShiftRows, readSaleRuleSwitch,
-  type Database, type SaleHomeRow, type ShiftSale,
+  SALE_FACTS_FIX_FROM, isTransactionHandle, listHandinSalesByIds, listShiftRows, readSaleRuleSwitch,
+  type Database, type SaleHomeRow, type SaleRuleSwitch, type ShiftSale,
 } from "@agency_hub_core/db";
 import type { CreditedHome } from "@agency_hub_core/shared";
 
 import { moscowDayOf } from "./chatter-shifts.ts";
-import { computeSaleHomes, registrySlots, saleHomeRowOf, workPiecesOf } from "./sale-homes.ts";
+import { plainReads, type AnswerReads } from "./one-answer.ts";
+import { computeSaleHomes, saleHomeRowOf, workPiecesOf } from "./sale-homes.ts";
 import { SALE_HOME_KINDS, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeKind } from "./sale-rule.ts";
 import {
-  LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, readShareDeliveries, reportDateOfSale, shareDayOf, shareDeliveryKey,
+  LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, reportDateOfSale, shareDayOf, shareDeliveriesOf, shareDeliveryKey,
   type CountedLine, type PeopleLogins, type ShareHolding,
 } from "./share-days.ts";
 
@@ -69,8 +69,13 @@ export function standOverrides(env: NodeJS.ProcessEnv = process.env): { screensF
 
 /** The screens' switch: the stored one (a stand's override outside production); null — off. */
 export async function readScreensRule(db: Database, env: NodeJS.ProcessEnv = process.env): Promise<ScreensRule | null> {
+  return screensRuleOf(standOverrides(env).screensFrom === undefined ? await readSaleRuleSwitch(db) : { screensFrom: null }, env);
+}
+
+/** `readScreensRule` of the stored switch read already. Pure. */
+export function screensRuleOf(stored: Pick<SaleRuleSwitch, "screensFrom">, env: NodeJS.ProcessEnv = process.env): ScreensRule | null {
   const override = standOverrides(env);
-  const from = override.screensFrom !== undefined ? override.screensFrom : (await readSaleRuleSwitch(db)).screensFrom;
+  const from = override.screensFrom !== undefined ? override.screensFrom : stored.screensFrom;
   return from === null ? null : { from, live: override.live };
 }
 
@@ -101,12 +106,13 @@ interface HomeFacts {
  */
 async function withShareDays(
   db: Database,
+  reads: AnswerReads,
   homes: Map<number, ScreenHome>,
   facts: ReadonlyMap<number, HomeFacts>,
   known: Partial<Pick<HomesNow, "logins" | "counted" | "coveredIds">> = {},
 ): Promise<void> {
   const ids = [...homes.keys()];
-  const deliveries = await readShareDeliveries(db, ids);
+  const deliveries = ids.length === 0 ? new Map<string, never>() : shareDeliveriesOf(await reads.deliveries(ids));
   const fixed = new Set(ids.filter((id) => {
     const one = facts.get(id);
     return one !== undefined && one.holding !== null && datedByReport(one.occurredAt);
@@ -120,11 +126,11 @@ async function withShareDays(
   for (const [id, lines] of known.counted ?? []) if (fixed.has(id) && covered.has(id)) counted.set(id, lines);
   if (unread.length > 0) {
     const wanted = new Set(unread);
-    for (const [id, lines] of countedLinesOf(await listCurrentReportsOfSales(db, unread))) if (wanted.has(id)) counted.set(id, lines);
+    for (const [id, lines] of countedLinesOf(await reads.reports(unread))) if (wanted.has(id)) counted.set(id, lines);
   }
   if (deliveries.size === 0 && counted.size === 0) return;
   // Whose each login is: a share's person's every login.
-  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await listLoginPeople(db));
+  const logins = counted.size === 0 ? LOGINS_ALONE : known.logins ?? peopleLoginsOf(await reads.loginPeople());
   const days = new Map<number, string>();
   for (const id of ids) {
     const at = facts.get(id)?.occurredAt;
@@ -195,8 +201,9 @@ export function openWindowFrom(now: Date, works: Iterable<{ startedAt: number; o
 }
 
 /** The homes of the sales in [from, to) computed now; `only` — of these alone (the rest of the window is still covered). */
-async function computeHomesNow(db: Database, input: { from: Date; to: Date; now: Date; only: ReadonlySet<number> }): Promise<HomesNow> {
-  const computed = await computeSaleHomes(db, { from: input.from, to: input.to, now: input.now, slots: registrySlots(db) });
+async function computeHomesNow(db: Database, input: { from: Date; to: Date; now: Date; only: ReadonlySet<number>; reads: AnswerReads }): Promise<HomesNow> {
+  const { from, to, now, reads } = input;
+  const computed = await computeSaleHomes(db, { from, to, now, reads, slots: reads.slots });
   const { answer } = computed;
   // The shift rows holding the shares of a sale from the cut of the fixed facts, as the hourly job names them
   // (`saleHomeRowOf`): what tells a share counted in its own shift's report from a «долёт» into another's.
@@ -236,19 +243,22 @@ async function computeHomesNow(db: Database, input: { from: Date; to: Date; now:
  */
 export async function readScreenHomes(
   db: Database,
-  input: { sales: ReadonlyArray<Pick<ShiftSale, "transactionId" | "occurredAt">>; openFrom: number; now: Date; live: boolean },
+  input: {
+    sales: ReadonlyArray<Pick<ShiftSale, "transactionId" | "occurredAt">>; openFrom: number; now: Date; live: boolean;
+    /** An answer's own reads of `db` (one-answer.ts). */
+    reads?: AnswerReads | undefined;
+  },
 ): Promise<Map<number, ScreenHome>> {
+  const reads = input.reads ?? plainReads(db, isTransactionHandle(db));
   const homes = new Map<number, ScreenHome>();
   const facts = new Map<number, HomeFacts>();
   if (input.sales.length === 0) return homes;
   const wanted = new Set(input.sales.map((sale) => sale.transactionId));
-  const times = input.sales.map((sale) => sale.occurredAt.getTime());
-  const first = Math.min(...times);
-  const last = Math.max(...times);
+  const last = Math.max(...input.sales.map((sale) => sale.occurredAt.getTime()));
   if (!input.live) {
     // A stored home that gives the owner a share is from before the owner's logins took none (2026-11-12): computed again.
-    const owners = await listOwnerLoginIds(db);
-    for (const row of await listSaleHomes(db, { from: new Date(first), to: new Date(last + 1) })) {
+    const owners = await reads.owners();
+    for (const row of await reads.storedHomes(input.sales)) {
       if (!wanted.has(row.transactionId) || row.shares.some((share) => owners.has(share.userId))) continue;
       homes.set(row.transactionId, storedHome(row));
       facts.set(row.transactionId, {
@@ -259,28 +269,29 @@ export async function readScreenHomes(
   }
   const from = salesToCompute({ sales: input.sales, stored: homes, openFrom: input.openFrom, live: input.live });
   if (from === null) {
-    await withShareDays(db, homes, facts);
+    await withShareDays(db, reads, homes, facts);
     return homes;
   }
   const computed = await computeHomesNow(db, {
-    from: new Date(from), to: new Date(Math.max(input.now.getTime(), last + 1)), now: input.now, only: wanted,
+    from: new Date(from), to: new Date(Math.max(input.now.getTime(), last + 1)), now: input.now, only: wanted, reads,
   });
   for (const [id, one] of computed.homes) {
     homes.set(id, one.home);
     facts.set(id, one);
   }
   // The computation read the reports of every sale of its window: only a stored home's sale outside it is read again.
-  await withShareDays(db, homes, facts, computed);
+  await withShareDays(db, reads, homes, facts, computed);
   return homes;
 }
 
 /** Team visibility follows stored homes even before the screens switch. Classify new sales with the same rule. */
-export async function hiddenTeamSales(db: Database, sales: readonly ShiftSale[], now: Date): Promise<Set<number>> {
+export async function hiddenTeamSales(
+  db: Database, sales: readonly ShiftSale[], now: Date, reads: AnswerReads = plainReads(db, isTransactionHandle(db)),
+): Promise<Set<number>> {
   const hidden = new Set<number>();
-  const ids = [...new Set(sales.map((sale) => sale.transactionId))];
   const missing = new Map<number, number[]>();
-  for (const row of await listHandinSalesByIds(db, ids)) {
-    if (isTeamHiddenSaleHome(row.home?.home)) hidden.add(row.transactionId);
+  for (const row of await reads.homeKinds([...new Map(sales.map((sale) => [sale.transactionId, sale])).values()])) {
+    if (isTeamHiddenSaleHome(row.home)) hidden.add(row.transactionId);
     if (row.home === null && row.occurredAt.getTime() >= SALE_RULE.since) {
       const day = Math.floor(row.occurredAt.getTime() / DAY_MS) * DAY_MS;
       const group = missing.get(day) ?? [];
@@ -289,7 +300,7 @@ export async function hiddenTeamSales(db: Database, sales: readonly ShiftSale[],
     }
   }
   for (const [day, group] of missing) {
-    const live = await computeSaleHomes(db, { from: new Date(day), to: new Date(day + DAY_MS), now, slots: registrySlots(db) });
+    const live = await computeSaleHomes(db, { from: new Date(day), to: new Date(day + DAY_MS), now, reads, slots: reads.slots });
     const visible = new Set(live.answer.sales.flatMap((sale, i) =>
       live.homes[i] !== undefined && !isTeamHiddenSaleHome(live.homes[i].kind) ? [Number(sale.transactionRef)] : []));
     for (const id of group) if (!visible.has(id)) hidden.add(id);

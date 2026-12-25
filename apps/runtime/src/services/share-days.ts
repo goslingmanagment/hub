@@ -1,4 +1,4 @@
-import { SALE_FACTS_FIX_FROM, listLoginPeople, listSaleDeliveries, type CurrentReport, type Database, type SaleDeliveryState, type SaleHomeShareDaySource } from "@agency_hub_core/db";
+import { SALE_FACTS_FIX_FROM, listLoginPeople, listSaleDeliveries, type CurrentReport, type Database, type SaleDeliveryRow, type SaleDeliveryState, type SaleHomeShareDaySource } from "@agency_hub_core/db";
 import { moscowDayOf } from "@agency_hub_core/look";
 import { peopleLoginsOf, type PeopleLogins } from "@agency_hub_core/shared";
 
@@ -39,9 +39,13 @@ export function deliveredLanding(delivery: ShareDelivery, saleDay: string): { sh
 
 /** The deliveries of the active decisions of the sales named, by sale and recipient (`shareDeliveryKey`). In turn. */
 export async function readShareDeliveries(db: Database, transactionIds: readonly number[]): Promise<Map<string, ShareDelivery>> {
+  return transactionIds.length === 0 ? new Map() : shareDeliveriesOf(await listSaleDeliveries(db, { transactionIds: [...new Set(transactionIds)] }));
+}
+
+/** `readShareDeliveries` of rows read already. Pure. */
+export function shareDeliveriesOf(rows: readonly SaleDeliveryRow[]): Map<string, ShareDelivery> {
   const out = new Map<string, ShareDelivery>();
-  if (transactionIds.length === 0) return out;
-  for (const row of await listSaleDeliveries(db, { transactionIds: [...new Set(transactionIds)] })) {
+  for (const row of rows) {
     if (row.decision.transactionId === null) continue;
     out.set(shareDeliveryKey(row.decision.transactionId, row.recipient), {
       state: row.state, shiftId: row.shiftId, reportDate: row.reportDate, shiftReportDate: row.shiftReportDate,

@@ -30,23 +30,20 @@ import {
   type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import {
-  listAllAutomatedTexts,
   listChatsFanWroteRussian,
   listChatterActivityMinutes,
-  listPagesByLabels,
   listShiftAiUse,
   listShiftFollows,
   listSentGenerationLinks,
   listShiftReviewFans,
   listShiftReviewGenerations,
-  listShiftReviewMessages,
-  listShiftReviewSends,
-  listShiftSales,
-  listSaleFacts,
-  listSaleLastWriters,
+  readShiftMessages,
+  withReadSnapshot,
+  type Database,
   type ShiftReviewFanRow,
   type SaleFacts,
   type ShiftSale,
+  type WorkedWindows,
 } from "@agency_hub_core/db";
 import { shiftPageLabels } from "@agency_hub_core/shared";
 
@@ -54,16 +51,17 @@ import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { requireTeamReader, teamPagesFor } from "./teams.ts";
 import {
-  SALE_LAST_WRITER_HOURS, lastWriterQuery, netOf, readPeopleWork, salesHeldBy, workHoldsShiftSale, type ComputedWork, type PersonPiece, type PersonWork,
+  netOf, readPeopleWork, salesHeldBy, workHoldsShiftSale, type ComputedWork, type PersonPiece, type PersonWork,
 } from "./chatter-shifts.ts";
 import { oldShiftCounts, saleKindOf, saleOriginOf, settleSale } from "./chatter-stats.ts";
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
 import { autoOpenings, normalizedText } from "./automated-texts.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import { heldAnswer, holdAnswer } from "./analytics-budget.ts";
+import { OneAnswer, awaited, type AnswerReads, type AnswerSpan } from "./one-answer.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
-  RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, piecesByUser, readPeopleLogins, readScreenHomes, readScreensRule, ruledWork,
+  RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, peopleLoginsOf, piecesByUser, readScreenHomes, ruledWork, screensRuleOf,
   type HomeCredit, type PeopleLogins, type ScreenHome, type ScreensRule,
 } from "./sale-rule-screens.ts";
 import {
@@ -190,7 +188,7 @@ function holdersOfSale(colleagues: readonly PersonPiece[], sale: ShiftSale): Per
  * ones it holds as `salesHeldBy` reads them, and the rest of [from, to).
  */
 async function shiftSales(
-  app: Pick<AppContext, "db">,
+  reads: AnswerReads,
   input: {
     userId: number; shift: ComputedWork; personPageIds: ReadonlyMap<string, number>; pageIds: readonly number[]; from: Date; to: Date;
     everyone: ReadonlyMap<number, PersonWork>;
@@ -198,8 +196,8 @@ async function shiftSales(
 ): Promise<SettledSale[]> {
   const { shift } = input;
   const [held, inWindow] = await Promise.all([
-    salesHeldBy(app.db, { userId: input.userId, work: shift, pageIds: input.personPageIds }),
-    listShiftSales(app.db, { pageIds: input.pageIds, from: input.from, to: input.to }),
+    salesHeldBy(reads, { userId: input.userId, work: shift, pageIds: input.personPageIds }),
+    reads.shiftSales({ pageIds: input.pageIds, from: input.from, to: input.to }),
   ]);
   const heldIds = new Set(held.map((sale) => sale.transactionId));
   const read = new Set(inWindow.map((sale) => sale.transactionId));
@@ -210,7 +208,7 @@ async function shiftSales(
     .filter((work) => work.kind === "shift" && work.startedAt < shift.endedAt && work.endedAt > shift.startedAt)
     .map((work) => ({ userId: id, username: person.username, work }))));
   // Who last wrote decides a sale two shifts hold, names the colleague of a sale several hold, and says where each came from.
-  const lastWriters = await listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(sales) });
+  const lastWriters = await reads.lastWriters(sales);
   return settleShiftSales({ userId: input.userId, kind: shift.kind, sales, held: heldIds, colleagues, lastWriters });
 }
 
@@ -221,17 +219,17 @@ async function shiftSales(
  * person's takes their facts (`salesBeforeShiftOf`).
  */
 async function nobodysBeforeShift(
-  app: Pick<AppContext, "db">,
+  reads: AnswerReads,
   input: { start: number; previousEnd: number | null; pageIds: readonly number[]; everyone: ReadonlyMap<number, PersonWork> },
 ): Promise<{ sales: ShiftSale[]; lastWriters: ReadonlyMap<number, number> }> {
   const { start } = input;
   const from = Math.max(input.previousEnd ?? 0, start - DAY_MS);
-  const read = from < start ? await listShiftSales(app.db, { pageIds: input.pageIds, from: new Date(from), to: new Date(start) }) : [];
+  const read = from < start ? await reads.shiftSales({ pageIds: input.pageIds, from: new Date(from), to: new Date(start) }) : [];
   if (read.length === 0) return { sales: [], lastWriters: new Map() };
   const people = input.everyone;
   const shifts = piecesOf(people, "shift").map((one) => ({ ...one, held: salesOfWork(one.work, read) }));
   const unheld = salesNoShiftHolds({ from, to: start, sales: read, shifts });
-  const lastWriters = await listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(unheld) });
+  const lastWriters = await reads.lastWriters(unheld);
   return { sales: settleOutsideShifts(unheld, piecesOf(people, "visit"), lastWriters).filter((one) => one.visit === null).map((one) => one.sale), lastWriters };
 }
 
@@ -249,14 +247,14 @@ export function salesBeforeShiftOf(
 
 /** After the shift: the PPVs `ppvFans` bought after it, within SHIFT_REVIEW_LATER_SALES_DAYS. Which are the person's of the shift takes their facts. */
 export async function purchasesAfterShift(
-  app: Pick<AppContext, "db">,
+  reads: Pick<AnswerReads, "shiftSales">,
   input: { end: number; ppvFans: ReadonlyArray<{ pageId: number; fanId: number }>; now: Date },
 ): Promise<ShiftSale[]> {
   const { end, now } = input;
   const to = Math.min(now.getTime(), end + SHIFT_REVIEW_LATER_SALES_DAYS * DAY_MS);
   const ppvFan = new Set(input.ppvFans.map((fan) => `${fan.pageId}:${fan.fanId}`));
   if (ppvFan.size === 0 || end >= to) return [];
-  return (await listShiftSales(app.db, {
+  return (await reads.shiftSales({
     pageIds: [...new Set(input.ppvFans.map((fan) => fan.pageId))], fanIds: [...new Set(input.ppvFans.map((fan) => fan.fanId))], from: new Date(end), to: new Date(to),
   }))
     .filter((sale) => sale.kind === "message_purchase" && ppvFan.has(`${sale.pageId}:${sale.fanId}`));
@@ -267,7 +265,8 @@ export async function purchasesAfterShift(
  * each (of several, the one whose person last wrote to the fan).
  */
 async function salesAfterShift(
-  app: Pick<AppContext, "db">,
+  db: Database,
+  reads: AnswerReads,
   input: {
     userId: number; start: number; end: number; bought: readonly ShiftSale[]; facts: ReadonlyMap<number, SaleFacts>; now: Date;
   },
@@ -281,8 +280,8 @@ async function salesAfterShift(
   if (mine.length === 0) return [];
   const times = mine.map((sale) => sale.occurredAt.getTime());
   const [people, lastWriters] = await Promise.all([
-    readPeopleWork(app.db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all" }),
-    listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(mine) }),
+    readPeopleWork(db, { from: new Date(Math.min(...times) - DAY_MS), to: new Date(Math.min(now.getTime(), Math.max(...times) + DAY_MS)), now, pages: "all" }, { reads }),
+    reads.lastWriters(mine),
   ]);
   const shifts = piecesOf(people, "shift");
   return mine.map((sale) => {
@@ -320,14 +319,14 @@ interface WeighedSales {
   homes: ReadonlyMap<number, ScreenHome>;
 }
 
-async function weighedSalesOf(app: Pick<AppContext, "db">, input: {
+async function weighedSalesOf(db: Database, reads: AnswerReads, input: {
   rule: ScreensRule; person: PersonWork; now: Date; sales: readonly ShiftSale[]; hideNobody?: boolean | undefined;
 }): Promise<WeighedSales> {
   const { rule, now } = input;
   const byId = new Map(input.sales.map((sale) => [sale.transactionId, sale]));
-  const hidden = input.hideNobody ? await hiddenTeamSales(app.db, [...byId.values()], now) : new Set<number>();
+  const hidden = input.hideNobody ? await hiddenTeamSales(db, [...byId.values()], now, reads) : new Set<number>();
   for (const id of hidden) byId.delete(id);
-  const homes = await readScreenHomes(app.db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live });
+  const homes = await readScreenHomes(db, { sales: [...byId.values()], openFrom: openWindowFrom(now, input.person.work), now, live: rule.live, reads });
   if (input.hideNobody) for (const [id, home] of homes) if (isTeamHiddenSaleHome(home.kind)) hidden.add(id);
   return { byId, hidden, homes };
 }
@@ -354,7 +353,7 @@ export interface RuledReview {
  * the shift's); and every other sale's verdict by its home: another work's — `theirs` and whose; a person's with no
  * work — `none` and the person; no person's (the pot, a PPV waiting, the owner's decision, nobody) — `none`.
  */
-async function ruledReviewOf(app: Pick<AppContext, "db">, input: {
+async function ruledReviewOf(reads: AnswerReads, input: {
   rule: ScreensRule;
   userId: number;
   shift: ComputedWork;
@@ -392,7 +391,7 @@ async function ruledReviewOf(app: Pick<AppContext, "db">, input: {
     .filter((work) => work.kind === "shift" && workHoldsShiftSale(work, sale))
     .map((work) => ({ userId: id, ruled: ruledWork(rule, work) })))]));
   const asked = counted.filter((sale) => holdersOf.get(sale.transactionId)!.some((one) => !one.ruled) || !input.listed.some((one) => one.sale.transactionId === sale.transactionId));
-  const lastWriters = asked.length === 0 ? new Map<number, number>() : await listSaleLastWriters(app.db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(asked) });
+  const lastWriters = asked.length === 0 ? new Map<number, number>() : await reads.lastWriters(asked);
   const oldCounts = (sale: ShiftSale) => oldShiftCounts(holdersOf.get(sale.transactionId)!, lastWriters.get(sale.transactionId) ?? null);
   const kept = credits.filter((sale) => !oldCounts(sale));
   // The person's part of each sale kept: a split sale counts its share alone.
@@ -441,9 +440,10 @@ export async function readTeamShiftReview(
   requireTeamReader(principal);
   if (principal.user.role === "owner") return (await computeShiftReview(app, query, options)).review;
   // Anyone else reads the review WHOLE (transcripts, «откуда текст») on the pages of their teams (answer 4):
-  // `teamPagesFor`, services/teams.ts. A shift with none of them is not theirs to open.
-  const granted = (await teamPagesFor(app, principal)) ?? [];
-  const { review, pagesRead } = await computeShiftReview(app, query, { ...options, grantedPageIds: granted, hideNobody: true });
+  // `teamPagesFor`, services/teams.ts, as they are at the moment of the review itself. A shift with none of them is not
+  // theirs to open.
+  const grantedPageIds = async (db: Database) => (await teamPagesFor({ db }, { ...principal })) ?? [];
+  const { review, pagesRead } = await computeShiftReview(app, query, { ...options, grantedPageIds, hideNobody: true });
   if (pagesRead === 0) throw new NotFoundError("The person has no shift at that time");
   return review;
 }
@@ -498,16 +498,16 @@ const pack = promisify(gzip);
 const unpack = promisify(gunzip);
 
 /** A closed shift's talk, held packed: several times smaller. No sale, home or fan's sum is ever in it. */
-async function heldTalk(app: Pick<AppContext, "db">, key: string, read: () => Promise<ShiftTalk>): Promise<ShiftTalk> {
-  const held = heldAnswer(app.db, key) as Buffer | undefined;
+async function heldTalk(db: Database, key: string, read: () => Promise<ShiftTalk>): Promise<ShiftTalk> {
+  const held = heldAnswer(db, key) as Buffer | undefined;
   if (held !== undefined) return JSON.parse((await unpack(held)).toString("utf8")) as ShiftTalk;
   const talk = await read();
-  holdAnswer(app.db, key, HOLD_TALK_MS, await pack(JSON.stringify(talk), { level: 1 }));
+  holdAnswer(db, key, HOLD_TALK_MS, await pack(JSON.stringify(talk), { level: 1 }));
   return talk;
 }
 
 interface ShiftTalkInput {
-  userId: number; start: number; end: number; pageIds: readonly number[]; workedWindows: ReadonlyArray<{ pageId: number; from: Date; to: Date }>;
+  userId: number; start: number; end: number; pageIds: readonly number[]; workedWindows: WorkedWindows;
 }
 
 /** The talk is told by the login, the shift's edges, the pages read (a reader's grants cut them) and who held them when. */
@@ -516,29 +516,33 @@ function shiftTalkKey({ userId, start, end, pageIds, workedWindows }: ShiftTalkI
   return `review:closed:${userId}:${start}-${end}:${[...pageIds].sort((a, b) => a - b).join(",")}:${windows.join(",")}`;
 }
 
-async function readShiftTalk(app: Pick<AppContext, "db">, input: ShiftTalkInput & {
-  username: string; workedPageIds: readonly number[]; labelOf: ReadonlyMap<number, string>;
+async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTalkInput, "workedWindows"> & {
+  username: string; workedPageIds: readonly number[]; workedWindows: Promise<WorkedWindows>; pages: ReadonlyArray<{ id: number; label: string; platform: string }>;
 }): Promise<{ talk: ShiftTalk; fans: ShiftReviewFanRow[] }> {
-  const { userId, username, start, end, pageIds, workedPageIds, workedWindows, labelOf } = input;
+  const { userId, username, start, end, pageIds, workedPageIds, workedWindows } = input;
+  const labelOf = new Map(input.pages.map((page) => [page.id, page.label]));
   const from = new Date(start);
   const to = new Date(end + 1);
-  const [rows, sends, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
-    listShiftReviewMessages(app.db, {
+  const around = await reads.workAround();
+  const [{ rows, sends }, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
+    readShiftMessages(db, {
       userId, pageIds, workedPageIds, workedWindows, from, to, horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
       deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS,
+      usernames: around.usernames,
     }),
-    listShiftReviewSends(app.db, { userId, pageIds, from, to }),
-    listShiftReviewGenerations(app.db, {
+    listShiftReviewGenerations(db, {
       userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
     }),
-    listAllAutomatedTexts(app.db),
-    listChatterActivityMinutes(app.db, { from, to, pages: pageIds, userId }),
+    reads.automatedTexts(),
+    listChatterActivityMinutes(db, { from, to, pages: pageIds, userId }),
     // The pages' new followers from the wait horizon before the shift (a chat's last follow says whether its fan was
     // quiet) to its end, and the person's AI events of the shift (the shift audit's).
-    listShiftFollows(app.db, { pageIds, from: new Date(start - SHIFT_REVIEW_WAIT_HORIZON_HOURS * 3_600_000), to }),
-    listShiftAiUse(app.db, { userId, pageIds, from, to }),
+    listShiftFollows(db, {
+      pageIds, from: new Date(start - SHIFT_REVIEW_WAIT_HORIZON_HOURS * 3_600_000), to, platforms: new Set(input.pages.map((page) => page.platform)),
+    }),
+    listShiftAiUse(db, { userId, pageIds, from, to }),
   ]);
-  const links = await listSentGenerationLinks(app.db, {
+  const links = await listSentGenerationLinks(db, {
     refs: sends.map((send) => send.ref), from: new Date(start - 5 * MINUTE_MS), to: new Date(end + 60 * MINUTE_MS),
   });
   const sendByRef = new Map(sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
@@ -549,8 +553,8 @@ async function readShiftTalk(app: Pick<AppContext, "db">, input: ShiftTalkInput 
   const russianAsked = chats.filter((chat) => !chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text))
     && chat.messages.some((message) => message.by === "me" && message.at.getTime() >= start && CYRILLIC_RE.test(message.text)));
   const [fans, wroteRussian] = await Promise.all([
-    listShiftReviewFans(app.db, { chats: chats.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), from, to }),
-    listChatsFanWroteRussian(app.db, { chats: russianAsked.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), before: to }),
+    listShiftReviewFans(db, { chats: chats.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), from, to }),
+    listChatsFanWroteRussian(db, { chats: russianAsked.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), before: to }),
   ]);
   const fanOf = new Map(fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
 
@@ -648,14 +652,15 @@ async function readShiftTalk(app: Pick<AppContext, "db">, input: ShiftTalkInput 
 
   // A minute counts as active when any of the shift's pages had an action in it.
   const activity = new Map<number, boolean>();
-  for (const minute of minutes) {
-    const ms = minute.minute.getTime();
-    activity.set(ms, (activity.get(ms) ?? false) || minute.input);
+  for (const { packed } of minutes) {
+    for (const minute of packed) {
+      const at = Math.floor(minute / 2) * MINUTE_MS;
+      activity.set(at, (activity.get(at) ?? false) || minute % 2 === 1);
+    }
   }
-  const chatKeyOf = (pageId: number, conv: string | null, fanId: number) => {
-    const byConv = conv === null ? undefined : out.find((chat) => chat.pageLabel === labelOf.get(pageId) && chat.conversationRef === conv);
-    return byConv?.key ?? chatOfFan.get(`${pageId}:${fanId}`) ?? null;
-  };
+  const chatOfConv = new Map(fansOut.map((fan) => [`${fan.pageId}:${fan.conv}`, fan.key]));
+  const chatKeyOf = (pageId: number, conv: string | null, fanId: number) =>
+    chatOfConv.get(`${pageId}:${conv}`) ?? chatOfFan.get(`${pageId}:${fanId}`) ?? null;
   return {
     fans,
     talk: {
@@ -703,17 +708,48 @@ export interface ComputedShiftReview {
  * `agentShiftReview`). `grantedPageIds` — an agent key's pages: the review reads
  * only those (the shift's own boundaries still come from all its work), and
  * says which of the shift's pages it left out. `talk` — the caller shares one read of the talk between several reviews.
+ *
+ * Whoever may see it, whose the sales are and what was written are all as of one moment (`withReadSnapshot`), and what its
+ * parts read alike is read once (one-answer.ts).
  */
 export async function computeShiftReview(
   app: Pick<AppContext, "db">,
   query: TeamShiftReviewQuery,
-  options: { grantedPageIds?: readonly number[]; hideNobody?: boolean; talk?: (read: () => Promise<ShiftTalk>) => Promise<ShiftTalk> } & ShiftReviewRead = {},
+  options: ShiftReviewOptions = {},
 ): Promise<ComputedShiftReview> {
-  const now = new Date();
+  return await withReadSnapshot(app.db, (db) => reviewAtMoment({ db, held: app.db, now: new Date() }, query, options));
+}
+
+interface ShiftReviewOptions extends ShiftReviewRead {
+  /** The pages the review is cut to; a function reads them at the review's moment. */
+  grantedPageIds?: readonly number[] | ((db: Database) => Promise<readonly number[]>);
+  hideNobody?: boolean;
+  talk?: (read: () => Promise<ShiftTalk>) => Promise<ShiftTalk>;
+}
+
+/** What is read for the shift at `at` before it is known: as much as its parts will ask for, if it is like most. */
+function spanAround(at: number, now: Date): AnswerSpan {
+  const upTo = (days: number, after: number) => new Date(Math.min(at + days * DAY_MS, now.getTime() + after * DAY_MS));
+  const reach = SHIFT_REVIEW_NEIGHBOUR_DAYS + 4;
+  return {
+    now,
+    around: { from: new Date(at - reach * DAY_MS), to: upTo(reach, 2) },
+    // A shift going on, or over a moment ago: the work is read up to now.
+    activityFrom: now.getTime() - at < DAY_MS ? new Date(at - 3 * DAY_MS) : null,
+    sales: { from: new Date(at - RULED_SALES_LEAD_MS - DAY_MS), to: upTo(2, 1) },
+  };
+}
+
+/** `computeShiftReview` over one moment of the database; `held` — the handle a closed shift's talk is held by. */
+async function reviewAtMoment(
+  { db, held, now }: { db: Database; held: Database; now: Date }, query: TeamShiftReviewQuery, options: ShiftReviewOptions,
+): Promise<ComputedShiftReview> {
   const at = Date.parse(query.at);
-  const [people, rule] = await Promise.all([
-    readPeopleWork(app.db, { ...neighbourSpan(at, now), now, pages: "all", userId: query.userId }),
-    readScreensRule(app.db),
+  const reads = new OneAnswer(db, spanAround(at, now));
+  const [people, rule, grantedPageIds] = await Promise.all([
+    readPeopleWork(db, { ...neighbourSpan(at, now), now, pages: "all", userId: query.userId }, { reads }),
+    reads.ruleSwitch().then(screensRuleOf),
+    typeof options.grantedPageIds === "function" ? options.grantedPageIds(db) : options.grantedPageIds,
   ]);
   const person = people.get(query.userId);
   const found = person === undefined ? null : shiftAround(person.work, at);
@@ -724,18 +760,10 @@ export async function computeShiftReview(
   const from = new Date(start);
   const to = new Date(end + 1);
 
-  // Everyone's work around the shift: the colleagues of its pages, whose its sales are, the sales before it no shift
-  // holds. A day before the earliest of those (a day back from the shift) and after it.
-  const labels = shiftPageLabels(shift);
-  const [known, everyone, slotMap] = await Promise.all([
-    listPagesByLabels(app.db, labels),
-    readPeopleWork(app.db, { ...everyoneSpan(start, end, now), now, pages: "all" }),
-    registrySlotOccurrences(app.db, slotSpan(start, end)),
-  ]);
-  const granted = options.grantedPageIds === undefined ? null : new Set(options.grantedPageIds);
-  const shiftPages = labels.flatMap((label) => known.filter((page) => page.label === label));
-  const pages = granted === null ? shiftPages : shiftPages.filter((page) => granted.has(page.id));
-  const pagesLeftOut = labels.filter((label) => !pages.some((page) => page.label === label));
+  const known = await reads.pagesOf(shiftPageLabels(shift));
+  const granted = grantedPageIds === undefined ? null : new Set(grantedPageIds);
+  const pages = granted === null ? known : known.filter((page) => granted.has(page.id));
+  const pagesLeftOut = shiftPageLabels(shift).filter((label) => !pages.some((page) => page.label === label));
   const pageIds = pages.map((page) => page.id);
   // The person's pages whose sales the shift may hold: on an agent's door, the key's alone.
   const personPageIds = granted === null ? person.pageIds : new Map([...person.pageIds].filter(([, id]) => granted.has(id)));
@@ -743,14 +771,51 @@ export async function computeShiftReview(
   // with fewer of the person's messages nobody else kept then (`pagesWithAllFans`); a page only looked at, just the chats
   // the person wrote in. A look-in works none.
   const worked = (label: string) => shift.kind === "shift" && shift.salesSince.has(label);
-  const userSlots = slotMap.get(query.userId) ?? [];
-  const { allFans, workedPageIds, pageWatches, colleagueSpans, workedWindows } = shiftPlaceOf({ userId: query.userId, shift, pages, everyone, slots: userSlots, start, end });
+
+  // Everyone's work around the shift: the colleagues of its pages, whose its sales are, the sales before it no shift
+  // holds. A day before the earliest of those (a day back from the shift) and after it.
+  const beside = awaited(Promise.all([
+    readPeopleWork(db, { ...everyoneSpan(start, end, now), now, pages: "all" }, { reads }),
+    reads.workAround().then(({ schedule }) => registrySlotOccurrences(db, slotSpan(start, end), schedule)),
+  ]).then(([everyone, slotMap]) => {
+    const slots = slotMap.get(query.userId) ?? [];
+    return { everyone, slots, place: shiftPlaceOf({ userId: query.userId, shift, pages, everyone, slots, start, end }) };
+  }));
+
+  // What was written in the shift, apart from its money. Of a closed shift it may be a held one, told by who held its pages
+  // when; of one going on it is asked for now, beside everyone's work: the pages it holds the sales of are its anyway.
+  let fansJustRead: ShiftReviewFanRow[] | null = null;
+  const readTalk = async () => {
+    const { talk, fans } = await readShiftTalk(db, reads, {
+      userId: query.userId, username: person.username, start, end, pageIds, pages, workedPageIds: pages.filter((page) => worked(page.label)).map((page) => page.id),
+      workedWindows: awaited(beside.then(({ place }) => place.workedWindows)),
+    });
+    fansJustRead = fans;
+    return talk;
+  };
+  const goingTalk = shift.ongoing && options.talk === undefined ? awaited(readTalk()) : null;
+  const ruled = ruledWork(rule, shift);
+  const creditable = creditableSpan(shift, end);
+  const weighedOf = (sales: readonly ShiftSale[]) => weighedSalesOf(db, reads, { rule: rule!, person, now, sales, hideNobody: options.hideNobody });
+  // An agent key's or a team's reader's pages alone (as the old count reads only them), else every page. Of a shift going on
+  // they are all there is to weigh: its sales and the ones before it are among them, and nothing is bought after it yet. Of
+  // one over, the PPVs bought after it are known from the talk alone.
+  const credited = awaited(ruled ? reads.shiftSales({
+    pageIds: grantedPageIds ?? "all", from: new Date(creditable.from), to: new Date(Math.min(creditable.to, Math.max(end + 1, now.getTime()))),
+  }) : Promise.resolve([]));
+  const going = ruled && shift.ongoing ? awaited(credited.then(weighedOf)) : null;
+
+  const { everyone, slots: userSlots, place } = await beside;
+  const { allFans, pageWatches, colleagueSpans, workedWindows } = place;
   const overlappingSlots = userSlots.filter((occ) => occ.start < end && occ.end > start);
   const slotStart = overlappingSlots.length === 0 ? null : Math.min(...overlappingSlots.map((occ) => occ.start));
   const pausePolicy = shift.kind === "shift"
     ? classifyShiftBreaks(
       shiftSendBreaksOf({
-        activeMinutes: [...(person.inputMinutes ?? []), ...(person.sent ?? []).map((one) => one.at)],
+        activeMinutes: [
+          ...(person.open ?? []).flatMap(({ minutes }) => minutes.flatMap((minute) => (minute % 2 === 1 ? [Math.floor(minute / 2) * MINUTE_MS] : []))),
+          ...(person.sent ?? []).map((one) => one.at),
+        ],
         shiftStart: start,
         shiftEnd: end,
         slotStart,
@@ -759,56 +824,33 @@ export async function computeShiftReview(
     )
     : null;
   const watchByPageId = new Map(pageWatches.map((watch) => [watch.pageId, watch]));
-  const labelOf = new Map(pages.map((page) => [page.id, page.label]));
 
-  // What was written in the shift, apart from its money: of a closed shift it may be a held one.
-  let fansJustRead: ShiftReviewFanRow[] | null = null;
-  const readTalk = async () => {
-    const { talk, fans } = await readShiftTalk(app, {
-      userId: query.userId, username: person.username, start, end, pageIds, workedPageIds, workedWindows, labelOf,
-    });
-    fansJustRead = fans;
-    return talk;
-  };
   const talkOf = () => (options.holdTalk !== true || shift.ongoing
-    ? readTalk() : heldTalk(app, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk));
-  const ruled = ruledWork(rule, shift);
-  const creditable = creditableSpan(shift, end);
-  const weighedOf = (sales: readonly ShiftSale[]) => weighedSalesOf(app, { rule: rule!, person, now, sales, hideNobody: options.hideNobody });
+    ? readTalk() : heldTalk(held, shiftTalkKey({ userId: query.userId, start, end, pageIds, workedWindows }), readTalk));
   const factsOf = async (asked: readonly ShiftSale[]) =>
-    (await listSaleFacts(app.db, { transactionIds: [...new Set(asked.map((sale) => sale.transactionId))] })).map((fact) => [fact.transactionId, fact] as const);
+    (await reads.saleFacts(asked.map((sale) => sale.transactionId))).map((fact) => [fact.transactionId, fact] as const);
   // The money is read beside the talk as far as it needs no word of it.
-  const [{ talk, fanRows, ppvFans, purchases }, { sales, before, soldFacts }, { around, going }, logins] = await Promise.all([
+  const [{ talk, fanRows, ppvFans, purchases }, { sales, before, soldFacts }, logins] = await Promise.all([
     (async () => {
-      const talk = await (options.talk?.(talkOf) ?? talkOf());
+      const talk = await (goingTalk ?? options.talk?.(talkOf) ?? talkOf());
       const ppvFans = talk.fans.flatMap(({ pageId, fanId, sentPpv }) => (fanId === null || !sentPpv ? [] : [{ pageId, fanId }]));
       const [fanRows, purchases] = await Promise.all([
         // A fan's money is never kept: read with the talk just now, or on its own.
-        fansJustRead ?? listShiftReviewFans(app.db, { chats: talk.fans, from, to }),
-        shift.kind === "shift" ? purchasesAfterShift(app, { end, ppvFans, now }) : [],
+        fansJustRead ?? listShiftReviewFans(db, { chats: talk.fans, from, to }),
+        shift.kind === "shift" ? purchasesAfterShift(reads, { end, ppvFans, now }) : [],
       ]);
       return { talk, fanRows, ppvFans, purchases };
     })(),
     (async () => {
       const [sales, before] = await Promise.all([
-        shiftSales(app, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
+        shiftSales(reads, { userId: query.userId, shift, personPageIds, pageIds, from, to, everyone }),
         shift.kind === "shift"
-          ? nobodysBeforeShift(app, { start, previousEnd: found.previous?.endedAt ?? null, pageIds, everyone })
+          ? nobodysBeforeShift(reads, { start, previousEnd: found.previous?.endedAt ?? null, pageIds, everyone })
           : { sales: [], lastWriters: new Map<number, number>() },
       ]);
       return { sales, before, soldFacts: await factsOf([...sales.map((one) => one.sale), ...before.sales]) };
     })(),
-    (async () => {
-      if (!ruled) return { around: [], going: null };
-      // An agent key's or a team's reader's pages alone (as the old count reads only them), else every page.
-      const around = await listShiftSales(app.db, {
-        pageIds: options.grantedPageIds ?? "all", from: new Date(creditable.from), to: new Date(Math.min(creditable.to, Math.max(end + 1, now.getTime()))),
-      });
-      // Of a shift going on they are all there is to weigh: its sales and the ones before it are among them, and nothing
-      // is bought after it yet. Of one over, the PPVs bought after it are known from the talk alone.
-      return { around, going: shift.ongoing ? await weighedOf(around) : null };
-    })(),
-    ruled ? readPeopleLogins(app.db) : null,
+    ruled ? reads.loginPeople().then(peopleLoginsOf) : null,
   ]);
   const fanMoney = new Map(fanRows.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
   const fanOf = new Map(talk.fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
@@ -826,18 +868,15 @@ export async function computeShiftReview(
   const listedRaw = sales.filter((one) => one.held || chatOfSale(one) !== null);
   // The facts of the PPVs bought after it, read beside the homes. A sale only the rule brings in is asked for when it is known.
   const told = [...listedRaw.map((one) => one.sale), ...before.sales, ...purchases];
-  // One made between the two reads of a shift going on is weighed with the rest: unweighed, nobody would know whose it is,
-  // nor whether this reader may see it.
-  const allWeighed = going !== null && told.every((sale) => going.byId.has(sale.transactionId) || going.hidden.has(sale.transactionId));
   const [byRule, boughtFacts] = await Promise.all([
-    ruled ? (async () => ruledReviewOf(app, {
+    ruled ? (async () => ruledReviewOf(reads, {
       rule: rule!, userId: query.userId, shift, person, everyone, logins: logins!, listed: listedRaw,
-      weighed: allWeighed ? going : await weighedOf([...around, ...told]),
+      weighed: await (going ?? weighedOf([...await credited, ...told])),
     }))() : null,
     factsOf(purchases),
   ]);
   const hidden = byRule?.hidden ?? (options.hideNobody
-    ? await hiddenTeamSales(app.db, [...sales.map((one) => one.sale), ...before.sales, ...purchases], now) : new Set<number>());
+    ? await hiddenTeamSales(db, [...sales.map((one) => one.sale), ...before.sales, ...purchases], now, reads) : new Set<number>());
   const visible = (sale: ShiftSale) => !hidden.has(sale.transactionId);
   const visibleSales = sales.filter((one) => visible(one.sale));
   const listed = [...listedRaw.filter((one) => visible(one.sale)), ...(byRule?.extra ?? [])];
@@ -848,7 +887,7 @@ export async function computeShiftReview(
   const unread = [...listed, ...withoutShift].map((one) => one.sale).filter((sale) => !facts.has(sale.transactionId));
   if (unread.length > 0) for (const [id, fact] of await factsOf(unread)) facts.set(id, fact);
   const beforeSales = salesBeforeShiftOf(query.userId, beforeVisible, facts);
-  const laterSales = await salesAfterShift(app, { userId: query.userId, start, end, bought, facts, now });
+  const laterSales = await salesAfterShift(db, reads, { userId: query.userId, start, end, bought, facts, now });
   const rowAsSettled = (one: SettledSale): TeamShiftReviewResponse["sales"][number] => {
     const fact = facts.get(one.sale.transactionId);
     const writers = fact?.writers ?? [];

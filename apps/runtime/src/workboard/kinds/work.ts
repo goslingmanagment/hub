@@ -1,10 +1,10 @@
-import { listActivityOfSpans, listLoginPersonNames, listNotedShiftStarts, listReportedShiftWindows, type WbMark } from "@agency_hub_core/db";
+import { countSendsOfSpans, listLoginPersonNames, listMinutesOfSpans, listNotedShiftStarts, listReportedShiftWindows, type WbMark } from "@agency_hub_core/db";
 import {
   kindSeenOnPages, moscowDayOfMs, moscowDayStartMs, parseWorkKey, WORK_LONGEST_MS, workKeyOf, type StandingWork, type WbWorkDoc,
 } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
-import { readWorkAround, standingWorkOfMinutes, type WorkAround } from "../../services/chatter-work.ts";
+import { activityByLogin, readWorkAround, standingWorkOfMinutes, type WorkAround } from "../../services/chatter-work.ts";
 import { registryScheduleSpans } from "../../services/schedule-slots.ts";
 import type { WbComputed, WbKind } from "../kind.ts";
 import type { WbRead } from "../read.ts";
@@ -153,41 +153,28 @@ async function piecesStarting(db: WbRead, asked: readonly Starts[], now: Date, k
   if (starts.length === 0) return [];
   const around = known ?? await readWorkAround(db, true);
   const reach = starts.map(({ userId, from, to }) => ({ userId, from: new Date(minuteOf(from - REACH_MS)), to: new Date(minuteOf(to + REACH_MS)) }));
-  const { minutes, sends } = await listActivityOfSpans(db, reach, around);
+  const activity = { minutes: await listMinutesOfSpans(db, reach), sends: await countSendsOfSpans(db, reach) };
   const window = { from: new Date(Math.min(...reach.map((one) => one.from.getTime()))), to: new Date(Math.max(...reach.map((one) => one.to.getTime()))) };
   const schedule = await registryScheduleSpans(db, window, around.schedule);
-  const workers = [...new Set(minutes.map((minute) => minute.userId))];
+  const logins = activityByLogin(activity, around.labels);
+  const workers = [...logins].flatMap(([userId, { pages }]) => (pages.length === 0 ? [] : [userId]));
   const reported = await listReportedShiftWindows(db, { userIds: workers, ...window });
   const noted = new Set((await listNotedShiftStarts(db, workers)).map((shift) => workKeyOf(shift.userId, shift.startedAt.getTime())));
   const names = await listLoginPersonNames(db);
   const personOf = new Map(around.schedule.logins.map((login) => [login.userId, login.personId]));
-  const minutesOf = byLogin(minutes);
-  const sendsOf = byLogin(sends);
+  const pageIds = new Map([...around.labels].map(([id, label]) => [label, id]));
   return starts.flatMap(({ userId, from, to }, index) => {
-    const { from: first, to: last } = reach[index]!;
-    const near = (row: { minute: Date }) => row.minute >= first && row.minute < last;
-    const own = (minutesOf.get(userId) ?? []).filter(near);
-    const sent = (sendsOf.get(userId) ?? []).filter(near);
-    const pageIds = new Map([...own, ...sent].map((row) => [row.pageLabel, row.pageId]));
+    const [first, last] = [reach[index]!.from.getTime(), reach[index]!.to.getTime()];
+    const own = logins.get(userId);
     return standingWorkOfMinutes(
-      own.map((row) => ({ at: row.minute.getTime(), pageLabel: row.pageLabel, input: row.input })),
-      sent.map((row) => ({ at: row.minute.getTime(), pageLabel: row.pageLabel, messages: row.sends })),
+      (own?.pages ?? []).map((page) => ({ ...page, minutes: page.minutes.filter((minute) => minute >= first / 30_000 && minute < last / 30_000) })),
+      (own?.sent ?? []).filter((one) => one.at >= first && one.at < last),
       now.getTime(), schedule.get(userId), reported.get(userId),
     ).filter((work) => work.startedAt >= from && work.startedAt < to).map((work) => rowOf(work, {
       userId, username: around.usernames.get(userId) ?? "", name: names.get(userId) ?? around.usernames.get(userId) ?? "",
       personId: personOf.get(userId) ?? null, holdsSales: !around.owners.has(userId), noted: noted.has(workKeyOf(userId, work.startedAt)),
     }, pageIds));
   });
-}
-
-function byLogin<Row extends { userId: number }>(rows: readonly Row[]): Map<number, Row[]> {
-  const out = new Map<number, Row[]>();
-  for (const row of rows) {
-    const known = out.get(row.userId);
-    if (known === undefined) out.set(row.userId, [row]);
-    else known.push(row);
-  }
-  return out;
 }
 
 const minuteOf = (ms: number) => Math.floor(ms / 60_000) * 60_000;

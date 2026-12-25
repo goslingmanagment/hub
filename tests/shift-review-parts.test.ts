@@ -22,12 +22,13 @@ vi.mock("@agency_hub_core/db", async (original) => {
   const none = async () => [];
   return {
     ...await original<object>(),
-    listShiftReviewMessages: read.messages, listShiftReviewFans: read.fans,
-    listPagesByLabels: async (_db: unknown, labels: string[]) => [{ id: 1, label: "one", platform: "fansly" }, { id: 2, label: "two", platform: "fansly" }]
-      .filter((page) => labels.includes(page.label)),
-    listShiftReviewSends: none, listShiftReviewGenerations: none, listAllAutomatedTexts: none, listChatterActivityMinutes: none,
-    listShiftFollows: none, listShiftAiUse: none, listShiftSales: none, listSaleFacts: none,
-    listSentGenerationLinks: async () => new Map(), listChatsFanWroteRussian: async () => new Set(), listSaleLastWriters: async () => new Map(),
+    readShiftMessages: async (...asked: unknown[]) => ({ rows: await read.messages(...asked), sends: [] }), listShiftReviewFans: read.fans,
+    listPagesByLabels: async () => [{ id: 1, label: "one", platform: "fansly" }, { id: 2, label: "two", platform: "fansly" }],
+    listLoginNames: async () => new Map([[7, "me"]]), listOwnerLoginIds: async () => new Set(), readSaleRuleSwitch: async () => ({ screensFrom: null }),
+    listPersonScheduleSlotRows: none, listPersonDayLineRows: none, listPersonLoginLinks: none, listPersonWorkingPageIds: none, listLoginPeople: none, listSalePages: none,
+    listReportedShiftWindows: async () => new Map(), listShiftReviewGenerations: none, listAllAutomatedTexts: none, listChatterActivityMinutes: none,
+    countAuthoredSendsByMinute: none, listShiftFollows: none, listShiftAiUse: none, listShiftSales: none, listShiftSalesWithHomes: none, listSaleFacts: none,
+    listSentGenerationLinks: async () => new Map(), listChatsFanWroteRussian: async () => new Set(),
   };
 });
 vi.mock("../apps/runtime/src/services/chatter-shifts.ts", async (original) => ({
@@ -35,7 +36,7 @@ vi.mock("../apps/runtime/src/services/chatter-shifts.ts", async (original) => ({
 }));
 vi.mock("../apps/runtime/src/services/schedule-slots.ts", async (original) => ({ ...await original<object>(), registrySlotOccurrences: async () => new Map() }));
 vi.mock("../apps/runtime/src/services/sale-rule-screens.ts", async (original) => ({
-  ...await original<object>(), readScreensRule: async () => null, hiddenTeamSales: async () => new Set(),
+  ...await original<object>(), screensRuleOf: () => null, hiddenTeamSales: async () => new Set(),
 }));
 vi.mock("../apps/runtime/src/services/teams.ts", async (original) => ({
   ...await original<object>(), teamPagesFor: async (_app: unknown, principal: { assignedPageIds: number[] }) => principal.assignedPageIds,

@@ -72,7 +72,7 @@ describe("the facts of a sale", () => {
     expect(ids.map((id) => facts.find((fact) => fact.transactionId === id)?.ppvSender?.username)).toEqual(["vanya", "nikita"]);
     for (const fact of facts) {
       expect(fact.writers.map((writer) => writer.username).sort()).toEqual(["nikita", "vanya"]);
-      expect(fact.withoutAuthor).toBe(0);
+      expect(fact.writers.map((writer) => writer.userId)).toContain(fact.lastWriter);
     }
   }, INTEGRATION_TEST_TIMEOUT_MS);
 

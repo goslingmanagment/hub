@@ -5,16 +5,12 @@ import {
   type TeamShiftsQuery,
 } from "@agency_hub_core/contracts";
 import {
-  countAuthoredSendsByMinute,
   findPageSummaryByLabel,
   isTransactionHandle,
-  listChatterActivityMinutes,
   listReportedShiftWindows,
-  listSaleLastWriters,
-  listShiftSales,
   recordChatterActivityBeat,
-  type ChatterActivityMinuteRow,
   type Database,
+  type ReportedShiftWindow,
   type ShiftSale,
 } from "@agency_hub_core/db";
 import {
@@ -24,7 +20,8 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
-import { breakEndsStretch, readWorkAround, workOfMinutes, type ActivityMinute, type SentMinute, type WorkAround } from "./chatter-work.ts";
+import { activityByLogin, breakEndsStretch, readWorkAround, workOfMinutes, type LoginActivity, type PageMinutes, type SentMinute, type WorkAround } from "./chatter-work.ts";
+import { lastWriterQuery, plainReads, type Activity, type AnswerReads } from "./one-answer.ts";
 import { registryScheduleSpans, type ScheduleSpan } from "./schedule-slots.ts";
 import { runReads } from "./together.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
@@ -48,7 +45,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
  */
 
 export { breakEndsStretch, middleOfWork, readWorkAround, teamShiftOf, workOfMinutes, workOnPages };
-export type { ActivityMinute, ComputedWork, SentMinute, WorkAround };
+export type { ComputedWork, PageMinutes, SentMinute, WorkAround };
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -99,25 +96,21 @@ export const SALE_LAST_WRITER_HOURS = 48;
  * the last to write to. `pageIds` — the page ids by label.
  */
 export async function salesHeldBy(
-  db: Database,
+  reads: Pick<AnswerReads, "shiftSales" | "lastWriters">,
   input: { userId: number; work: ComputedWork; pageIds: ReadonlyMap<string, number> },
 ): Promise<ShiftSale[]> {
   const { work } = input;
   const pageIds = [...work.salesSince.keys()].flatMap((label) => input.pageIds.get(label) ?? []);
   if (pageIds.length === 0) return [];
   const from = new Date(Math.min(...work.salesSince.values()));
-  const held = (await listShiftSales(db, { pageIds, from, to: new Date(work.endedAt) }))
+  const held = (await reads.shiftSales({ pageIds, from, to: new Date(work.endedAt) }))
     .filter((sale) => workHoldsShiftSale(work, sale));
   if (work.kind === "shift" || held.length === 0) return held;
-  const writers = await listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(held) });
+  const writers = await reads.lastWriters(held);
   return held.filter((sale) => writers.get(sale.transactionId) === input.userId);
 }
 
-/** The sales with a fan, as `listSaleLastWriters` asks for them. Pure. */
-export function lastWriterQuery(sales: readonly ShiftSale[]): Array<{ transactionId: number; pageId: number; fanRef: string; at: Date }> {
-  return sales.flatMap((sale) => (sale.fanRef === null ? [] : [{ transactionId: sale.transactionId, pageId: sale.pageId, fanRef: sale.fanRef, at: sale.occurredAt }]));
-}
-
+export { lastWriterQuery };
 export type { PersonPiece };
 
 export interface PersonWork {
@@ -128,12 +121,18 @@ export interface PersonWork {
   work: ComputedWork[];
   /** Authored send minutes across all of the person's pages (reused by shift pause policy with zero extra SQL). */
   sent?: readonly SentMinute[];
-  /** Minutes with a click (input) across all of the person's pages, for the shift pause policy. */
-  inputMinutes?: readonly number[];
+  /** Their open minutes on every page (`PageMinutes`), for the shift pause policy. */
+  open?: ReadonlyArray<Pick<PageMinutes, "minutes">>;
 }
 
 interface PeopleWorkQuery {
   from: Date; to: Date; now: Date; pages: "all" | readonly number[]; userId?: number;
+}
+
+/** `inTurn` — no two reads at once; `reads` — an answer's own (one-answer.ts), of the same `db`. */
+interface PeopleWorkOptions {
+  inTurn?: boolean;
+  reads?: AnswerReads | undefined;
 }
 
 /**
@@ -145,10 +144,10 @@ interface PeopleWorkQuery {
 export async function readPeopleWork(
   db: Database,
   input: PeopleWorkQuery,
-  options?: { inTurn?: boolean },
+  options?: PeopleWorkOptions,
 ): Promise<Map<number, PersonWork>> {
-  const compute = await preparePeopleWork(db, input, options);
-  return compute(db);
+  const { userIds, workWith, reads } = await loadPeopleWork(db, input, options);
+  return workWith(await reads.reportedShifts({ userIds, from: input.from, to: input.to }));
 }
 
 /**
@@ -158,22 +157,30 @@ export async function readPeopleWork(
 export async function preparePeopleWork(
   db: Database,
   input: PeopleWorkQuery,
-  options?: { inTurn?: boolean },
+  options?: Pick<PeopleWorkOptions, "inTurn">,
 ): Promise<(reader: Database) => Promise<Map<number, PersonWork>>> {
-  const loaded = await loadPeopleActivity(db, input, options?.inTurn === true || isTransactionHandle(db));
-  const scope = input.pages === "all" ? null : new Set(input.pages);
-  const { people, labels } = peopleOfMinutes(loaded.minutes, loaded.sends, scope);
+  const { userIds, workWith } = await loadPeopleWork(db, input, options);
+  return async (reader) => workWith(await listReportedShiftWindows(reader, { userIds, from: input.from, to: input.to }));
+}
 
-  return async (reader) => {
-    const reports = await listReportedShiftWindows(reader, { userIds: [...people.keys()], from: input.from, to: input.to });
+/** Everything of everyone's work but the handed-in shifts of `userIds`, which `workWith` takes. */
+async function loadPeopleWork(db: Database, input: PeopleWorkQuery, options: PeopleWorkOptions = {}) {
+  const inTurn = options.inTurn === true || isTransactionHandle(db);
+  const reads = options.reads ?? plainReads(db, inTurn);
+  const loaded = await loadPeopleActivity(db, input, reads, inTurn);
+  const scope = input.pages === "all" ? null : new Set(input.pages);
+  const { people } = loaded;
+  const labels = scope === null ? new Set<string>() : labelsIn(people.values(), scope);
+  const workWith = (reports: ReadonlyMap<number, ReportedShiftWindow[]>) => {
     const out = new Map<number, PersonWork>();
     for (const [userId, known] of people) {
-      const all = workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId));
+      const all = workOfMinutes(known.pages, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId));
       const entry = personWorkOf(known, scope === null ? all : all.flatMap((one) => workOnPages(one, labels) ?? []), loaded.owners.has(userId));
       if (entry !== null) out.set(userId, entry);
     }
     return out;
   };
+  return { userIds: [...people.keys()], workWith, reads };
 }
 
 /**
@@ -186,7 +193,7 @@ interface WholeWork {
   /** Each login's pieces, oldest first. */
   whole: Map<number, ComputedWork[]>;
   owners: ReadonlySet<number>;
-  /** The labels of the pages of `scope` the read's minutes name (`peopleOfMinutes`); with `userId`, that login's minutes alone. */
+  /** The labels of the pages of `scope` the read's minutes name; with `userId`, that login's minutes alone. */
   labelsOf(scope: ReadonlySet<number>, userId?: number): Set<string>;
 }
 
@@ -198,24 +205,19 @@ async function readWholeWork(
   db: Database,
   input: { from: Date; to: Date; now: Date; userIds?: readonly number[] | undefined },
 ): Promise<WholeWork> {
-  const loaded = await loadPeopleActivity(db, input, isTransactionHandle(db));
-  const { people } = peopleOfMinutes(loaded.minutes, loaded.sends, null);
+  const inTurn = isTransactionHandle(db);
+  const loaded = await loadPeopleActivity(db, input, plainReads(db, inTurn), inTurn);
+  const { people } = loaded;
   const reports = await listReportedShiftWindows(db, { userIds: [...people.keys()], from: input.from, to: input.to });
   const whole = new Map<number, ComputedWork[]>();
   for (const [userId, known] of people) {
-    whole.set(userId, workOfMinutes(known.minutes, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId)));
+    whole.set(userId, workOfMinutes(known.pages, known.sent, input.now.getTime(), loaded.schedule.get(userId), reports.get(userId)));
   }
   return {
     people,
     whole,
     owners: loaded.owners,
-    labelsOf: (scope, userId) => {
-      const labels = new Set<string>();
-      for (const minute of loaded.minutes) {
-        if (scope.has(minute.pageId) && (userId === undefined || minute.userId === userId)) labels.add(minute.pageLabel);
-      }
-      return labels;
-    },
+    labelsOf: (scope, userId) => labelsIn(userId === undefined ? people.values() : [people.get(userId) ?? { pages: [] }], scope),
   };
 }
 
@@ -277,52 +279,34 @@ export async function readPeopleWorkScopes(
   return { scoped: input.scopes.map((pages) => peopleWorkOfWhole(whole, pages)), everyone: cutWholeWork(whole, null) };
 }
 
-interface KnownPerson {
-  username: string;
-  pageIds: Map<string, number>;
-  minutes: ActivityMinute[];
-  sent: SentMinute[];
+type KnownPerson = LoginActivity & { username: string };
+
+/** The labels of the pages of `scope` these people's minutes name. Pure. */
+function labelsIn(people: Iterable<Pick<LoginActivity, "pages">>, scope: ReadonlySet<number>): Set<string> {
+  const labels = new Set<string>();
+  for (const { pages } of people) for (const page of pages) if (scope.has(page.pageId)) labels.add(page.pageLabel);
+  return labels;
 }
 
 /** Everyone's minutes and messages of the window (or one person's, or some logins'), every page, and what decides on them. */
 async function loadPeopleActivity(
   db: Database,
   input: { from: Date; to: Date; userId?: number | undefined; userIds?: readonly number[] | undefined },
+  reads: AnswerReads,
   inTurn: boolean,
 ) {
-  const around = await readWorkAround(db, inTurn);
-  const read = {
-    from: input.from, to: input.to, pages: "all" as const,
-    ...(input.userId === undefined ? {} : { userId: input.userId }), ...(input.userIds === undefined ? {} : { userIds: input.userIds }),
-  };
-  const [minutes, sends, schedule] = await runReads<[
-    ChatterActivityMinuteRow[], Awaited<ReturnType<typeof countAuthoredSendsByMinute>>, Map<number, ScheduleSpan[]>,
-  ]>(inTurn, [
-    () => listChatterActivityMinutes(db, read, around),
-    () => countAuthoredSendsByMinute(db, read, around),
-    // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
-    () => registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) }, around.schedule),
+  const [activity, { around, schedule }] = await runReads<[Activity, { around: WorkAround; schedule: Map<number, ScheduleSpan[]> }]>(inTurn, [
+    () => reads.activity(input),
+    async () => {
+      const around = await reads.workAround();
+      // The people's schedule around the window: a break inside a person's own slot is a pause of the shift.
+      return { around, schedule: await registryScheduleSpans(db, { from: new Date(input.from.getTime() - DAY_MS), to: new Date(input.to.getTime() + DAY_MS) }, around.schedule) };
+    },
   ]);
-  return { minutes, sends, owners: around.owners, schedule };
-}
-
-/** The minutes and messages by person; `labels` — the labels of the pages of `scope` they name. Pure. */
-function peopleOfMinutes(
-  minutes: readonly ChatterActivityMinuteRow[],
-  sends: ReadonlyArray<{ userId: number; pageLabel: string; minute: Date; sends: number }>,
-  scope: ReadonlySet<number> | null,
-): { people: Map<number, KnownPerson>; labels: Set<string> } {
-  const labels = new Set<string>();
-  const people = new Map<number, KnownPerson>();
-  for (const minute of minutes) {
-    const known = people.get(minute.userId) ?? { username: minute.username, pageIds: new Map<string, number>(), minutes: [], sent: [] };
-    known.pageIds.set(minute.pageLabel, minute.pageId);
-    known.minutes.push({ at: minute.minute.getTime(), pageLabel: minute.pageLabel, input: minute.input });
-    people.set(minute.userId, known);
-    if (scope?.has(minute.pageId)) labels.add(minute.pageLabel);
-  }
-  for (const send of sends) people.get(send.userId)?.sent.push({ at: send.minute.getTime(), pageLabel: send.pageLabel, messages: send.sends });
-  return { people, labels };
+  // Whoever has no minute in the window is not in it.
+  const people = new Map([...activityByLogin(activity, around.labels)].flatMap(([userId, known]): Array<[number, KnownPerson]> =>
+    (known.pages.length === 0 ? [] : [[userId, { ...known, username: around.usernames.get(userId) ?? "" }]])));
+  return { people, owners: around.owners, schedule };
 }
 
 /** A login's entry of a read, its pieces already cut to the read's pages; null — none left. Pure. */
@@ -332,10 +316,10 @@ function personWorkOf(known: KnownPerson, cut: ComputedWork[], owner: boolean): 
   if (work.length === 0) return null;
   return {
     username: known.username,
-    pageIds: known.pageIds,
+    pageIds: new Map(known.pages.map((page) => [page.pageLabel, page.pageId])),
     work,
     sent: known.sent,
-    inputMinutes: known.minutes.flatMap((minute) => (minute.input ? [minute.at] : [])),
+    open: known.pages,
   };
 }
 

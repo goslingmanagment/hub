@@ -2,9 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as DbModule from "@agency_hub_core/db";
 
-const db = vi.hoisted(() => ({ listDirectSends: vi.fn(), listInputMinutes: vi.fn() }));
+const db = vi.hoisted(() => ({ listDirectSends: vi.fn(), listInputMinutes: vi.fn(), listAllAutomatedTexts: vi.fn(async () => []) }));
 vi.mock("@agency_hub_core/db", async (importOriginal) => ({ ...(await importOriginal<typeof DbModule>()), ...db }));
-vi.mock("../apps/runtime/src/services/automated-texts.ts", () => ({ readAutomatedSentTexts: vi.fn(async () => []) }));
 
 const { saleGaps } = await import("../apps/runtime/src/services/send-coverage.ts");
 
@@ -70,7 +69,8 @@ describe("saleGaps", () => {
       const sales = Array.from({ length: 12 }, (_, ref) => ({ ref: String(ref + 1), pageId: ref === 0 ? null : random(3), occurredAt: moment() }));
       const inWindow = (one: { pageId: number; at: number }, input: { pages: number[]; from: Date; to: Date }) =>
         input.pages.includes(one.pageId) && one.at >= Math.floor(input.from.getTime() / MINUTE) * MINUTE && one.at < input.to.getTime();
-      db.listDirectSends.mockImplementation(async (_db, input) => sends.filter((m) => inWindow(m, input) && m.at >= input.from.getTime()));
+      db.listDirectSends.mockImplementation(async (_db, input: { stretches: Array<{ pageId: number; from: Date; to: Date }> }) => sends.filter((m) =>
+        input.stretches.some((one) => one.pageId === m.pageId && m.at >= one.from.getTime() && m.at < one.to.getTime())));
       db.listInputMinutes.mockImplementation(async (_db, input) => minutes.filter((m) => inWindow(m, input)));
 
       const expected = sales.flatMap(({ ref, pageId, occurredAt }) => {

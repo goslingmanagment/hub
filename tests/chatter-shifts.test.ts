@@ -6,14 +6,13 @@ import {
   activityInputAt,
   dayOfWork,
   workHoldsSale,
-  workOfMinutes,
   workOnPages,
-  type ActivityMinute,
   type ComputedWork,
   type SentMinute,
 } from "../apps/runtime/src/services/chatter-shifts.ts";
 import type { RuleSlot } from "../apps/runtime/src/services/sale-rule.ts";
 import { scheduleSpansOf, slotOccurrencesOf } from "../apps/runtime/src/services/schedule-slots.ts";
+import { workOfMinutes, type ActivityMinute } from "./helpers/work-minutes.ts";
 
 // The one definition of a shift (services/chatter-shifts.ts). The cases are the
 // real ones of the first ten days of data: a browser restart, a look-in at noon,

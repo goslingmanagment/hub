@@ -139,22 +139,32 @@ export interface ShiftFollowRow {
  */
 export async function listShiftFollows(
   db: Database,
-  input: { pageIds: readonly number[]; from: Date; to: Date },
+  input: {
+    pageIds: readonly number[]; from: Date; to: Date;
+    /** The pages' platforms, when they are known: another platform's table is not read. */
+    platforms?: ReadonlySet<string> | undefined;
+  },
 ): Promise<ShiftFollowRow[]> {
   if (input.pageIds.length === 0) return [];
   const from = sql`${input.from.toISOString()}::timestamptz`;
   const to = sql`${input.to.toISOString()}::timestamptz`;
-  const result = await db.execute<Row>(sql`
-    with follows as (
+  // Every row there is, by the flag of its index: (page, active, time).
+  const fansly = sql`
       select pf.platform_account_id as page_id, pf.fan_id, pf.followed_at as at, 'follow' as kind
         from page_follows pf join pages p on p.id = pf.platform_account_id and p.platform = 'fansly'
-       where pf.platform_account_id = any(${ids(input.pageIds)}) and pf.followed_at >= ${from} and pf.followed_at < ${to}
-      union all
-      select ps.platform_account_id, ps.fan_id, ps.source_created_at, 'subscription'
+       where pf.platform_account_id = any(${ids(input.pageIds)}) and pf.is_active in (true, false)
+         and pf.followed_at >= ${from} and pf.followed_at < ${to}`;
+  const onlyfans = sql`
+      select ps.platform_account_id as page_id, ps.fan_id, ps.source_created_at as at, 'subscription' as kind
         from page_subscriptions ps join pages p on p.id = ps.platform_account_id and p.platform = 'onlyfans'
        where ps.platform_account_id = any(${ids(input.pageIds)}) and ps.source_created_at >= ${from} and ps.source_created_at < ${to}
          and not exists (select 1 from page_subscriptions q where q.platform_account_id = ps.platform_account_id
-           and q.fan_id = ps.fan_id and q.source_created_at < ps.source_created_at)
+           and q.fan_id = ps.fan_id and q.source_created_at < ps.source_created_at)`;
+  const read = [["fansly", fansly], ["onlyfans", onlyfans]] as const;
+  const tables = read.flatMap(([platform, rows]) => (input.platforms === undefined || input.platforms.has(platform) ? [rows] : []));
+  if (tables.length === 0) return [];
+  const result = await db.execute<Row>(sql`
+    with follows as (${sql.join(tables, sql` union all `)}
     )
     select f.page_id, f.fan_id, fa.platform_user_id as fan_ref, fa.username, f.at, f.kind,
       (select th.platform_conversation_id from page_dm_threads th

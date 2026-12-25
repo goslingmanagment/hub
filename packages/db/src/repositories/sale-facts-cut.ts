@@ -10,7 +10,7 @@ export const STANDING_SALE = sql`t.is_active and t.gross_amount_mills > 0
 
 /**
  * First Moscow day whose sales take the fixed facts: a share's report day is the report whose line counts the sale
- * (runtime `saleHomeRowOf`), and the last writer before a sale is read by the message's own time (`sendBeforeSale`).
+ * (runtime `saleHomeRowOf`), and the last writer before a sale is read by the message's own time (`sendsBeforeSales`).
  * Sales before it keep their days and writers as they were computed.
  */
 export const SALE_FACTS_FIX_FROM = "2026-12-10";
@@ -25,43 +25,83 @@ export const SALE_SEND_REPORT_LAG_MINUTES = 30;
 export const SALE_SEND_REPORT_LEAD_MINUTES = 5;
 
 /**
- * A send `a` to the fan of sale `s` within `window`. Both cuts follow the sale's time, so earlier sales keep their
- * writers. The first era uses the client's clock alone, the second prefers the archive with a client fallback.
- * From SALE_SEND_ARCHIVED_FROM only the archive sets the moment. The wider observed_at range is an index prefilter.
+ * The CTEs `sent_before (sale_id, user_id, sent_at, observed_at, platform_message_id)`: the reported sends to the fan of each
+ * sale within `window` before it. They come after a CTE `sales` with the columns id, page_id, fan_ref, at. The cuts follow the
+ * sale's time, so earlier sales keep their writers. The first era uses the client's clock alone, the second prefers the
+ * archive with a client fallback. From SALE_SEND_ARCHIVED_FROM only the archive sets the moment. The wider observed_at range
+ * is an index prefilter.
+ *
+ * A sale of that last era finds its sends from the conversation: the fan's chat over the stretch its sales take (sales of a
+ * fan within `window` of each other share one), read once by its index, is held against the reports of the same fan and
+ * stretch. Looking each report up in the archive, sale by sale, took three times as long.
  */
-export function sendBeforeSale(window: SQL): { from: SQL; where: SQL; sentAt: SQL } {
+export function sendsBeforeSales(window: SQL): SQL {
   const fixed = sql`s.at >= ${SALE_FACTS_FIX_FROM_ISO}::timestamptz`;
   const archived = sql`s.at >= ${SALE_SEND_ARCHIVED_FROM_ISO}::timestamptz`;
-  const slack = sql`(case when ${archived} then make_interval(mins => ${SALE_SEND_REPORT_LAG_MINUTES})
-    when ${fixed} then interval '5 minutes' else interval '0' end)`;
-  const sentAt = sql`(case when ${archived} then m.occurred_at
-    when ${fixed} then coalesce(m.occurred_at, a.observed_at) else a.observed_at end)`;
-  // Outgoing Fansly messages have no fan_native_id. Only the page's thread can tie their conversation to the fan.
-  const fanMatchesArchive = sql`(
-    m.fan_native_id = a.fan_ref
-    or (m.fan_native_id is null and m.conversation_ref is not null and (
-      (a.platform = 'onlyfans' and m.conversation_ref = a.fan_ref)
-      or (a.platform = 'fansly' and a.conversation_ref = m.conversation_ref and exists (
-        select 1 from page_dm_threads th
-        where th.platform_account_id = m.account_id
-          and th.platform_conversation_id = m.conversation_ref
-          and th.partner_platform_user_id = a.fan_ref
-      ))
-    ))
-  )`;
-  return {
-    from: sql`client_send_attributions a
-      left join message_archive m on ${fixed} and m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id`,
-    where: sql`a.page_id = s.page_id and a.fan_ref = s.fan_ref
-      and a.observed_at <= s.at + ${slack} and a.observed_at > s.at - ${window} - ${slack}
-      and (not ${archived} or (
-        m.id is not null and m.content_pending is not true and m.is_sent_by_me is true
-        and m.occurred_at is not null and coalesce(m.message_type, 1) <> 2
-        and ${fanMatchesArchive}
-        and a.recorded_at <= m.occurred_at + make_interval(mins => ${SALE_SEND_REPORT_LAG_MINUTES})
+  const slack = sql`(case when ${fixed} then interval '5 minutes' else interval '0' end)`;
+  const sentAt = sql`(case when ${fixed} then coalesce(m.occurred_at, a.observed_at) else a.observed_at end)`;
+  const lag = sql`make_interval(mins => ${SALE_SEND_REPORT_LAG_MINUTES})`;
+  return sql`
+    buyers as (
+      select b.page_id, b.fan_ref, min(b.at) as first, max(b.at) as last,
+        -- Outgoing Fansly messages have no fan_native_id. Only the page's thread can tie their conversation to the fan.
+        array(select th.platform_conversation_id from page_dm_threads th
+          where th.platform_account_id = b.page_id and th.partner_platform_user_id = b.fan_ref) as threads
+      from (
+        select x.*, count(*) filter (where x.apart) over (partition by x.page_id, x.fan_ref order by x.at, x.id) as stretch
+        from (
+          select s.id, s.page_id, s.fan_ref, s.at,
+            s.at - ${window} > lag(s.at) over (partition by s.page_id, s.fan_ref order by s.at, s.id) as apart
+          from sales s where s.fan_ref is not null and ${archived}
+        ) x
+      ) b
+      group by b.page_id, b.fan_ref, b.stretch
+    ),
+    buyer_messages as materialized (
+      select b.page_id, b.fan_ref, b.first, m.*, m.conversation_ref = any(b.threads) as in_thread
+      from buyers b cross join lateral (
+        select m.platform, m.message_ref, m.conversation_ref, m.fan_native_id, m.occurred_at
+        from message_archive m
+        where m.account_id = b.page_id and m.occurred_at > b.first - ${window} and m.occurred_at <= b.last
+          and (m.conversation_ref = any(b.threads || b.fan_ref) or m.fan_native_id = b.fan_ref)
+          and m.is_sent_by_me is true and m.content_pending is not true and coalesce(m.message_type, 1) <> 2
+        offset 0) m
+    ),
+    buyer_reports as materialized (
+      select b.first, a.*
+      from buyers b cross join lateral (
+        select a.page_id, a.fan_ref, a.platform, a.platform_message_id, a.conversation_ref, a.user_id, a.observed_at, a.recorded_at
+        from client_send_attributions a
+        where a.page_id = b.page_id and a.fan_ref = b.fan_ref
+          and a.observed_at > b.first - ${window} - ${lag} and a.observed_at <= b.last + ${lag}
+        offset 0) a
+    ),
+    sent_before as materialized (
+      select s.id as sale_id, a.user_id, m.occurred_at as sent_at, a.observed_at, a.platform_message_id
+      from buyer_messages m
+      join buyer_reports a on a.page_id = m.page_id and a.fan_ref = m.fan_ref and a.first = m.first
+        and a.platform = m.platform and a.platform_message_id = m.message_ref
+      join sales s on s.page_id = a.page_id and s.fan_ref = a.fan_ref and ${archived}
+      where (m.fan_native_id = a.fan_ref or (m.fan_native_id is null and (
+          (a.platform = 'onlyfans' and m.conversation_ref = a.fan_ref)
+          or (a.platform = 'fansly' and m.conversation_ref = a.conversation_ref and m.in_thread))))
+        and a.recorded_at <= m.occurred_at + ${lag}
         and a.recorded_at >= m.occurred_at - make_interval(mins => ${SALE_SEND_REPORT_LEAD_MINUTES})
-      ))
-      and ${sentAt} <= s.at and ${sentAt} > s.at - ${window}`,
-    sentAt,
-  };
+        and a.observed_at <= s.at + ${lag} and a.observed_at > s.at - ${window} - ${lag}
+        and m.occurred_at <= s.at and m.occurred_at > s.at - ${window}
+      union all
+      select s.id, w.*
+      from sales s cross join lateral (
+        select a.user_id, ${sentAt} as sent_at, a.observed_at, a.platform_message_id
+        from client_send_attributions a
+        left join message_archive m on ${fixed} and m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id
+        where a.page_id = s.page_id and a.fan_ref = s.fan_ref
+          and a.observed_at <= s.at + ${slack} and a.observed_at > s.at - ${window} - ${slack}
+          and ${sentAt} <= s.at and ${sentAt} > s.at - ${window}
+        offset 0) w
+      where not ${archived}
+    )`;
 }
+
+/** Of `sent_before`, the last of each sale: of two sends of one moment the later the client saw, then the later id (a stable answer, read after read). */
+export const lastSentBefore = (): SQL => sql`w.sale_id, w.sent_at desc, w.observed_at desc, w.platform_message_id desc`;

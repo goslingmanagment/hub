@@ -297,9 +297,27 @@ export function homesOfSales(
   rule: SaleRuleConfig = SALE_RULE,
   logins: SaleRuleLogins = SINGLE_LOGIN_PEOPLE,
 ): SaleHome[] {
-  const ix = indexOf(works, slots, logins);
-  return sales.map((sale) => home(rule, sale, ix, now));
+  const homeFor = homesAmong(works, slots, now, rule, logins);
+  return sales.map(homeFor);
 }
+
+/** `homeOfSale` of one sale after another, among the same works and slots. Pure. */
+export function homesAmong(
+  works: readonly RuleWork[],
+  slots: readonly RuleSlot[],
+  now: number,
+  rule: SaleRuleConfig = SALE_RULE,
+  logins: SaleRuleLogins = SINGLE_LOGIN_PEOPLE,
+): (sale: RuleSale) => SaleHome {
+  const ix = indexOf(works, slots, logins);
+  return (sale) => home(rule, sale, ix, now);
+}
+
+/** The homes that go by who wrote to the fan: a gap in the authors (`authorsPending`) makes them unsure. */
+const HOMES_BY_AUTHORS: ReadonlySet<SaleHomeReason> = new Set(["holder", "last_writer", "look_in_last_writer", "slot_owner", "no_holder", "no_last_writer"]);
+
+/** Whether a gap in the authors would move the sale from this home: no other sale need be looked at for one. Pure. */
+export const gapWouldMove = (found: Pick<SaleHome, "kind" | "reason">): boolean => found.kind === "decide" || HOMES_BY_AUTHORS.has(found.reason);
 
 const homeOf = (
   kind: SaleHomeKind,
@@ -316,8 +334,7 @@ function home(rule: SaleRuleConfig, sale: RuleSale, ix: Index, now: number): Sal
     if (first !== null) return first;
   }
   // A gap in the authors makes the holder found unsure, so the owner's claim stands over it as over a nobody's sale.
-  const gapProtected = Boolean(sale.authorsPending && (found.kind === "decide"
-    || ["holder", "last_writer", "look_in_last_writer", "slot_owner", "no_holder", "no_last_writer"].includes(found.reason)));
+  const gapProtected = sale.authorsPending === true && gapWouldMove(found);
   if ((found.kind === "nobody" || gapProtected) && sale.claimedBy !== null) {
     return homeOf("shift", "owner_claim", {
       shares: [{ workRef: null, userId: sale.claimedBy, percent: 100, mills: sale.netMills }], slotJunction: found.slotJunction,

@@ -7,25 +7,24 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   isTransactionHandle,
-  listActiveSaleDecisions,
   listCurrentHandinVersions,
-  listCurrentReportsOfSales,
   listHandinsOfShifts,
-  listLoginPeople,
-  listSaleClaims,
   listSaleFacts,
-  listSaleLastWriters,
   listShiftRows,
-  listShiftSales,
   listUserRoles,
   versionReportDate,
   type CurrentReport,
   type Database,
+  type listLoginPeople,
+  type SaleClaimRow,
+  type SaleDecisionRow,
+  type SaleFacts,
   type ShiftRowRecord,
   type ShiftSale,
 } from "@agency_hub_core/db";
 
-import { SALE_LAST_WRITER_HOURS, dayOfWork, lastWriterQuery, readPeopleWork, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
+import { dayOfWork, readPeopleWork, workHoldsSale, type ComputedWork } from "./chatter-shifts.ts";
+import { plainReads, type AnswerReads } from "./one-answer.ts";
 import { ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import { saleKindOf } from "./sale-kinds.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
@@ -107,15 +106,21 @@ export interface AgentTeamSalesInput {
 }
 
 type LoginPeople = Awaited<ReturnType<typeof listLoginPeople>>;
-type ActiveSaleDecisions = Awaited<ReturnType<typeof listActiveSaleDecisions>>;
 
-/** The answer, and the stored rows it was made of: whoever computes the rule on it reads them once (`computeSaleHomes`). */
-export interface AgentTeamSalesFacts {
-  answer: AgentTeamSalesResponse;
-  /** `listActiveSaleDecisions` of the answer's sales. */
-  decisions: ActiveSaleDecisions;
-  /** `listCurrentReportsOfSales` of the answer's sales. */
+/** A work and a sale as the rule of whose a sale is reads them: no day of the work's report, not who wrote how much. */
+export type RuleTeamWork = Omit<AgentTeamWork, "reportDate">;
+export type RuleTeamSale = Omit<AgentTeamSale, "writers">;
+/** `agentTeamSales`' answer as far as the rule goes. */
+export type RuleTeamSales = Omit<AgentTeamSalesResponse, "works" | "sales"> & { works: RuleTeamWork[]; sales: RuleTeamSale[] };
+
+/** What the rule of whose a sale is reads (`computeSaleHomes`), and the stored rows it was made of. */
+export interface RuleTeamSalesFacts {
+  answer: RuleTeamSales;
+  facts: SaleFacts[];
+  /** What the owner decided of the answer's sales, the reports that hold them, what is claimed of them. */
+  decisions: Map<number, SaleDecisionRow>;
   reports: CurrentReport[];
+  claims: SaleClaimRow[];
   /** The works still going on: their ends come with time alone. */
   ongoing: OngoingWork[];
 }
@@ -128,34 +133,65 @@ export interface OngoingWork {
 }
 
 export async function readAgentTeamSales(db: Database, input: AgentTeamSalesInput): Promise<AgentTeamSalesResponse> {
-  return (await readAgentTeamSalesFacts(db, input)).answer;
+  const { answer, facts } = await readRuleTeamSales(db, input, {
+    ...plainReads(db, isTransactionHandle(db)),
+    saleFacts: (transactionIds) => listSaleFacts(db, { transactionIds }),
+  });
+  const { shiftRows, handedInDates } = await readReportDates(db, answer);
+  const writersOf = new Map(facts.map((fact) => [String(fact.transactionId), fact.writers]));
+  return {
+    ...answer,
+    works: answer.works.map((work) => ({
+      ...work,
+      reportDate: workReportDateOf({
+        userId: work.userId, work: { kind: work.kind, startedAt: Date.parse(work.startedAt), endedAt: Date.parse(work.endedAt) }, shiftRows, handedInDates,
+      }),
+    })),
+    sales: answer.sales.map((sale) => ({ ...sale, writers: writersOf.get(sale.transactionRef) ?? [] })),
+  };
 }
 
-/** `readAgentTeamSales` with its rows. Its independent reads go at once on the pool, in turn in a transaction (`together`). */
-export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSalesInput): Promise<AgentTeamSalesFacts> {
+/** The shift rows around the works, and the days of the reports handed in for them. In turn. */
+async function readReportDates(db: Database, { works, workFrom, workTo }: RuleTeamSales): Promise<{ shiftRows: ShiftRowRecord[]; handedInDates: Map<number, string> }> {
+  const handedInDates = new Map<number, string>();
+  if (!works.some((work) => work.kind === "shift")) return { shiftRows: [], handedInDates };
+  const shiftRows = await listShiftRows(db, { from: new Date(Date.parse(workFrom) - DAY_MS), to: new Date(Date.parse(workTo) + DAY_MS) });
+  const handins = await listHandinsOfShifts(db, shiftRows.filter((row) => row.state === "going" || row.state === "closed").map((row) => row.id));
+  const submitted = [...handins.values()].filter((handin) => handin.state === "submitted");
+  const versions = await listCurrentHandinVersions(db, submitted.map((handin) => handin.id));
+  for (const handin of submitted) {
+    const version = versions.get(handin.id);
+    handedInDates.set(handin.shiftId, version === undefined ? handin.reportDate : versionReportDate(version, handin));
+  }
+  return { shiftRows, handedInDates };
+}
+
+/**
+ * The team's work and the facts of the sales for the rule. Its independent reads go at once on the pool, in turn in a
+ * transaction (`together`).
+ */
+export async function readRuleTeamSales(
+  db: Database, input: AgentTeamSalesInput, reads: AnswerReads = plainReads(db, isTransactionHandle(db)),
+): Promise<RuleTeamSalesFacts> {
   const { from, to, now } = input;
   const workFrom = new Date(from.getTime() - AGENT_TEAM_SALES_WORK_BEFORE_DAYS * DAY_MS);
   const workTo = new Date(Math.min(now.getTime(), to.getTime() + AGENT_TEAM_SALES_WORK_AFTER_DAYS * DAY_MS));
   const pageIds = input.pages.map((page) => page.id);
 
   const [people, sales, loginPeople] = await together(db, [
-    () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all" }, { inTurn: isTransactionHandle(db) }),
-    async (): Promise<ShiftSale[]> => (pageIds.length === 0 ? [] : await listShiftSales(db, { pageIds, from, to })),
-    async () => input.loginPeople ?? await listLoginPeople(db),
+    () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages: "all" }, { reads }),
+    async (): Promise<ShiftSale[]> => (pageIds.length === 0 ? [] : await reads.shiftSales({ pageIds, from, to })),
+    async () => input.loginPeople ?? await reads.loginPeople(),
   ]);
   const allWorks = [...people].flatMap(([userId, person]) => person.work.map((work) => ({ userId, username: person.username, work })));
   const ids = sales.map((sale) => sale.transactionId);
   // The decisions are Hub's own (review R2b-5): the one home of «чья продажа» — the owner's disputes, the ones carried
   // over from the ledger and the ones recorded «со слов» — reach the ledger's rule here.
-  const [facts, lastWriters, decisions, reports, claims, shiftRows] = await together(db, [
-    () => listSaleFacts(db, { transactionIds: ids }),
-    () => listSaleLastWriters(db, { hours: SALE_LAST_WRITER_HOURS, sales: lastWriterQuery(sales) }),
-    () => listActiveSaleDecisions(db, ids),
-    () => listCurrentReportsOfSales(db, ids),
-    () => listSaleClaims(db, { transactionIds: ids, limit: null }),
-    async (): Promise<ShiftRowRecord[]> => (allWorks.some((one) => one.work.kind === "shift")
-      ? await listShiftRows(db, { from: new Date(workFrom.getTime() - DAY_MS), to: new Date(workTo.getTime() + DAY_MS) })
-      : []),
+  const [facts, decisions, reports, claims] = await together(db, [
+    () => reads.saleFacts(ids),
+    () => reads.decisions(ids),
+    () => reads.reports(ids),
+    () => reads.claims(ids),
   ]);
   const reportViews: ReportView[] = reports.map((report) => ({
     handinId: report.handinId, shiftId: report.shiftId, userId: report.userId, version: report.version, submittedAt: report.submittedAt.getTime(), lines: report.lines,
@@ -164,15 +200,7 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
   const factOf = new Map(facts.map((fact) => [fact.transactionId, fact]));
 
   const senders = facts.flatMap((fact) => (fact.ppvSender === null ? [] : [fact.ppvSender.userId]));
-  const livingShiftIds = shiftRows.filter((row) => row.state === "going" || row.state === "closed").map((row) => row.id);
-  const [roles, handed] = await together(db, [
-    () => listUserRoles(db, [...new Set([...allWorks.map((one) => one.userId), ...senders])]),
-    async () => {
-      const handins = await listHandinsOfShifts(db, livingShiftIds);
-      const submitted = [...handins.values()].filter((handin) => handin.state === "submitted");
-      return { submitted, versions: await listCurrentHandinVersions(db, submitted.map((handin) => handin.id)) };
-    },
-  ]);
+  const roles = await listUserRoles(db, [...new Set([...allWorks.map((one) => one.userId), ...senders])]);
   const personCodeOf = new Map(loginPeople.map((row) => [row.userId, row.personCode]));
   // Normalize deactivated logins in exported decisions/marks to the person's active login (OA-004).
   const activeLoginOfPerson = new Map<number, number>();
@@ -185,19 +213,13 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
     if (row === undefined || row.live || row.personId === null) return userId;
     return activeLoginOfPerson.get(row.personId) ?? userId;
   };
-  const handedInDates = new Map<number, string>();
-  for (const handin of handed.submitted) {
-    const version = handed.versions.get(handin.id);
-    handedInDates.set(handin.shiftId, version === undefined ? handin.reportDate : versionReportDate(version, handin));
-  }
 
-  const works: AgentTeamWork[] = allWorks.map(({ userId, username, work }) => ({
+  const works: RuleTeamWork[] = allWorks.map(({ userId, username, work }) => ({
     ref: workRef(userId, work),
     userId,
     username,
     role: roleOf(roles.get(userId)),
     personCode: personCodeOf.get(userId) ?? null,
-    reportDate: workReportDateOf({ userId, work, shiftRows, handedInDates }),
     kind: work.kind,
     startedAt: new Date(work.startedAt).toISOString(),
     endedAt: new Date(work.endedAt).toISOString(),
@@ -209,9 +231,9 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
     }),
   })).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.userId - b.userId);
 
-  const out: AgentTeamSale[] = sales.map((sale) => {
+  const out: RuleTeamSale[] = sales.map((sale) => {
     const fact = factOf.get(sale.transactionId);
-    const lastWriter = lastWriters.get(sale.transactionId) ?? null;
+    const lastWriter = fact?.lastWriter ?? null;
     const sender = fact?.ppvSender ?? null;
     return {
       transactionRef: String(sale.transactionId),
@@ -228,7 +250,6 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
       postTip: fact?.postTip ?? false,
       campaign: fact?.campaign ?? false,
       lastWriterUserId: lastWriter,
-      writers: fact?.writers ?? [],
       // Export confirmed chatter statements and mutual agreements (`not_mine` + `agreed`, OA-005).
       marks: (marksBySale.get(sale.transactionId) ?? [])
         .filter((mark) => mark.confirmed)
@@ -243,7 +264,7 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
     };
   });
 
-  const answer: AgentTeamSalesResponse = {
+  const answer: RuleTeamSales = {
     from: from.toISOString(),
     to: to.toISOString(),
     workFrom: workFrom.toISOString(),
@@ -255,5 +276,5 @@ export async function readAgentTeamSalesFacts(db: Database, input: AgentTeamSale
   };
   const ongoing = allWorks.flatMap(({ userId, work }): OngoingWork[] =>
     (work.ongoing ? [{ ref: workRef(userId, work), startedAt: work.startedAt, lastInputAt: work.lastInputAt }] : []));
-  return { answer, decisions, reports, ongoing };
+  return { answer, facts, decisions, reports, claims, ongoing };
 }

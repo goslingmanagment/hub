@@ -12,7 +12,7 @@ import {
   CHATTER_SHIFT_SEND_ACTIVE_SINCE,
   CHATTER_SHIFT_SLOT_PAUSE_SINCE,
 } from "@agency_hub_core/contracts";
-import { isTransactionHandle, listOwnerLoginIds, readActivityNames, type ActivityNames, type Database, type ReportedShiftWindow } from "@agency_hub_core/db";
+import { isTransactionHandle, listOwnerLoginIds, readActivityNames, type ActivityNames, type Database, type PackedActivity, type ReportedShiftWindow } from "@agency_hub_core/db";
 import { idleWorkedBy, workAt, type ComputedWork, type StandingWork } from "@agency_hub_core/shared";
 
 import { readScheduleRegistry, type ScheduleRegistry, type ScheduleSpan } from "./schedule-slots.ts";
@@ -80,11 +80,13 @@ import { runReads } from "./together.ts";
 
 const MINUTE_MS = 60_000;
 
-export interface ActivityMinute {
-  /** The start of the minute, ms. */
-  at: number;
+/**
+ * A person's open minutes on a page, in any order, each a number: the minute's since the epoch, doubled, plus one for an
+ * active one. The way they are read (`listChatterActivityMinutes`): a window of everyone's is tens of thousands of them.
+ */
+export interface PageMinutes {
   pageLabel: string;
-  input: boolean;
+  minutes: readonly number[];
 }
 
 export interface SentMinute {
@@ -94,18 +96,22 @@ export interface SentMinute {
   messages: number;
 }
 
-/** Splits an ascending list where `apart` says two neighbours (`before`, `after`, `gap` between them) are. Pure. */
-function splitWhere(values: readonly number[], apart: (gap: number, before: number, after: number) => boolean): number[][] {
-  const parts: number[][] = [];
-  let part: number[] = [];
-  for (const value of values) {
-    if (part.length > 0 && apart(value - part.at(-1)!, part.at(-1)!, value)) {
-      parts.push(part);
-      part = [];
-    }
-    part.push(value);
+/** A run of an ascending list: its places [from, to). */
+interface Part {
+  from: number;
+  to: number;
+}
+
+/** Splits a run of `values` where `apart` says two neighbours are. Pure. */
+function splitWhere(values: readonly number[], { from, to }: Part, apart: (before: number, after: number) => boolean): Part[] {
+  const parts: Part[] = [];
+  let first = from;
+  for (let at = from + 1; at < to; at += 1) {
+    if (!apart(values[at - 1]!, values[at]!)) continue;
+    parts.push({ from: first, to: at });
+    first = at;
   }
-  if (part.length > 0) parts.push(part);
+  if (first < to) parts.push({ from: first, to });
   return parts;
 }
 
@@ -137,7 +143,13 @@ const SEND_ACTIVE_SINCE = Date.parse(CHATTER_SHIFT_SEND_ACTIVE_SINCE);
  */
 function stretchGoesUntil(schedule: readonly ScheduleSpan[], last: number): number {
   const idle = last + CHATTER_SHIFT_END_IDLE_MINUTES * MINUTE_MS;
-  return last < SLOT_PAUSE_SINCE ? idle : Math.max(idle, ...schedule.flatMap((span) => (span.start <= last ? [span.end] : [])));
+  if (last < SLOT_PAUSE_SINCE || schedule.length === 0) return idle;
+  let best = idle;
+  for (let i = 0; i < schedule.length; i += 1) {
+    const span = schedule[i]!;
+    if (span.start <= last && span.end > best) best = span.end;
+  }
+  return best;
 }
 
 /**
@@ -149,56 +161,91 @@ export function breakEndsStretch(schedule: readonly ScheduleSpan[], before: numb
 }
 
 /**
- * The work of one person from their minutes (any order, any pages; one row per
- * page and minute) and their messages (any order), oldest first. `now` decides
+ * The work of one person from their minutes (each page once, a minute once on it)
+ * and their messages (any order), oldest first. `now` decides
  * whether the last stretch still goes, and nothing else. `schedule` — the
  * person's schedule as disjoint intervals (`registryScheduleSpans`); none, no
  * break is a slot's pause. Pure.
  */
 export function standingWorkOfMinutes(
-  minutes: readonly ActivityMinute[],
+  pages: readonly PageMinutes[],
   sent: readonly SentMinute[],
   now: number,
   schedule: readonly ScheduleSpan[] = [],
   reported: readonly ReportedShiftWindow[] = [],
 ): StandingWork[] {
-  const activeAt = new Map<number, string[]>();
-  const openAt = new Set<number>();
-  for (const minute of minutes) {
-    openAt.add(minute.at);
-    if (!minute.input) continue;
-    const pages = activeAt.get(minute.at);
-    if (pages === undefined) activeAt.set(minute.at, [minute.pageLabel]);
-    else if (!pages.includes(minute.pageLabel)) pages.push(minute.pageLabel);
+  let [least, most] = [Infinity, -Infinity];
+  for (const { minutes } of pages) {
+    for (const minute of minutes) {
+      if (minute < least) least = minute;
+      if (minute > most) most = minute;
+    }
   }
-  const baseInputs = [...activeAt.keys()].sort((a, b) => a - b);
+  if (least > most) return [];
+  // Minute by minute from the first one: whether it was open, and the pages active in it, a bit each.
+  const base = Math.floor(least / 2);
+  const length = Math.floor(most / 2) - base + 1;
+  const labels = [...new Set([...pages.map((page) => page.pageLabel), ...sent.map((one) => one.pageLabel)])];
+  const placeOf = new Map(labels.map((label, place) => [label, place]));
+  const words = Math.ceil(labels.length / 32);
+  const openIn = new Uint8Array(length);
+  const activeIn = new Int32Array(length * words);
+  for (const { pageLabel, minutes } of pages) {
+    const place = placeOf.get(pageLabel)!;
+    const word = place >>> 5;
+    const bit = 1 << (place & 31);
+    for (const minute of minutes) {
+      const index = Math.floor(minute / 2) - base;
+      openIn[index] = 1;
+      if (minute % 2 === 1) activeIn[index * words + word]! |= bit;
+    }
+  }
+  /** The pages a minute is active on by a message alone, told after the ones it was active on by itself. */
+  const sentIn = new Int32Array(length * words);
+  const activeMinutes = () => {
+    const out: number[] = [];
+    for (let index = 0; index < length; index += 1) {
+      let any = 0;
+      for (let at = index * words; at < (index + 1) * words; at += 1) any |= activeIn[at]! | sentIn[at]!;
+      if (any !== 0) out.push((base + index) * MINUTE_MS);
+    }
+    return out;
+  };
+  const baseInputs = activeMinutes();
   if (baseInputs.length === 0) return [];
 
   const pauseAfter = CHATTER_SHIFT_IDLE_PAUSE_MINUTES * MINUTE_MS;
 
-  // From SEND_ACTIVE_SINCE onward, authored sends inside an already-started stretch fill missed/return-minute beats in
-  // BOTH `activeAt` and `openAt`, never expanding `[firstInput, lastInput]` of any stretch or shifting historical work.
-  const baseStretches = splitWhere(baseInputs, (_gap, before, after) => breakEndsStretch(schedule, before, after));
-  const baseBounds = baseStretches.map((stretch) => ({ first: stretch[0]!, last: stretch.at(-1)! }));
+  // From SEND_ACTIVE_SINCE onward, authored sends inside an already-started stretch fill missed/return-minute beats, of
+  // the actions and of the open minutes both, never expanding a stretch or shifting historical work.
+  const endsStretch = (before: number, after: number) => breakEndsStretch(schedule, before, after);
+  const baseStretches = splitWhere(baseInputs, { from: 0, to: baseInputs.length }, endsStretch);
   // Tie-break same-minute sends on different pages by pageLabel: `countAuthoredSendsByMinute` groups without ORDER BY.
   const messages = [...sent].sort((a, b) => a.at - b.at || a.pageLabel.localeCompare(b.pageLabel));
+  let stretchAt = 0;
   for (const one of messages) {
     if (one.messages <= 0 || one.at < SEND_ACTIVE_SINCE) continue;
-    if (!baseBounds.some((bound) => one.at >= bound.first && one.at <= bound.last)) continue;
-    openAt.add(one.at);
-    const pages = activeAt.get(one.at);
-    if (pages === undefined) activeAt.set(one.at, [one.pageLabel]);
-    else if (!pages.includes(one.pageLabel)) pages.push(one.pageLabel);
+    while (stretchAt < baseStretches.length && baseInputs[baseStretches[stretchAt]!.to - 1]! < one.at) stretchAt += 1;
+    if (stretchAt === baseStretches.length) break;
+    if (one.at < baseInputs[baseStretches[stretchAt]!.from]!) continue;
+    const index = one.at / MINUTE_MS - base;
+    openIn[index] = 1;
+    const place = placeOf.get(one.pageLabel)!;
+    const at = index * words + (place >>> 5);
+    sentIn[at]! |= (1 << (place & 31)) & ~activeIn[at]!;
   }
 
-  const inputs = [...activeAt.keys()].sort((a, b) => a - b);
-  const open = [...openAt].sort((a, b) => a - b);
+  const inputs = activeMinutes();
+  const open: number[] = [];
+  openIn.forEach((mark, index) => { if (mark !== 0) open.push((base + index) * MINUTE_MS); });
   const messageAts = messages.map((one) => one.at);
   // Messages before each index of `messages`, to count a range at once.
   const messagesBefore = [0];
   for (const one of messages) messagesBefore.push(messagesBefore.at(-1)! + one.messages);
   const messagesIn = (from: number, to: number) => messagesBefore[countBelow(messageAts, to)]! - messagesBefore[countBelow(messageAts, from)]!;
 
+  const startOf = (part: Part) => inputs[part.from]!;
+  const lastOf = (part: Part) => inputs[part.to - 1]!;
   /** The end of work that stopped: its last open minute, or its last activity plus the idle that still counts. */
   const endOf = (lastInput: number) => {
     const lastOpen = open[countBelow(open, lastInput + pauseAfter + 1) - 1]!;
@@ -206,39 +253,50 @@ export function standingWorkOfMinutes(
   };
 
   const closedSilence = CHATTER_SHIFT_CLOSED_SILENT_MINUTES * MINUTE_MS;
-  /** The first minute within the idle after the action at `at` that the extension was open in and then silent (`idleWorkedBy`). */
+  // Usually only the end of a stretch. Index these once instead of looking through the next idle
+  // window from every single action, again for a shift joined to a visit and for its closed shape.
+  const silences = open.filter((at, index) => index === open.length - 1 || open[index + 1]! - at >= closedSilence);
   const silentFrom = (at: number): number | null => {
-    for (let index = countBelow(open, at); index < open.length && open[index]! < at + pauseAfter; index += 1) {
-      const next = open[index + 1];
-      if (next === undefined || next - open[index]! >= closedSilence) return open[index]!;
-    }
-    return null;
+    const next = silences[countBelow(silences, at)];
+    return next !== undefined && next < at + pauseAfter ? next : null;
   };
 
+  /** Under such a gap between two actions all of it is work: no silence fits in it (`idleWorkedBy`). */
+  const wholeUnder = Math.min(pauseAfter, closedSilence);
   /** `end` null — the work goes on: its last idle is the reader's to count (`workAt`). */
-  const workOf = (part: readonly number[], end: number | null): Omit<StandingWork, "kind" | "salesSince"> & { firstSeen: Map<string, number> } => {
+  const workOf = (part: Part, end: number | null): Omit<StandingWork, "kind" | "salesSince"> & { firstSeen: Map<string, number> } => {
     let worked = 0;
     const pauses: Array<{ from: number; to: number }> = [];
-    const pages = new Map<string, number>();
-    const firstSeen = new Map<string, number>();
-    part.forEach((at, index) => {
-      const next = part[index + 1];
-      if (next !== undefined) {
-        const idle = idleWorkedBy(at, silentFrom(at), next);
+    const active = new Int32Array(labels.length);
+    /** The pages by when they were first active, and that moment. */
+    const seen: Array<{ place: number; at: number }> = [];
+    for (let index = part.from; index < part.to; index += 1) {
+      const at = inputs[index]!;
+      if (index + 1 < part.to) {
+        const next = inputs[index + 1]!;
+        const idle = next - at < wholeUnder ? next - at : idleWorkedBy(at, silentFrom(at), next);
         worked += idle;
         if (next - at > idle) pauses.push({ from: at + idle, to: next });
       } else if (end !== null) {
         // Work that stopped ends within the idle that counts (`endOf`).
         worked += end - at;
       }
-      for (const page of activeAt.get(at)!) {
-        addTo(pages, page, 1);
-        if (!firstSeen.has(page)) firstSeen.set(page, at);
+      const minute = (at / MINUTE_MS - base) * words;
+      for (const marks of [activeIn, sentIn]) {
+        for (let word = 0; word < words; word += 1) {
+          for (let bits = marks[minute + word]!; bits !== 0; bits &= bits - 1) {
+            const place = word * 32 + 31 - Math.clz32(bits & -bits);
+            if (active[place] === 0) seen.push({ place, at });
+            active[place]! += 1;
+          }
+        }
       }
-    });
+    }
+    const pages = new Map(seen.map(({ place }) => [labels[place]!, active[place]!]));
+    const firstSeen = new Map(seen.map(({ place, at }) => [labels[place]!, at]));
     const ownMessages = new Map<string, number>();
-    const start = part[0]!;
-    const lastInputAt = part.at(-1)!;
+    const start = startOf(part);
+    const lastInputAt = lastOf(part);
     const lastBeatAt = Math.max(lastInputAt, open[(end === null ? open.length : countBelow(open, end)) - 1] ?? lastInputAt);
     for (let index = countBelow(messageAts, start); index < messages.length && (end === null || messages[index]!.at < end); index += 1) {
       const one = messages[index]!;
@@ -287,9 +345,9 @@ export function standingWorkOfMinutes(
    * A piece of work before it is computed: its active minutes and its end (null — it goes on); a shift still going, its
    * body too as it would be were it closed now (`closed`).
    */
-  type Segment = { kind: StandingWork["kind"]; part: number[]; end: number | null; closed?: { part: number[]; end: number } };
+  type Segment = { kind: StandingWork["kind"]; part: Part; end: number | null; core?: ReturnType<typeof workOf>; closed?: { part: Part; end: number } };
   /** The pieces of a stretch that are its body, [first, last): going, to now; over, its tail and edges cut. */
-  const bodyOf = (pieces: readonly number[][], sent: readonly number[], going: boolean): { first: number; last: number } => {
+  const bodyOf = (pieces: readonly Part[], sent: readonly number[], going: boolean): { first: number; last: number } => {
     // The body: from the first to the last piece with enough messages (once it is over; while it goes, to now).
     let first = 0;
     let last = pieces.length;
@@ -297,29 +355,34 @@ export function standingWorkOfMinutes(
     while (last - first > 1 && sent[first]! < CHATTER_SHIFT_PIECE_MIN_MESSAGES) first += 1;
     // Its edges: the piece next to it, and the blocks beyond with enough messages.
     if (!going) {
-      last += edgeKept(pieces.slice(last).map((piece, at) => ({ gap: piece[0]! - pieces[last + at - 1]!.at(-1)!, messages: sent[last + at]! })));
+      last += edgeKept(pieces.slice(last).map((piece, at) => ({ gap: startOf(piece) - lastOf(pieces[last + at - 1]!), messages: sent[last + at]! })));
     }
-    first -= edgeKept(pieces.slice(0, first).reverse().map((piece, at) => ({ gap: pieces[first - at]![0]! - piece.at(-1)!, messages: sent[first - at - 1]! })));
+    first -= edgeKept(pieces.slice(0, first).reverse().map((piece, at) => ({ gap: startOf(pieces[first - at]!) - lastOf(piece), messages: sent[first - at - 1]! })));
     return { first, last };
   };
   /** Each piece's messages, until the next piece (the last one's: to now while it goes, else within the idle that counts). */
-  const sentOf = (pieces: readonly number[][], going: boolean) =>
-    pieces.map((piece, at) => messagesIn(piece[0]!, pieces[at + 1]?.[0] ?? (going ? Infinity : piece.at(-1)! + pauseAfter)));
+  const sentOf = (pieces: readonly Part[], going: boolean) => pieces.map((piece, at) => {
+    const next = pieces[at + 1];
+    return messagesIn(startOf(piece), next !== undefined ? startOf(next) : going ? Infinity : lastOf(piece) + pauseAfter);
+  });
+  /** The pieces [first, last) as one: they follow each other. */
+  const joinedOf = (pieces: readonly Part[], first: number, last: number): Part => ({ from: pieces[first]!.from, to: pieces[last - 1]!.to });
   // An hour with no action ends a stretch, unless the break lies in the person's own slot: then it is a pause of it.
-  const stretches = splitWhere(inputs, (_gap, before, after) => breakEndsStretch(schedule, before, after));
+  const stretches = splitWhere(inputs, { from: 0, to: inputs.length }, endsStretch);
   const segments: Segment[] = [];
   stretches.forEach((stretch, index) => {
-    const lastInput = stretch.at(-1)!;
+    const lastInput = lastOf(stretch);
     // Still going: the last stretch, under an hour since its last action, whether the extension beats now or not (a break),
     // or in a break inside the person's own slot while the slot runs.
     const going = index === stretches.length - 1 && now < stretchGoesUntil(schedule, lastInput);
-    const pieces = splitWhere(stretch, (gap) => gap > pauseAfter);
+    const pieces = splitWhere(inputs, stretch, (before, after) => after - before > pauseAfter);
     const { first, last } = bodyOf(pieces, sentOf(pieces, going), going);
-    const body = pieces.slice(first, last).flat();
-    const core = workOf(body, going ? null : endOf(body.at(-1)!));
+    const body = joinedOf(pieces, first, last);
+    const core = workOf(body, going ? null : endOf(lastOf(body)));
     // A row can include earlier look-ins that joined it. Only its last overlapping stretch gets the report;
     // the others still join below. A going row's end can be well into an idle break, so never use it as work.
-    const nextStart = stretches[index + 1]?.[0] ?? Infinity;
+    const following = stretches[index + 1];
+    const nextStart = following === undefined ? Infinity : startOf(following);
     const handedIn = reported.some((row) => row.startedAt < (core.endedAt ?? now) && core.startedAt < row.endedAt && row.endedAt <= nextStart);
     const shift = going || handedIn ? messagesOf(core) >= CHATTER_SHIFT_PIECE_MIN_MESSAGES : isShift(core);
     if (!shift) {
@@ -327,18 +390,18 @@ export function standingWorkOfMinutes(
       return;
     }
     if (first > 0) {
-      const head = pieces.slice(0, first).flat();
-      segments.push({ kind: "visit", part: head, end: endOf(head.at(-1)!) });
+      const head = joinedOf(pieces, 0, first);
+      segments.push({ kind: "visit", part: head, end: endOf(lastOf(head)) });
     }
     // Going: the same stretch closed now, by the rules of a shift that is over.
     let closed: Segment["closed"];
     if (going && !handedIn) {
       const shape = bodyOf(pieces, sentOf(pieces, false), false);
-      const part = pieces.slice(shape.first, shape.last).flat();
-      closed = { part, end: endOf(part.at(-1)!) };
+      const part = joinedOf(pieces, shape.first, shape.last);
+      closed = { part, end: endOf(lastOf(part)) };
     }
-    segments.push({ kind: "shift", part: body, end: core.endedAt, ...(closed === undefined ? {} : { closed }) });
-    if (last < pieces.length) segments.push({ kind: "visit", part: pieces.slice(last).flat(), end: endOf(lastInput) });
+    segments.push({ kind: "shift", part: body, core, end: core.endedAt, ...(closed === undefined ? {} : { closed }) });
+    if (last < pieces.length) segments.push({ kind: "visit", part: joinedOf(pieces, last, pieces.length), end: endOf(lastInput) });
   });
 
   // A look-in with enough messages that ended at most LOOK_IN_JOIN before a shift began is its start, and so on back;
@@ -347,41 +410,66 @@ export function standingWorkOfMinutes(
   const joined: Segment[] = [];
   for (const segment of segments) {
     if (segment.kind === "shift") {
-      let start = segment.part[0]!;
+      let start = startOf(segment.part);
       let from = joined.length;
       for (let before = joined.length - 1; before >= 0; before -= 1) {
         const visit = joined[before]!;
         if (visit.kind !== "visit" || visit.end === null || visit.end < start - joinBefore) break;
-        if (messagesIn(visit.part[0]!, visit.end) < CHATTER_SHIFT_PIECE_MIN_MESSAGES) continue;
+        if (messagesIn(startOf(visit.part), visit.end) < CHATTER_SHIFT_PIECE_MIN_MESSAGES) continue;
         from = before;
-        start = visit.part[0]!;
+        start = startOf(visit.part);
       }
       if (from < joined.length) {
-        const look = joined.splice(from).flatMap((visit) => visit.part);
-        // Closed now, the threshold is the body's alone (`closed` as it is): a look-in joins only a shift that passes it.
-        joined.push({ ...segment, part: [...look, ...segment.part] });
+        // The pieces follow each other. Closed now, the threshold is the body's alone (`closed` as it is): a look-in joins
+        // only a shift that passes it.
+        joined.push({ ...segment, part: { from: joined.splice(from)[0]!.part.from, to: segment.part.to } });
         continue;
       }
     }
     joined.push(segment);
   }
   return joined.map((segment) => {
-    const work = finish(workOf(segment.part, segment.end), segment.kind);
+    // A shift joined to preceding visits needs fresh totals. Otherwise its body was already counted.
+    const work = finish(segment.core !== undefined && segment.core.startedAt === startOf(segment.part) ? segment.core : workOf(segment.part, segment.end), segment.kind);
     if (segment.closed === undefined) return work;
     const closed = workOf(segment.closed.part, segment.closed.end);
     return { ...work, ifClosedNow: { workedMinutes: closed.workedMinutes, messages: messagesOf(closed) } };
   });
 }
 
+/** What a login did in a window. */
+export interface LoginActivity {
+  /** By the page's id; a page read in parts comes in parts. */
+  pages: Array<PageMinutes & { pageId: number }>;
+  sent: SentMinute[];
+}
+
+/** The activity as it is read, by login in ascending order. Both are foreign keys: a minute always has its login and its page. Pure. */
+export function activityByLogin(
+  { minutes, sends }: { minutes: readonly PackedActivity[]; sends: readonly PackedActivity[] }, labels: ReadonlyMap<number, string>,
+): Map<number, LoginActivity> {
+  const logins = new Map<number, LoginActivity>([...new Set([...minutes, ...sends].map((row) => row.userId))].sort((a, b) => a - b)
+    .map((userId) => [userId, { pages: [], sent: [] }]));
+  for (const { userId, pageId, packed } of [...minutes].sort((a, b) => a.pageId - b.pageId)) {
+    logins.get(userId)!.pages.push({ pageId, pageLabel: labels.get(pageId) ?? "", minutes: packed });
+  }
+  for (const { userId, pageId, packed } of sends) {
+    const { sent } = logins.get(userId)!;
+    const pageLabel = labels.get(pageId) ?? "";
+    for (let at = 0; at < packed.length; at += 2) sent.push({ at: packed[at]! * MINUTE_MS, pageLabel, messages: packed[at + 1]! });
+  }
+  return logins;
+}
+
 /** The work of one person at `now` (`standingWorkOfMinutes`, `workAt`). Pure. */
 export function workOfMinutes(
-  minutes: readonly ActivityMinute[],
+  pages: readonly PageMinutes[],
   sent: readonly SentMinute[],
   now: number,
   schedule: readonly ScheduleSpan[] = [],
   reported: readonly ReportedShiftWindow[] = [],
 ): ComputedWork[] {
-  return standingWorkOfMinutes(minutes, sent, now, schedule, reported).map((work) => workAt(work, now));
+  return standingWorkOfMinutes(pages, sent, now, schedule, reported).map((work) => workAt(work, now));
 }
 
 /**
