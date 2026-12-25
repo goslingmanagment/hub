@@ -1,15 +1,15 @@
 import { useState } from "react";
 import type { NotificationsSettingsResponse } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import { useReportHistory, useReportPreview, useSendReport, type useUpdateNotificationsSettings } from "@/api/queries";
+import { useReportHistory, useReportPreview, useSendReport, type useUpdateNotificationsSettings } from "@/api/adminNotifications";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Switch } from "@/components/ui/Switch";
-import { formatBusinessDateShort, formatDateTime } from "@/lib/format";
-import { REPORT_STATUS } from "@/lib/statusWords";
-import { toastError } from "../settingsFeedback.js";
+import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
+import { REPORT_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
 import { hourLabel, moscowHourFromUtc, skippedReasonRu, telegramErrorRu, telegramHtml, utcHourFromMoscow } from "./notificationsView.js";
 
 const MOSCOW_HOURS = Array.from({ length: 24 }, (_, hour) => hour);

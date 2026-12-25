@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { FindField } from "@/components/ui/FindField";
 import { Fan, collidingFanNames, fanNameCollides } from "@agency_hub_core/ui";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { useOfLinkFans } from "@/api/ofLinkFans";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { linkFansView } from "./linkFansView.js";
 
 /**

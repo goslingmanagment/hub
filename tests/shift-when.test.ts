@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shiftReportDay } from "../packages/ui/src/moscow.ts";
+import { shiftReportDay } from "@agency_hub_core/look/moscow";
 import { shiftPayDay, shiftWhen } from "../packages/ui/src/shiftWhen.ts";
 
 // A shift's day on every Workboard screen (D12) is its report day: the one Moscow rule of Hub and the ledger

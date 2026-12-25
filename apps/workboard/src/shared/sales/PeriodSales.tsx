@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { Button, EmptyState, ErrorState, LinkButton, Spinner } from "@agency_hub_core/ui";
-import { formatDay, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatDay, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { currentWeek, stepWeek, withPeriod, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { money, span } from "@/shared/format";

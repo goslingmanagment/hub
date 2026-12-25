@@ -3,17 +3,17 @@ import { ChartNoAxesColumn, Clock3, Users, MousePointerClick, ArrowRight } from 
 import { Link, useLocation } from "react-router";
 import { sumMills } from "@agency_hub_core/shared";
 
-import type { ChartSeries } from "@/components/charts/ChartKit";
-import { ChartTable, type ChartTableColumn } from "@/components/charts/ChartTable";
-import { durationAxisLabel, usdAxisFormatter } from "@/components/charts/format";
+import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
+import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { durationAxisLabel, usdAxisFormatter } from "@agency_hub_core/ui/console/charts/format";
 import { ShareBar } from "@/components/charts/ShareBar";
-import { businessDateRange, durationTicks } from "@/components/charts/scale";
-import { MoneyDelta } from "@/components/money/Delta";
+import { businessDateRange, durationTicks } from "@agency_hub_core/ui/console/charts/scale";
+import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { Segmented } from "@/components/ui/Segmented";
-import { formatCount, formatMills, formatPercent } from "@/lib/format";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { formatCount, formatMills, formatPercent } from "@agency_hub_core/look/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 import { DayChart } from "./DayChart.js";
 import { CheckWord, RefundLink } from "./StatsCheck.js";

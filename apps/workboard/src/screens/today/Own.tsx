@@ -1,9 +1,9 @@
 import { PackageCheck } from "lucide-react";
 import { Link } from "react-router";
 import { Badge, Disclosure, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
-import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { perHourMills } from "@/shared/metrics";

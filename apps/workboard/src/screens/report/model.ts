@@ -11,9 +11,9 @@ import {
   type ShiftReportRow,
 } from "@agency_hub_core/contracts";
 import { meaningfulAlias, millsPercentOf, millsRoundedTo, millsSplitBy, millsToNumber } from "@agency_hub_core/shared";
-import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/ui/format";
-import { moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDay, formatMills, formatSignedMills, formatTimeOfDay, unbreakable } from "@agency_hub_core/look/format";
+import { moscowDayOf, moscowToday } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 /**
  * The «Отчёт» board's rules of look, read from Hub's `board` (shift-report-board.ts): how a row, its tick, its «чья» and

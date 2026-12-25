@@ -1,4 +1,4 @@
-import { formatUsdFromCents } from "@/lib/format";
+import { formatUsdFromCents } from "@agency_hub_core/look/format";
 import { ofapiActionSchema } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@kernel/sdk";
 import type { OfapiActionField, OfapiActionFormDefinition } from "./form-types.ts";

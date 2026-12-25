@@ -1,17 +1,12 @@
 import { Fragment, useState } from "react";
 import type { SyncBlocksPage, SyncBlockStatus } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import {
-  useAdminSyncBlockPause,
-  useAdminSyncBlockReset,
-  useAdminSyncBlockResume,
-  useAdminSyncBlockTrigger,
-} from "@/api/queries";
+import { useAdminSyncBlockPause, useAdminSyncBlockReset, useAdminSyncBlockResume, useAdminSyncBlockTrigger } from "@/api/adminSync";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@/lib/statusWords";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { COLLECTION_STATUS, OFAPI_OFF_REASON, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 import { SyncBlockProgress } from "@/pages/settings/sync/SyncBlockRow";
 import { getSyncBlockActionPresentation } from "@/pages/settings/sync/SyncBlockActions";
 import {

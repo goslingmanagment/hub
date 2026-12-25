@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Money } from "@agency_hub_core/ui";
-import { formatCount } from "@agency_hub_core/ui/format";
+import { formatCount } from "@agency_hub_core/look/format";
 import type { ReviewIndex } from "./data.js";
 
 /** The sales' hint: one row per source with its money, then what is near the shift but not its. */

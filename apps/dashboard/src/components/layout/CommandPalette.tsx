@@ -7,7 +7,7 @@ import { useFansSearch } from "@/api/fansSearch";
 import { workboardHere } from "@/lib/navigation";
 import { kernel } from "@/api/sdk";
 import { buildCommands, fanCommands, groupCommands, searchCommands, type Command, type CommandSetting } from "@/lib/commands";
-import { useThemeStore } from "@/lib/theme";
+import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { CONFIG_COPY_RU } from "@/pages/settings/configCopyRu";
 import { useDashboardShell } from "./DashboardShellContext.js";
 

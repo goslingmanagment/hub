@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { platformWord } from "@agency_hub_core/look";
 import { Confirm, toast } from "@agency_hub_core/ui";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useAssignPage, useUnassignPage, type AdminPage } from "./data";
 
 /**

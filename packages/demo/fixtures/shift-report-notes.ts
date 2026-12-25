@@ -1,6 +1,6 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { millsRoundedTo, millsToNumber } from "@agency_hub_core/shared";
-import { shiftReportDay } from "@agency_hub_core/ui/moscow";
+import { shiftReportDay } from "@agency_hub_core/look/moscow";
 
 import { demoError, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { demoPage, demoUserByRole, type DemoUser } from "../world.ts";

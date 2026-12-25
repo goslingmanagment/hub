@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { CreateModelBody } from "@agency_hub_core/contracts";
-import { useAdminCreateModel } from "@/api/queries";
+import { useAdminCreateModel } from "@/api/adminPages";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
 import { toast } from "sonner";
-import { isConflict, toastWriteError } from "./settingsFeedback.js";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
 
 const CYRILLIC: Readonly<Record<string, string>> = {
   а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l",

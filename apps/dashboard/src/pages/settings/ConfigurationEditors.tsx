@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import type { ConfigItem, ConfigUpdateBody, ConfigUpdateResponse } from "@agency_hub_core/contracts";
 import { useAdminConfig, useClearConfig, useUpdateConfig } from "@/api/adminConfig";
 import { KernelApiError } from "@/api/sdk";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { CONFIG_COPY_RU } from "./configCopyRu.js";
 import { ConfigChoiceField } from "./ConfigChoiceField.js";
 import { CONFIG_MODE_CHOICES, configPageScope } from "./configurationChoices.js";
-import { errorStatus, isUnknownOutcome, rawError, UNKNOWN_OUTCOME } from "./settingsFeedback.js";
+import { errorStatus, isUnknownOutcome, rawError, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
 
 type Scalar = string | number | boolean;
 

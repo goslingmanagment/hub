@@ -2,8 +2,8 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { AGENT_CAPABILITIES, isServiceKeyCapabilities, type AgentKeyCapability, type AgentKeyItem } from "@agency_hub_core/contracts";
+import { useAdminPages } from "@/api/adminPages";
 import {
-  useAdminPages,
   useAgentKeys,
   useCreateAgentKey,
   useKeyAgents,
@@ -11,25 +11,25 @@ import {
   useReplaceAgentKey,
   useRevokeAgentKey,
   useUpdateAgentKeyCapabilities,
-} from "@/api/queries";
+} from "@/api/agentKeys";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Field } from "@/components/shared/Field";
 import { ModalShell } from "@/components/shared/ModalShell";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { FindField } from "@/components/ui/FindField";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@/components/ui/RowMenu";
+import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@/components/ui/Segmented";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateTime, formatAgo } from "@/lib/format";
-import { AGENT_KEY_STATUS } from "@/lib/statusWords";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
+import { AGENT_KEY_STATUS } from "@agency_hub_core/ui/console/statusWords";
 import { freshOf, platformName, RowChevron } from "../shared.js";
 
 /**

@@ -18,11 +18,11 @@ import {
   readDelta,
   type FactItem,
 } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { formatDay, formatDayRange, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
 import { capitalized, periodWords } from "@agency_hub_core/ui/people/words";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { noteParts, placeNotes, type NoteRow } from "@/shared/reportNotes";

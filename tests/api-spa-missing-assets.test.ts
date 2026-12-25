@@ -73,11 +73,11 @@ describe("SPA static serving: missing build assets", () => {
     ] as const) {
       mkdirSync(join(root, "apps", app, "dist", "assets"), { recursive: true });
       writeFileSync(join(root, "apps", app, "dist", "index.html"), shell);
-      writeFileSync(join(root, "apps", app, "dist", "assets", `index-${app}.js`), chunk);
+      const file = join(root, "apps", app, "dist", "assets", `index-${app}.js`);
+      writeFileSync(file, chunk);
+      writeFileSync(`${file}.br`, brotliCompressSync(chunk));
+      writeFileSync(`${file}.gz`, gzipSync(chunk));
     }
-    const chunk = join(root, "apps", "workboard", "dist", "assets", "index-workboard.js");
-    writeFileSync(`${chunk}.br`, brotliCompressSync(WORKBOARD_CHUNK));
-    writeFileSync(`${chunk}.gz`, gzipSync(WORKBOARD_CHUNK));
     // An asset without copies (a font).
     writeFileSync(join(root, "apps", "workboard", "dist", "assets", "inter.woff2"), "font");
     // The dist resolver looks up from the cwd first.
@@ -105,6 +105,12 @@ describe("SPA static serving: missing build assets", () => {
     const workboard = await server.inject({ method: "GET", url: "/workboard/assets/index-workboard.js" });
     expect(workboard.statusCode).toBe(200);
     expect(workboard.body).toBe(WORKBOARD_CHUNK);
+  });
+
+  it("sends Hub's assets from their compressed copies", async () => {
+    const br = await server.inject({ method: "GET", url: "/assets/index-dashboard.js", headers: { "accept-encoding": "gzip, br" } });
+    expect(br.headers).toMatchObject({ "content-encoding": "br", vary: "Accept-Encoding" });
+    expect(brotliDecompressSync(br.rawPayload).toString()).toBe(DASHBOARD_CHUNK);
   });
 
   it("sends Workboard's hashed assets from their compressed copies, kept for good", async () => {

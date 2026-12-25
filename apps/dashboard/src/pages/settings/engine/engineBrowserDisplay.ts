@@ -1,6 +1,6 @@
 import type { AgentSyncBrowserStatus } from "@agency_hub_core/contracts";
 
-import { formatBytes } from "@/lib/format";
+import { formatBytes } from "@agency_hub_core/look/format";
 import { engineAgeText, engineClockText, engineCount } from "./engineDisplay.js";
 
 // The words of the «Браузер» block of the «Синк» tab (Project Browser plan

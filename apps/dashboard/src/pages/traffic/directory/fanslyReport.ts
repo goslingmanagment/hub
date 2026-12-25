@@ -1,7 +1,7 @@
 import type { PagePromoResponse } from "@agency_hub_core/contracts";
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
-import { addDays } from "@agency_hub_core/ui/moscow";
-import { formatCount, formatMills } from "@/lib/format";
+import { addDays } from "@agency_hub_core/look/moscow";
+import { formatCount, formatMills } from "@agency_hub_core/look/format";
 import { daySlots, sumKnown } from "../trafficDays.js";
 import type { Dates } from "./report.js";
 

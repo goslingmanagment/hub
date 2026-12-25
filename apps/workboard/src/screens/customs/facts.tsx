@@ -5,7 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";
 import { Button, cx, ErrorState, Notice, RowGlide, Skeleton, Tooltip, useScreenRoot, useScreenShown } from "@agency_hub_core/ui";
-import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/ui/format";
+import { formatAgo, formatDateTimeMsk } from "@agency_hub_core/look/format";
 import { useCustomBoard } from "@/shared/customBoard";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePages } from "@/shared/usePages";

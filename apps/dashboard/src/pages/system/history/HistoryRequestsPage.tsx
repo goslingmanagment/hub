@@ -1,8 +1,8 @@
 import { useSearchParams } from "react-router";
-import { useAgentHydrationRequests } from "@/api/queries";
+import { useAgentHydrationRequests } from "@/api/agentHydration";
 import { usePageFilter } from "@/components/layout/usePageFilter";
-import { Segmented } from "@/components/ui/Segmented";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { freshOf, OfapiOffBanner, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { AgentRequestsCard, HYDRATION_STATE_FILTERS } from "./AgentRequestsCard.js";

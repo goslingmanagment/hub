@@ -5,11 +5,11 @@ import { toast } from "sonner";
 import { useUpdateConfig } from "@/api/adminConfig";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
-import { Notice } from "@/components/ui/Notice";
-import { Spinner } from "@/components/ui/Skeleton";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { CONFIG_COPY_RU } from "../configCopyRu.js";
 import { captureConfigSnapshot, configSnapshotChanged, type ConfigSnapshot } from "../ConfigurationEditors.js";
-import { errorStatus, isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "../settingsFeedback.js";
+import { errorStatus, isConflict, isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
 import { featureSettingPatch, parseTuning, type TuningKind } from "./featureSettingPatch.js";
 import { FEATURE_BUTTONS, FOLLOWS_REPLY, tuningFeatureName, valueWord } from "./tuningView.js";
 

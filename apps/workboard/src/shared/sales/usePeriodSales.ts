@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { liveLogins, personOfLogin } from "@agency_hub_core/ui/people/registry";
 import { useSectionPath } from "@/shared/links";
 import { useWorkboardNav } from "@/shared/nav";

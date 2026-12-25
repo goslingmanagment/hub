@@ -1,14 +1,14 @@
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { basename, resolve } from "path";
+import { basename } from "node:path";
 import { WORKBOARD_BASE } from "./src/base.ts";
 import { precompressAssets } from "../../packages/ui/vite/precompressAssets.ts";
+import { webResolve } from "../../packages/ui/vite/resolve.ts";
 import { stripRouteProse } from "../../packages/ui/vite/stripRouteProse.ts";
 import { stripWorkboardZod } from "../../packages/ui/vite/stripWorkboardZod.ts";
 
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:3000";
-const root = resolve(__dirname, "../..");
 
 /** `/workboard/` by default; `WORKBOARD_BASE=/` for an own host. Always with both slashes. */
 function base(): string {
@@ -117,18 +117,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: base(),
     plugins,
-    resolve: {
-      alias: {
-        "@": resolve(__dirname, "src"),
-        "@agency_hub_core/ui": resolve(root, "packages/ui/src"),
-        "@agency_hub_core/look": resolve(root, "packages/look/src"),
-        "@agency_hub_core/shared": resolve(root, "packages/shared/src/browser.ts"),
-        "@agency_hub_core/contracts": resolve(root, "packages/contracts/src/index.ts"),
-        "@kernel/sdk": resolve(root, "packages/sdk/src/index.ts"),
-      },
-      // One React, one router, one query client across the app and packages/ui.
-      dedupe: ["react", "react-dom", "react-router", "@tanstack/react-query", "zustand", "sonner", "lucide-react"],
-    },
+    resolve: webResolve(__dirname),
     build: {
       outDir: "dist",
       emptyOutDir: true,

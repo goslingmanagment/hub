@@ -4,7 +4,7 @@ import { useLocation, useParams } from "react-router";
 import { Badge, Card, EmptyState, ErrorState, LinkButton, Money, Skeleton, StatusDot, Tabs, Tooltip } from "@agency_hub_core/ui";
 import { hubPersonPath } from "@agency_hub_core/contracts";
 import { capitalized, periodShort, ROLE_WORD, statusOf } from "@agency_hub_core/ui/people/words";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { carryParams, hubHref, personPath, useBackTarget, workPath, type PersonTab } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { SkeletonLine } from "@/shared/SkeletonLine";

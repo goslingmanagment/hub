@@ -2,14 +2,14 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { AssignedPage, ModelListItem, UpdatePageBody } from "@agency_hub_core/contracts";
 import { useAdminConfig } from "@/api/adminConfig";
-import { useAdminUpdatePage } from "@/api/queries";
+import { useAdminUpdatePage } from "@/api/adminPages";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { Field } from "@/components/shared/Field";
-import { Spinner } from "@/components/ui/Skeleton";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { toast } from "sonner";
 import { pageLabelUses, PAGE_LABEL_KEYS } from "./pages/pageLabelUses.js";
-import { platformName } from "@/lib/platformUrls";
-import { isConflict, toastWriteError } from "./settingsFeedback.js";
+import { platformWord as platformName } from "@agency_hub_core/look/words";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
 
 /**
  * «Изменить страницу»: the name and the model; the platform is fixed. The body

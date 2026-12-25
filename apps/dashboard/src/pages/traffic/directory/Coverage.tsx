@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { formatDayRange } from "@/lib/format";
+import { formatDayRange } from "@agency_hub_core/look/format";
 import { METRIC, type Report } from "./report";
 
 function ranges(indices: number[], report: Report) {

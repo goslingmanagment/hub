@@ -1,7 +1,7 @@
 import { RotateCw } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { Button, Facts, Money, Tooltip, type FactItem } from "@agency_hub_core/ui";
-import { formatDay, formatMills } from "@agency_hub_core/ui/format";
+import { formatDay, formatMills } from "@agency_hub_core/look/format";
 import type { AccountPay } from "@agency_hub_core/contracts";
 import type { MyShiftRow } from "@/shared/shifts/ownShifts";
 import type { ShiftsWindow } from "@/shared/shiftsWindow";

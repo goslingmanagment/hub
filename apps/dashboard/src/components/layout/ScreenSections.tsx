@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { partOfAnchor, screenById, screenParts, type ScreenPart } from "@agency_hub_core/ui/screens";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import { ScreenFrameContext, type ScreenFrame } from "@/components/ui/screenFrame";
 
 const ICONS: Record<string, LucideIcon> = {

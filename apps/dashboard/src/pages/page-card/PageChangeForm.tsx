@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import type { PageChangeDesired, PageManageState } from "@agency_hub_core/contracts";
 import { usePreparePageChange } from "@/api/page-changes";
 import { Field } from "@/components/shared/Field";
-import { Notice } from "@/components/ui/Notice";
-import { Spinner } from "@/components/ui/Skeleton";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { KIND_LABEL, KIND_ORDER, shortPost, triggerLabel, writeError } from "./pageManageWords.js";
 import type { Names } from "./PageChangeSets.js";
 

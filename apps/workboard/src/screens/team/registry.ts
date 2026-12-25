@@ -17,7 +17,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { teamLedgerPayoutsBuilder, teamRolesBuilder } from "@agency_hub_core/shared";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import type { OwnerCard, RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { kernel } from "@/shared/hub";
 import { ownerCardQuery } from "@/shared/ownerCard";

@@ -1,6 +1,6 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { teamChatterNumbersBuilder } from "@agency_hub_core/shared";
-import { moscowDayEnd, moscowDayStart } from "@agency_hub_core/ui/moscow";
+import { moscowDayEnd, moscowDayStart } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { numbersWindow } from "@/shared/reads";
 import { useAnswer } from "@/shared/rows/useBuilt";

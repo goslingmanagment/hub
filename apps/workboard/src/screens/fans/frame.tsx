@@ -9,7 +9,7 @@ import { ofapiConfigQuery, ofapiStatusOf } from "@agency_hub_core/ui/console/ofa
 import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 import { useScreenRow } from "@agency_hub_core/ui/console/useScreenRow";
-import { formatAgo, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatAgo, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { pageFilterOf, type Screen } from "@agency_hub_core/ui/screens";
 import { fanPagesQuery } from "@/shared/reads";
 import { kernel } from "@/shared/hub";

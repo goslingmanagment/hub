@@ -1,4 +1,4 @@
-import { formatDuration } from "../format.js";
+import { formatDuration } from "@agency_hub_core/look/format";
 import { cx } from "./cx.js";
 
 /**

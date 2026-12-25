@@ -24,9 +24,9 @@ import {
 import { useAdminUsers } from "@/api/adminUsers";
 import { KernelApiError } from "@/api/sdk";
 import { ModalShell } from "@/components/shared/ModalShell";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Tooltip } from "@/components/shared/Tooltip";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Tooltip } from "@agency_hub_core/ui/console/Tooltip";
 
 import {
   categoryLabel,
@@ -89,10 +89,10 @@ import {
 } from "./collectionModel.js";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { formatBytes } from "@/lib/format";
-import { OFAPI_OFF_REASON } from "@/lib/statusWords";
+import { formatBytes } from "@agency_hub_core/look/format";
+import { OFAPI_OFF_REASON } from "@agency_hub_core/ui/console/statusWords";
 import { freshOf, useOfapi } from "../../shared.js";
 import { OfapiOffBar } from "../OfapiOffBar.js";
 

@@ -1,6 +1,6 @@
 import type { SyncUxSummary } from "@agency_hub_core/contracts";
 import { platformSyncKind, type Platform } from "@agency_hub_core/shared";
-import { COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@/lib/statusWords";
+import { COLLECTION_STATUS, type OfapiStatus, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 
 export function isAlertState(summary: SyncUxSummary) {
   return summary.requiresAction || summary.state === "attention" || summary.state === "off";
@@ -8,8 +8,8 @@ export function isAlertState(summary: SyncUxSummary) {
 
 /**
  * The collection state of a page by the server's summary, for who has only that
- * (a team lead: `overview`). The words are the dictionary's (lib/statusWords.ts,
- * `collectionWord`). An OnlyFans page is reached through its API: while that is off
+ * (a team lead: `overview`). The words are the dictionary's
+ * (`collectionWord`). An OnlyFans page is reached through its API: while that is off
  * it is grey and never an alarm; while nobody can tell, nothing is claimed.
  */
 export function syncStatusWord(summary: SyncUxSummary, platform?: Platform, ofapi: OfapiStatus = "unknown"): StatusWord {

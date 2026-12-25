@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import { Segmented } from "@/components/ui/Segmented";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import "@agency_hub_core/ui/styles/markdown.css";
 
 import type { AgentReportMeta, AgentReportSection } from "@agency_hub_core/contracts";
 import { Markdown } from "@agency_hub_core/ui/components/Markdown";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAgo, formatDateTimeMsk, formatTimeMsk } from "@/lib/format";
-import { AGENT_REPORT_STATUS } from "@/lib/statusWords";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatAgo, formatDateTimeMsk, formatTimeMsk } from "@agency_hub_core/look/format";
+import { AGENT_REPORT_STATUS } from "@agency_hub_core/ui/console/statusWords";
 
 /**
  * A page an agent published (package O): its title, when it came by Moscow's

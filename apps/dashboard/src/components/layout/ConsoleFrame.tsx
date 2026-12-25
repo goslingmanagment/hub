@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
-import { useThemeStore, THEME_OPTIONS } from "@/lib/theme";
+import { useThemeStore, THEME_OPTIONS } from "@agency_hub_core/ui/theme";
 import { useLocation } from "react-router";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useOwnerInbox } from "@/api/ownerInbox";
@@ -9,14 +9,14 @@ import type { Product } from "@agency_hub_core/contracts";
 import { carriedHref, consoleDays, crossHref, productHome, productLinks, productName } from "@agency_hub_core/ui/place";
 import { matchScreen, menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { usePeopleIndex } from "@/api/people";
-import { useLogout } from "@/api/queries";
+import { useLogout } from "@/api/auth";
 import { contentopsScreen } from "@/lib/contentops";
 import { ACCOUNT_SCREEN, SIGNED_OUT_LOGIN, workboardHere } from "@/lib/navigation";
-import { ALL_PAGES_PARAM, pageFromSearch } from "@/lib/pageParam";
-import { isPeriodKey, periodParam } from "@/lib/period";
+import { ALL_PAGES_PARAM, pageFromSearch } from "@agency_hub_core/ui/console/pageParam";
+import { isPeriodKey, periodParam } from "@agency_hub_core/ui/console/period";
 import { clearDashboardSession } from "@/lib/queryClient";
 import { usePageFilterStore } from "@/stores/pageFilterStore";
-import { usePeriodStore } from "@/stores/periodStore";
+import { usePeriodStore } from "@agency_hub_core/ui/console/periodStore";
 
 const COMPACT_WIDTH = "(min-width: 768px) and (max-width: 1090px)";
 

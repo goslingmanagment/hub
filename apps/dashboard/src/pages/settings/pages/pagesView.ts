@@ -1,5 +1,5 @@
 import type { AdminUser, AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { PageWorker } from "./PageRow.js";
 
 

@@ -1,10 +1,10 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
-import { useSyncHistoryRequests } from "@/api/queries";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { useSyncHistoryRequests } from "@/api/adminSync";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@/components/ui/Notice";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import {
   historyClosedText,
   historyCountsText,

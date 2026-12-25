@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { formatDayRange } from "@/lib/format";
+import { formatDayRange } from "@agency_hub_core/look/format";
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Mark } from "./elements";
 import { Amount, type ReportProps } from "./MetricStrip";

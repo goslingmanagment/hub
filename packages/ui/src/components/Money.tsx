@@ -1,5 +1,5 @@
 import type { MillsLike } from "@agency_hub_core/shared";
-import { formatAiUsd, formatCount, formatMills, formatSignedMills, formatUsdFromCents } from "../format.js";
+import { formatAiUsd, formatCount, formatMills, formatSignedMills, formatUsdFromCents } from "@agency_hub_core/look/format";
 import type { ReactNode } from "react";
 import { cx } from "./cx.js";
 import { Tooltip } from "./Tooltip.js";

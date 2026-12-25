@@ -2,7 +2,7 @@
  * «Мои смены»: the period's window (what to ask for) and the line of facts over the rows; pure, no React
  * (tests/workboard-my-shifts.test.ts). The rows themselves are shared/shifts/ownShifts.ts.
  */
-import { addDays, moscowDayStart } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowDayStart } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { perHourMills } from "../../../shared/metrics.js";
 import type { MyShiftRow } from "../../../shared/shifts/ownShifts.js";

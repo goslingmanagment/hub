@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 
 // A sync event as the System screens show it (the log, the sync anomalies):
 // its severity as a badge, and the row's detail — the message, the run it

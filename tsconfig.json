@@ -9,9 +9,9 @@
     "tests/**/*.ts"
   ],
   "exclude": [
-    "apps/dashboard",
-    "apps/workboard",
-    "packages/ui",
+    "apps/dashboard/src",
+    "apps/workboard/src",
+    "packages/ui/src",
     "packages/demo"
   ]
 }

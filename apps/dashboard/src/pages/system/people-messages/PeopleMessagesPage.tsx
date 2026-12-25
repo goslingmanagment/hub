@@ -11,16 +11,16 @@ import {
 import { toast } from "sonner";
 import { usePeopleMessages, usePeopleMessageSwitch } from "@/api/peopleMessages";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateTimeMsk } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatDateTimeMsk } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { freshOf } from "../shared.js";
 
 /**

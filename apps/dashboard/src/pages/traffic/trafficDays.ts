@@ -1,6 +1,6 @@
-import { addDays, weekdayIndex, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import { formatMills } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { addDays, weekdayIndex, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatMills } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 // The day language shared by «Источники» and the page of one link: the slots
 // of a day grid, the words of a date, what one day of a link brought, the hint

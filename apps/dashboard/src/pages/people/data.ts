@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { adminPagesQuery } from "@/api/adminPages";
 import { USERS_KEY, usersQuery } from "@/api/adminUsers";
 import { kernel } from "@/api/sdk";

@@ -4,7 +4,7 @@ import type { PageFanDetailResponse } from "@agency_hub_core/contracts";
 import { useCreateFanNote } from "@/screens/fans/data";
 import { usePeopleIndex } from "@/shared/people";
 import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
-import { formatDateTime } from "@agency_hub_core/ui/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/console/settingsFeedback";
 import { fanNoteDraftsReducer } from "./fanNoteDrafts.js";
 

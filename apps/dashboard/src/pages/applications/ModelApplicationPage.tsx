@@ -2,14 +2,14 @@ import { Link, useParams } from "react-router";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { useModelApplication } from "@/api/modelApplications";
 import { KernelApiError } from "@/api/sdk";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Notice } from "@/components/ui/Notice";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateTime, formatMomentAgo } from "@/lib/format";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatDateTime, formatMomentAgo } from "@agency_hub_core/look/format";
 import { FillingProgress, applicationStatusWord } from "./ModelApplicationsPage";
 
 /**

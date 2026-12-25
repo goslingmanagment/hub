@@ -1,14 +1,14 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import type { NotificationsSettingsResponse } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import { useDiscoverTelegramChats, type useSendTestMessage, type useUpdateNotificationsSettings } from "@/api/queries";
+import { useDiscoverTelegramChats, type useSendTestMessage, type useUpdateNotificationsSettings } from "@/api/adminNotifications";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { ModalShell } from "@/components/shared/ModalShell";
-import { StatusBadge } from "@/components/ui/StatusBadge";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { Switch } from "@/components/ui/Switch";
-import { formatMomentAgo } from "@/lib/format";
-import { TELEGRAM_STATUS } from "@/lib/statusWords";
-import { toastError } from "../settingsFeedback.js";
+import { formatMomentAgo } from "@agency_hub_core/look/format";
+import { TELEGRAM_STATUS } from "@agency_hub_core/ui/console/statusWords";
+import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
 import { chatTypeRu, telegramErrorRu } from "./notificationsView.js";
 
 type DiscoveredChat = { id: string; type: string; title: string };

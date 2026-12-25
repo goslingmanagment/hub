@@ -1,9 +1,9 @@
 import type { OfLinkChannelsResponse } from "@agency_hub_core/contracts";
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
 import { scopedTraffic } from "@/lib/trafficNavigation";
-import { ruPlural } from "@/lib/plural";
-import { formatCount, formatDayRange, formatMills } from "@/lib/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { formatCount, formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import { counterSeries, linkDays, type Channel, type Term } from "../sourcesView.js";
 import { daySlots, linkPagePath, sourcePagePath, sumKnown, type DaySlot } from "../trafficDays.js";
 

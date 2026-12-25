@@ -1,5 +1,5 @@
 import { HOME_METRICS, type HomeMetric, type AccountShiftNumbersResponse, type KernelOperationResponse } from "@agency_hub_core/contracts";
-import { formatCount, formatMills } from "@agency_hub_core/ui/format";
+import { formatCount, formatMills } from "@agency_hub_core/look/format";
 import { formatPace, formatReplyMedian, PACE_HINT, perHourMills, shiftPace } from "./metrics";
 
 export type Stats = KernelOperationResponse<"accountShiftJournal">["stats"];

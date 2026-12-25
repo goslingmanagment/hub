@@ -2,11 +2,11 @@ import { Check, Pencil, RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 import type { AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { Badge, Button, Card, Field, KeyValue, Modal, Notice, Select, Switch, TextInput, Textarea, toast } from "@agency_hub_core/ui";
-import { formatDay } from "@agency_hub_core/ui/format";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { formatDay } from "@agency_hub_core/look/format";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { refusal, type Proposal, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { PERSON_ROLE_WORD, PERSON_STATE_WORD, slotWords } from "@agency_hub_core/ui/people/words";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useDecideProposal, useSettleImportNote, useUpdatePerson } from "./registry";
 
 /**

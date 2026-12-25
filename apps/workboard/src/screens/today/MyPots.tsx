@@ -1,5 +1,5 @@
 import { Facts, Money, Skeleton, type FactItem } from "@agency_hub_core/ui";
-import { formatMills } from "@agency_hub_core/ui/format";
+import { formatMills } from "@agency_hub_core/look/format";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import type { AccountPot } from "@agency_hub_core/contracts";
 import { useTodayPots } from "./data";

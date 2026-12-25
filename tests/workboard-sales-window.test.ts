@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { keepShown, readWindow, salesWindowQuery } from "../apps/workboard/src/shared/sales/window.ts";
 import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteQueryObserverOptions } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 

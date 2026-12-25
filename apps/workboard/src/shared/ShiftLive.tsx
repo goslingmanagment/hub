@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Badge, Disclosure, Skeleton, Tooltip } from "@agency_hub_core/ui";
 import type { LiveShift, ShiftLivePaidItem, ShiftLivePpvItem, ShiftLiveWaitingItem } from "@agency_hub_core/contracts";
 import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { waitText } from "@agency_hub_core/ui/shiftReply";
 import { useShiftLive } from "@/shared/reads";
 import "./shift-live.css";

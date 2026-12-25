@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { requestOfapiVaultListsWalk, useOfapiVaultLists } from "@/api/ofapiMedia";
 import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@/components/ui/Notice";
-import { formatAgo, formatDateTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { formatAgo, formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 const albumsWord = (count: number) => `${count} ${ruPlural(count, "альбом", "альбома", "альбомов")}`;
 

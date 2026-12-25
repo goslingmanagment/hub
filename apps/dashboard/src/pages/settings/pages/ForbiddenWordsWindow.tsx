@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { ModelForbiddenWord } from "@agency_hub_core/contracts";
-import { useAdminAddForbiddenWord, useAdminRemoveForbiddenWord } from "@/api/queries";
+import { useAdminAddForbiddenWord, useAdminRemoveForbiddenWord } from "@/api/forbiddenWords";
 import { ModalShell } from "@/components/shared/ModalShell";
-import { isConflict, toastWriteError } from "../settingsFeedback.js";
+import { isConflict, toastWriteError } from "@agency_hub_core/ui/console/settingsFeedback";
 
 /** How a word reads in the list: a hashtag prefix shows what it catches. */
 export function forbiddenWordLabel(word: Pick<ModelForbiddenWord, "term" | "matchKind">): string {

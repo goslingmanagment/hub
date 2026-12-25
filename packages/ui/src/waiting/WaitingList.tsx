@@ -10,9 +10,9 @@ import { Disclosure } from "../components/Disclosure.js";
 import { fanText } from "../components/Fan.js";
 import { Notice } from "../components/Notice.js";
 import { RowGlide } from "../components/rowGlide.js";
-import { formatDay, formatDateTime, formatMills, formatWeekdayDay } from "../format.js";
+import { formatDay, formatDateTime, formatMills, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { partLabel, purposeLabel } from "../heldSends.js";
-import { ruPlural } from "../plural.js";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { postFlagWord } from "../shiftReports.js";
 import { WAITING_GROUPS, contentopsLink, groupOf, quoted, uncheckedWords, waitedFor, waitingSince, type WaitingGroupId } from "./kinds.js";
 

@@ -1,7 +1,8 @@
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { resolve } from "path";
+import { precompressAssets } from "../../packages/ui/vite/precompressAssets.ts";
+import { webResolve } from "../../packages/ui/vite/resolve.ts";
 import { stripRouteProse } from "../../packages/ui/vite/stripRouteProse.ts";
 
 // Long-lived third-party code in chunks of its own, so their file names (content hashes) stay the
@@ -61,7 +62,7 @@ export default defineConfig(({ mode }) => {
   // fixtures with Workboard). Imported lazily so no other mode loads it.
   const demo = mode === "demo";
   // The SDK keeps every route; their prose (summary, description) is the server's OpenAPI only.
-  const plugins: PluginOption[] = [react(), tailwindcss(), stripRouteProse()];
+  const plugins: PluginOption[] = [react(), tailwindcss(), stripRouteProse(), precompressAssets()];
   // «Команда» is Workboard at /workboard/ on the console's host (Hub serves both in
   // production). Here it is Workboard's own dev server, behind the same origin:
   // `pnpm dev:workboard:demo` (5190) beside `pnpm dev:demo`, `pnpm dev:workboard` (5191) beside this one.
@@ -70,18 +71,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins,
-    resolve: {
-      alias: {
-        "@": resolve(__dirname, "src"),
-        "@agency_hub_core/shared": resolve(__dirname, "../../packages/shared/src/browser.ts"),
-        "@agency_hub_core/contracts": resolve(__dirname, "../../packages/contracts/src/index.ts"),
-        "@kernel/sdk": resolve(__dirname, "../../packages/sdk/src/index.ts"),
-        // The shared design system and helpers (packages/ui): format, plural, theme, the Hub client.
-        "@agency_hub_core/ui": resolve(__dirname, "../../packages/ui/src"),
-        // Hub's look as data: token values, formats, the dictionary (packages/look).
-        "@agency_hub_core/look": resolve(__dirname, "../../packages/look/src"),
-      },
-    },
+    resolve: webResolve(__dirname),
     build: {
       rollupOptions: {
         output: { manualChunks },

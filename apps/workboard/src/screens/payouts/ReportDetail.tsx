@@ -1,6 +1,6 @@
 import { Badge, Money, PageLabel, Tooltip, cx } from "@agency_hub_core/ui";
 import type { TeamLedgerReportPage, TeamLedgerReportPost } from "@agency_hub_core/contracts";
-import { formatDateTime } from "@agency_hub_core/ui/format";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { savedLine } from "@agency_hub_core/ui/shiftReports";
 import { ReportLines, ReportPages } from "@/shared/ReportBody";
 import { PostLink, postEvidence, postHint, postProblemWords } from "@/shared/reportPosts";

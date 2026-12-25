@@ -1,5 +1,5 @@
 import type { MillsLike } from "@agency_hub_core/shared";
-import { changeDirection, formatSignedMills, formatSignedPercent } from "../format.js";
+import { changeDirection, formatSignedMills, formatSignedPercent } from "@agency_hub_core/look/format";
 
 /**
  * The change against the last period: «−$2,193.64 (−16 %)», the sum in the colour of

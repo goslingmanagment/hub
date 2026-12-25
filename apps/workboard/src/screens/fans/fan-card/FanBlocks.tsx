@@ -20,7 +20,7 @@ import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { TransactionState } from "@/screens/fans/parts/TransactionsPreviewPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { formatDate, formatDateTime, formatMills, formatSignedMills, transactionTypeLabel } from "@agency_hub_core/ui/format";
+import { formatDate, formatDateTime, formatMills, formatSignedMills, transactionTypeLabel } from "@agency_hub_core/look/format";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { TEAM_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 import { pageSubscriptionState, subscriptionWords } from "../fanWords.js";

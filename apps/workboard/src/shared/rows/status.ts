@@ -1,5 +1,5 @@
 import { parseWbCursor, WB_KIND_LANES, type WbCursor, type WbHealth, type WbKindName, type WbLane } from "@agency_hub_core/shared";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import type { Link } from "./feed.js";
 
 /**

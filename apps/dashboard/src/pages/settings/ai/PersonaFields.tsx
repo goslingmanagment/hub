@@ -3,7 +3,7 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { useBlocker } from "react-router";
 import { Field } from "@/components/shared/Field";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@agency_hub_core/look/format";
 
 export const SYSTEM_BLOCK_MAX = 50_000;
 export const DISPLAY_NAME_MAX = 120;

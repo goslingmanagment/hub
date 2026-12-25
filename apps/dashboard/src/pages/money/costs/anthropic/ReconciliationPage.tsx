@@ -8,18 +8,18 @@ import type {
 import { useAdminAiReconciliation, useAdminAiReconciliationImport, useAdminAiReconciliationKey } from "@/api/adminAiAccounts";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@/components/ui/Segmented";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAiUsd, formatCount, formatDateTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
-import { ANTHROPIC_RECONCILIATION_STATUS } from "@/lib/statusWords";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatAiUsd, formatCount, formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { ANTHROPIC_RECONCILIATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
 
 type Data = AdminAiReconciliationResponse;
 type Org = Data["orgs"][number];

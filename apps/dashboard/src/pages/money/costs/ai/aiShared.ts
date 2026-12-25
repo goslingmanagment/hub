@@ -1,7 +1,7 @@
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
-import type { UsagePeriod } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
-import { featureLabel } from "@/pages/account/accountView";
+import type { UsagePeriod } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { featureLabel } from "@agency_hub_core/ui/account";
 
 /** Hub's own lanes, no chatter asked for them. */
 const LANE_LABELS: Readonly<Record<string, string>> = {

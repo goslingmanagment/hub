@@ -4,15 +4,15 @@ import { Link, useLocation } from "react-router";
 import { sumMills } from "@agency_hub_core/shared";
 
 import type { MoneyRevenueMixResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
-import type { ChartSeries } from "@/components/charts/ChartKit";
-import { ChartTable } from "@/components/charts/ChartTable";
-import { usdAxisFormatter } from "@/components/charts/format";
-import { MoneyDelta } from "@/components/money/Delta";
-import { Pagination } from "@/components/shared/Pagination";
+import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
+import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { usdAxisFormatter } from "@agency_hub_core/ui/console/charts/format";
+import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
+import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { formatCount, formatDateTime, formatMills, formatSignedMills } from "@/lib/format";
+import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { formatCount, formatDateTime, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
 
 import { safeOffset } from "./audience-model.js";

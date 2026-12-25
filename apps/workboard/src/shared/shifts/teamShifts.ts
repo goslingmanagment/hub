@@ -24,7 +24,7 @@
  */
 import { shiftIdleText, shiftIdleTitle, shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscowToday, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";

@@ -1,6 +1,6 @@
 import { moscowDayOfMs, normalizeDmMessageText } from "@agency_hub_core/shared";
 import { SHIFT_REVIEW_AI_LOOKBACK_MINUTES, SHIFT_REVIEW_AI_SHARE } from "@agency_hub_core/contracts";
-import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
 import type { ReviewMessage } from "./data.js";
 import { aiButton, aiUnedited, isHi } from "@agency_hub_core/ui/shiftReview";
 

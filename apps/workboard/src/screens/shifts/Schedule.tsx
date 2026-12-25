@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { teamsTodayBuilder } from "@agency_hub_core/shared";
 import { Button, Card, EmptyState, ErrorState, Person, PageLabels, SkeletonText } from "@agency_hub_core/ui";
-import { formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatWeekdayDay } from "@agency_hub_core/look/format";
 import { personOfLogin } from "@agency_hub_core/ui/people/registry";
 import { slotWords } from "@agency_hub_core/ui/people/words";
 import { useTeamPeople } from "@/shared/people";

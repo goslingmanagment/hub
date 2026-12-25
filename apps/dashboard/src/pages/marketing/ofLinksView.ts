@@ -1,6 +1,6 @@
 import { formatUsdFromMills } from "@agency_hub_core/shared";
 import type { OfLink, OfLinksResponse } from "@agency_hub_core/contracts";
-import { formatAgo, formatDate, formatDateTime } from "@/lib/format";
+import { formatAgo, formatDate, formatDateTime } from "@agency_hub_core/look/format";
 
 // «Ссылки OnlyFans»: what the owner reads in each cell of the links table,
 // and the warning lines above it. Pure: the time is a parameter.
@@ -8,7 +8,7 @@ import { formatAgo, formatDate, formatDateTime } from "@/lib/format";
 type OfLinksPage = OfLinksResponse["pages"][number];
 type OfLinksPageKind = OfLinksPage["kinds"][number];
 
-/** «9 сент.», a year only when it is not this one: the console's date (lib/format.ts). */
+/** «9 сент.», a year only when it is not this one: the console's date. */
 export function moscowShortDate(iso: string): string {
   return new Date(iso).getFullYear() === new Date().getFullYear() ? formatDate(iso) : formatDate(iso, { includeYear: true });
 }

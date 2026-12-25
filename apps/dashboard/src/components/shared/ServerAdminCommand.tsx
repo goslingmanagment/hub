@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 
 /** Commands for whoever runs the server, kept out of the owner's way: folded under
  *  «Подробнее», each command with its own copy button. */

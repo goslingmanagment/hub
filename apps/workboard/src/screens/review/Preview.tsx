@@ -11,8 +11,8 @@ import {
 } from "@agency_hub_core/contracts";
 import { platformWord } from "@agency_hub_core/look/words";
 import { Skeleton } from "@agency_hub_core/ui";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
 import { useMe } from "@/shared/useMe";

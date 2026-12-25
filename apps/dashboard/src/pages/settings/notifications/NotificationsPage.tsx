@@ -1,8 +1,8 @@
-import { useNotificationsSettings, useSendTestMessage, useUpdateNotificationsSettings } from "@/api/queries";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { Notice } from "@/components/ui/Notice";
+import { useNotificationsSettings, useSendTestMessage, useUpdateNotificationsSettings } from "@/api/adminNotifications";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { StaleNotice } from "../StaleNotice.js";
 import { AlertsCard } from "./AlertsCard.js";
 import { DailyReportCard } from "./DailyReportCard.js";

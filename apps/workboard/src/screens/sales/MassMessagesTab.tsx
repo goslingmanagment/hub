@@ -14,9 +14,9 @@ import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
-import { formatCount, formatDate, formatMills } from "@agency_hub_core/ui/format";
+import { formatCount, formatDate, formatMills } from "@agency_hub_core/look/format";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useListParams } from "@agency_hub_core/ui/console/listParams";
 
 const LIMIT = 50;

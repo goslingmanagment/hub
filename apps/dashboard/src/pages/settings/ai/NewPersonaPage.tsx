@@ -2,12 +2,12 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import type { AdminAiPersonaCreateBody } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
-import { useAdminCreateAiPersona } from "@/api/queries";
+import { useAdminCreateAiPersona } from "@/api/adminAiPersonas";
 import { Field } from "@/components/shared/Field";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Spinner } from "@/components/ui/Skeleton";
-import { isConflict, isUnknownOutcome } from "../settingsFeedback.js";
+import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
 import { DISPLAY_NAME_MAX, PERSONA_KEY_PATTERN, PersonaFields, useLeaveGuard } from "./PersonaFields.js";
 import { personaRoute } from "./PersonasPage.js";
 

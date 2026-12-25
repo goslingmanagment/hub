@@ -1,7 +1,7 @@
 import { Fragment, memo, useRef, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { RowGlide } from "@agency_hub_core/ui";
-import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ReportNoteLine } from "@/shared/ReportNote";
 import { noteParts } from "@/shared/reportNotes";
 import { reviewAhead } from "@/shared/reviewRead";

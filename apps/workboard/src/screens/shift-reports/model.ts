@@ -5,8 +5,8 @@
  * report, and which cards a state filter keeps. Nothing here is summed.
  */
 import type { TeamShiftReport, TeamShiftReportsResponse } from "@agency_hub_core/contracts";
-import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf } from "@agency_hub_core/look/moscow";
 import { checkWords, noteworthyCheckWords } from "../../shared/reportChecks.js";
 import type { ReportStep } from "../../shared/shifts/ownShifts.js";
 

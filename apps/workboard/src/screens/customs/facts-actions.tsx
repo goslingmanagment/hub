@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { CustomOrderActionBody, CustomOrderDetailResponse } from "@agency_hub_core/contracts";
 import { Button, TextInput, toast } from "@agency_hub_core/ui";
-import { addDays } from "@agency_hub_core/ui/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 import { stepFailure, useAnyCustomStep } from "./data";
 import { fanName, shortDay, todayOf, weekDay, type FactsOrder } from "./facts-words";

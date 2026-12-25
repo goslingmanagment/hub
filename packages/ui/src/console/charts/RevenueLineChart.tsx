@@ -1,6 +1,6 @@
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { sumMills } from "@agency_hub_core/shared";
-import { formatChange, formatMills } from "../../format.js";
+import { formatChange, formatMills } from "@agency_hub_core/look/format";
 import {
   CHART_ANIMATION,
   CHART_MARGIN,

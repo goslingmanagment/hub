@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 import { FileText, PenLine } from "lucide-react";
 import { Modal } from "@agency_hub_core/ui";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
-import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { BackLink, personPath, useBackState, type BackTarget } from "@/shared/links";
 import { All, Head } from "@/shared/ui/ui";
 import { Mix } from "@/shared/ui/Mix";

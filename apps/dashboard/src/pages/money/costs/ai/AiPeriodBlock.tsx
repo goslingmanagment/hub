@@ -1,8 +1,8 @@
 import type { AdminAiSpendResponse } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/shared";
 import { StackedBarChart, type StackedBarChartSeries } from "@/components/shared/StackedBarChart";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
-import { formatAiUsd, formatBusinessDateShort, type UsagePeriod } from "@/lib/format";
+import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { formatAiUsd, formatBusinessDateShort, type UsagePeriod } from "@agency_hub_core/look/format";
 import { anyFeatureLabel, callsWord, sharePct, todayMoscow } from "./aiShared.js";
 
 type Spend = AdminAiSpendResponse;

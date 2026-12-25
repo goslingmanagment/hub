@@ -1,5 +1,5 @@
-import { formatDayRange, formatDuration, formatTimeOfDay, formatWeekdayDay } from "./format.js";
-import { moscowDayOf, shiftReportDay, type MoscowDay } from "./moscow.js";
+import { formatDayRange, formatDuration, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { moscowDayOf, shiftReportDay, type MoscowDay } from "@agency_hub_core/look/moscow";
 
 /**
  * One label and one day of a shift for every screen (spec r3, D12): the journal,

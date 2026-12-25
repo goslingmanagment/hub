@@ -1,6 +1,6 @@
 import type { useDashboardShell } from "@/components/layout/DashboardShellContext";
-import { PLATFORM_WORD } from "@/components/shared/PlatformBadge";
-import { ruPlural } from "@/lib/plural";
+import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { matches, METRICS } from "./report";
 import { FIELDS } from "./fanslyReport";
 

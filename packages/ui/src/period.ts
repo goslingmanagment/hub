@@ -10,8 +10,8 @@
  * No parameter is the current week. Pure functions, no React: the control, the
  * screens and every drill-down link read the same answer.
  */
-import { formatDayRange } from "./format.js";
-import { addDays, daysInRange, isMoscowDay, mondayOf, moscowDayEnd, moscowDayStart, type MoscowDay } from "./moscow.js";
+import { formatDayRange } from "@agency_hub_core/look/format";
+import { addDays, daysInRange, isMoscowDay, mondayOf, moscowDayEnd, moscowDayStart, type MoscowDay } from "@agency_hub_core/look/moscow";
 
 export const PERIOD_DAY_OPTIONS = [14, 30] as const;
 export type PeriodDays = (typeof PERIOD_DAY_OPTIONS)[number];

@@ -2,7 +2,7 @@ import {
   waitingGroupOf, waitingProductOf, waitingSinceOf,
   type Matter, type NotificationsIncidentItem, type WaitingGroupId, type WaitingProductId,
 } from "@agency_hub_core/contracts";
-import { addDays, isMoscowDay, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { addDays, isMoscowDay, moscowDayOf } from "@agency_hub_core/look/moscow";
 
 /** A view of open matters, never a new state of the underlying records. */
 export const INBOX_SECTIONS = ["risk", "decision", "review", "notice", "team"] as const;

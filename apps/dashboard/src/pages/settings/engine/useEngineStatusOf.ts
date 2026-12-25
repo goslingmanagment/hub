@@ -1,4 +1,4 @@
-import { useSyncEnginePages } from "@/api/queries";
+import { useSyncEnginePages } from "@/api/adminSync";
 import { engineStatusState, type EngineStatusState } from "./engineDisplay.js";
 
 /** The engine status of each page by its label (`/api/v1/sync/pages`). */

@@ -13,8 +13,8 @@ import {
   type SourcePick,
 } from "@/components/creator-stats/AudiencePanels";
 import { AUDIENCE_CADENCE, expectedWindow, freshness, sourceLabel } from "@/components/creator-stats/creator-stats-model";
-import { Segmented } from "@/components/ui/Segmented";
-import { PERIOD_LABELS } from "@/lib/period";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/console/period";
 
 import { CardSkeleton, HowCounted, QueryGate, StatsHeader, StatsNotices } from "./StatsScreen.js";
 import { useStatsPage } from "./useStatsPage.js";

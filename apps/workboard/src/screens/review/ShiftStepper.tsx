@@ -2,7 +2,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-rea
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu, Tooltip, type MenuEntry } from "@agency_hub_core/ui";
-import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { reviewAhead } from "@/shared/reviewRead";

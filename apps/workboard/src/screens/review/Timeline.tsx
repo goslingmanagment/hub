@@ -19,8 +19,8 @@ import {
   MessageSquareText,
   MoveHorizontal,
 } from "lucide-react";
-import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useBrush, type Brush } from "./useBrush";
 import { moving, tempoFall, type Filter } from "./conversation";
 import type { Pulse, Shift } from "./types";

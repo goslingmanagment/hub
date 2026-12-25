@@ -12,8 +12,8 @@ import type {
   OfapiCollectionSettings,
   OfapiCollectionSnapshot,
 } from "@/api/adminOfapiCollection";
-import { formatBytes, formatDateTime } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatBytes, formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { categoryLabel, modeLabel, noScheduledReadsState } from "./collectionCopyRu.js";
 
 // Type-only dependency on the api module: the root tests mock that module's

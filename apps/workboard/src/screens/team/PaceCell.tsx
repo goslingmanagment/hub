@@ -1,7 +1,7 @@
 import type { PaceCounts } from "@agency_hub_core/shared";
 import { Tooltip } from "@agency_hub_core/ui";
-import { formatCount, formatDuration } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatDuration } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { formatPace, shiftPace } from "@/shared/metrics";
 
 /** The same rate and its underlying counts for one shift or the whole period. */

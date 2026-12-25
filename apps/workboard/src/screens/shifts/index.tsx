@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Notice } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
-import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
+import { formatDay, formatDayRange } from "@agency_hub_core/look/format";
+import { addDays, daysInRange } from "@agency_hub_core/look/moscow";
 import { PeriodSales } from "@/shared/sales/PeriodSales";
 import { usePeriodSales } from "@/shared/sales/usePeriodSales";
 import { ScreenHeader } from "@/shared/ScreenHeader";

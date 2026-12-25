@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { AccountShiftJournalResponse, AccountShiftLiveResponse } from "@agency_hub_core/contracts";
 import { accountShiftJournalBuilder, accountShiftLiveBuilder, type WbAccountShiftJournalQuery, type WbBuilder } from "@agency_hub_core/shared";
-import { addDays, moscowDayEnd } from "@agency_hub_core/ui/moscow";
+import { addDays, moscowDayEnd } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "./hub";
 import { useAnswer } from "./rows/useBuilt";

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
-import { formatMills } from "../../format.js";
+import { formatMills } from "@agency_hub_core/look/format";
 import { ChartTooltipCard, activeDot, chartGridProps, lineCursor, type ChartSeries } from "./ChartKit.js";
 import { usdAxisFormatter } from "./format.js";
 import { evenTickIndices, linearTicks, tickBudget } from "./scale.js";

@@ -1,8 +1,8 @@
 import { ArrowDown, ChevronDown, ChevronUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconButton, SidePanel, Tooltip, cx } from "@agency_hub_core/ui";
-import { formatCount, formatPercent, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatCount, formatPercent, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { REPLY_NORM_SECONDS, plainAiText, waitText } from "@agency_hub_core/ui/shiftReview";
 import type { ReviewMessage, ReviewTranscript } from "./data.js";
 import { MARK_WORDS, ORIGIN_TITLES, OWN_CAVEAT, buttonWord, featureWord, momentText, originOf, originSentence, plainText, wordDiff, type DiffPart } from "./words.js";

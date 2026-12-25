@@ -4,8 +4,8 @@ import {
   type ClientSendCustodyResolveBody,
 } from "@agency_hub_core/contracts";
 import { platformWord } from "@agency_hub_core/look/words";
-import { formatDateTime } from "./format.js";
-import { ruPlural } from "./plural.js";
+import { formatDateTime } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 /**
  * A held send of the chat extension and its manual resolve, as words and a

@@ -1,8 +1,8 @@
 import { Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, CircleHelp } from "lucide-react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router";
-import { useAuthMe } from "@/api/queries";
-import { Notice } from "@/components/ui/Notice";
+import { useAuthMe } from "@/api/auth";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { SectionTabs, type SectionTabItem } from "@/components/ui/SectionTabs";
 import { ScreenFrameContext, type ScreenFrame as ScreenFrameValue } from "@/components/ui/screenFrame";
 import {
@@ -24,7 +24,7 @@ import { workboardHere } from "@/lib/navigation";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { PageScopeGate } from "./PageScopeGate.js";
 import { PageFilterChip } from "./PageFilterChip.js";
-import { PeriodControl, PeriodMissingNote } from "./PeriodControl.js";
+import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import { usePageFilter, usePageFilterSync } from "./usePageFilter.js";
 import { ScreenWithHistory, useListCrumb } from "./ListHistory.js";
 

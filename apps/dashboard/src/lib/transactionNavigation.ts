@@ -4,7 +4,7 @@ import {
   type CrossPageTransactionListResponse,
 } from "@agency_hub_core/contracts";
 import { businessDateToUtcStart, nextBusinessDate, resolveRevenuePeriodBoundsForPlatform, type Platform } from "@agency_hub_core/shared";
-import type { PeriodOption } from "@/stores/periodStore";
+import type { PeriodOption } from "@agency_hub_core/ui/console/periodStore";
 
 /** The date picker includes its last Moscow day. The transaction read takes [from, to). */
 export function inclusiveTransactionWindow(first: string, last: string) {

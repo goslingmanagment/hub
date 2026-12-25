@@ -11,12 +11,12 @@ import {
   usePageBrowserLoginStep,
   useStartPageBrowserLogin,
   useTurnPublishingOn,
-} from "@/api/queries";
+} from "@/api/pageBrowser";
 import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Skeleton, Spinner } from "@/components/ui/Skeleton";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { decodeRouteSegment } from "@/lib/navigation";
 import { Card, Chip, LiveScreenshot, LoginForm, OpenLoginDialog } from "./loginParts.js";
 import { browserProblemDetail, loginViewOf, stepProblemText, type LoginView } from "./pageBrowserLoginView.js";

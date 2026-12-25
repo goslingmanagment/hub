@@ -24,10 +24,10 @@ import {
   type ChartSeries,
   type ChartTooltipRenderProps,
   edgeAnchoredTick,
-} from "@/components/charts/ChartKit";
-import { countAxisLabel } from "@/components/charts/format";
-import { evenTickIndices, linearTicks, niceStep } from "@/components/charts/scale";
-import { formatCount } from "@/lib/format";
+} from "@agency_hub_core/ui/console/charts/ChartKit";
+import { countAxisLabel } from "@agency_hub_core/ui/console/charts/format";
+import { evenTickIndices, linearTicks, niceStep } from "@agency_hub_core/ui/console/charts/scale";
+import { formatCount } from "@agency_hub_core/look/format";
 
 import { formatStatsDay, formatStatsHour, type DayPoint } from "./creator-stats-model.js";
 

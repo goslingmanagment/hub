@@ -1,5 +1,5 @@
 import { ChartNoAxesCombined, ChevronRight } from "lucide-react";
-import { formatCount } from "@/lib/format";
+import { formatCount } from "@agency_hub_core/look/format";
 import { clearFilters } from "./Period";
 import { Amount, type ReportProps } from "./MetricStrip";
 import { FullSource, LinkList, linksCount } from "./elements";

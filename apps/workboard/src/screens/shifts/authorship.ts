@@ -3,7 +3,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 
 /** The longest window `teamAuthorship` reads (Moscow days). */

@@ -1,6 +1,6 @@
 import { sumMills } from "@agency_hub_core/shared";
 import { businessDateRange } from "@agency_hub_core/ui/console/charts/scale";
-import type { RevenueLinePoint } from "../components/charts/RevenueLineChart.js";
+import type { RevenueLinePoint } from "@agency_hub_core/ui/console/charts/RevenueLineChart";
 import { businessDayOf, lastBusinessDayOf, type RevenueWindow } from "./revenueWindow.js";
 
 type Series = ReadonlyArray<{ businessDate: string; netAmountMills: number }>;

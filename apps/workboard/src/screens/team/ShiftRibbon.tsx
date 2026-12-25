@@ -1,8 +1,8 @@
 import { memo, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Money, PageLabels, Tooltip, type ScreenRect } from "@agency_hub_core/ui";
-import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath } from "@/shared/links";
 import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_LABEL, shiftPace } from "@/shared/metrics";

@@ -1,7 +1,7 @@
 import type { SyncDiagnosis } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { getDiagnosisHeadline } from "@/pages/settings/sync/syncBlockDisplay";
 
 const HEADLINES: Readonly<Record<string, string>> = {

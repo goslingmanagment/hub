@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { useOfLinkChannels, useOfLinks } from "@/api/ofLinks";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { scopedTraffic } from "@/lib/trafficNavigation";
 import { KernelApiError } from "@/api/sdk";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@/components/ui/Segmented";
-import { formatMills } from "@/lib/format";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { formatMills } from "@agency_hub_core/look/format";
 import { SOURCE_PAYMENTS_SHOWN, sourceChart, sourcePageView, sourceRange, SOURCE_WEEKS, type SourceMetric, type SourcePageView } from "./sourceView.js";
 import { WeeksChart } from "./WeeksChart.js";
 

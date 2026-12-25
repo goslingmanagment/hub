@@ -1,7 +1,7 @@
 import type { AccountPay, AccountPayResponse } from "@agency_hub_core/contracts";
 import { accountPayBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { shiftReportDay, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { shiftReportDay, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { MyShiftRow } from "@/shared/shifts/ownShifts";

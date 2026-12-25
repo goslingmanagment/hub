@@ -5,7 +5,7 @@ import { cx } from "./cx.js";
 import { Money } from "./Money.js";
 import { Skeleton } from "./Skeleton.js";
 import { useAnchoredPosition, useDismiss } from "./popover.js";
-import { formatDateTime } from "../format.js";
+import { formatDateTime } from "@agency_hub_core/look/format";
 import { saleReversalBadge } from "../reversals.js";
 
 /**

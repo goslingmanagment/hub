@@ -1,7 +1,7 @@
 import type { OfLinkFansResponse } from "@agency_hub_core/contracts";
-import { moscowDayOf, type MoscowDay } from "@agency_hub_core/ui/moscow";
-import { formatMills } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatMills } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { workboardHref } from "@/lib/workboard";
 import { dayMonth, fansWord } from "./trafficDays.js";
 

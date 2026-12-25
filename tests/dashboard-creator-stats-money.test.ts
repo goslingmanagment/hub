@@ -9,7 +9,7 @@ import {
   REFUND_KEY,
   OTHER_KEY,
 } from "../apps/dashboard/src/components/creator-stats/creator-stats-money.ts";
-import { businessDateRange } from "../apps/dashboard/src/components/charts/scale.ts";
+import { businessDateRange } from "@agency_hub_core/ui/console/charts/scale";
 import {
   NOW,
   TODAY,

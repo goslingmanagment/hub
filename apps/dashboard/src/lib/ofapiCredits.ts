@@ -1,5 +1,5 @@
 import { formatUsdFromMills, microUsdFromDbInt, microUsdToMills } from "@agency_hub_core/shared";
-import { ruPlural } from "@/lib/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 
 // OnlyFans API credits in words: one version for Деньги → Расходы → OnlyFans API
 // and Система → OnlyFans API.

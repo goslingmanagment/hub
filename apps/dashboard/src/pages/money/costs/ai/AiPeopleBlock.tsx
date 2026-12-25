@@ -5,12 +5,12 @@ import type { AdminAiChatterLimit, AdminAiSpendResponse, AdminChatterUsageRespon
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
 import { useAdminChatterUsage } from "@/api/adminUsage";
 import { AppLink } from "@/components/shared/AppLink";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { Notice } from "@/components/ui/Notice";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatAiUsd, formatCount, formatDateTime, formatDuration } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
-import { AI_LIMIT_STATUS } from "@/lib/statusWords";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatAiUsd, formatCount, formatDateTime, formatDuration } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/console/statusWords";
 import { ROLE_WORD, anyFeatureLabel, callsWord, compact, sharePct, todayMoscow } from "./aiShared.js";
 import { personHref } from "@/lib/workboard";
 

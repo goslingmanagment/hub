@@ -1,4 +1,7 @@
+import { readdirSync } from "node:fs";
+
 import js from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 import tsParser from "@typescript-eslint/parser";
 
@@ -156,6 +159,17 @@ const moduleDoorPattern = {
   message: "Import a module only through its modules/<name>/index.ts.",
 };
 
+// The web: an app never reaches into the other one, packages/ui into neither, and a Workboard screen into another
+// screen. What two of them need lives in packages/ui or in apps/workboard/src/shared.
+const webFiles = ["apps/{dashboard,workboard}/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"];
+const workboardScreens = readdirSync(new URL("apps/workboard/src/screens", import.meta.url));
+const appPattern = { regex: "(?:^|/)(?:dashboard|workboard)/src/", message: "An app's own code: what both apps need lives in packages/ui." };
+const screenPattern = (names) => ({
+  regex: `^(?:@/screens|(?:\\.\\./)+(?:screens/)?)/?(?:${names.join("|")})(?:/|$)`,
+  message: "Another screen's own code: what two screens need lives in apps/workboard/src/shared.",
+});
+const webImports = (...patterns) => ({ "no-restricted-imports": ["error", { patterns: [appPattern, ...patterns] }] });
+
 export default tseslint.config(
   {
     ignores: [
@@ -301,7 +315,7 @@ export default tseslint.config(
   },
   {
     // The rest of the code that shows or sends money (the block above takes the .ts of the runtime and the packages).
-    files: ["apps/{dashboard,workboard}/src/**/*.{ts,tsx}", "{apps/runtime,packages/*}/src/**/*.tsx"],
+    files: ["apps/{dashboard,workboard}/src/**/*.{ts,tsx}", "{apps/runtime,packages/*}/src/**/*.tsx", "packages/demo/*.ts"],
     ignores: ["**/*.test.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", rawMillsRestriction] },
   },
@@ -417,6 +431,16 @@ export default tseslint.config(
       }],
     },
   },
+  {
+    files: webFiles,
+    plugins: { "react-hooks": reactHooks },
+    rules: { "react-hooks/rules-of-hooks": "error", ...webImports() },
+  },
+  { files: ["apps/workboard/src/shared/**/*.{ts,tsx}"], rules: webImports(screenPattern(workboardScreens)) },
+  ...workboardScreens.map((screen) => ({
+    files: [`apps/workboard/src/screens/${screen}/**/*.{ts,tsx}`],
+    rules: webImports(screenPattern(workboardScreens.filter((other) => other !== screen))),
+  })),
   {
     // One connection report on the screen, copied whole into ChatGoose Doctor's own build
     // (tools/connection-doctor/ui/scripts/sync-report.mjs), where neither Hub's packages nor its router exist. And every

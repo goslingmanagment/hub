@@ -1,8 +1,8 @@
 import type { JournalStats, KernelOperationResponse } from "@agency_hub_core/contracts";
 import { Card, Hint, Money, Skeleton, Tooltip } from "@agency_hub_core/ui";
-import { formatCount, formatDuration, formatMills, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatCount, formatDuration, formatMills, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { KINDS, KIND_OF, capitalized, shareOf, shareText } from "@agency_hub_core/ui/people/words";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { SaleKinds, TopFans } from "@/shared/SalesParts";
 import { Tiles, TilesSkeleton, type Tile } from "@/shared/Tiles";
 import { KIND_SHORT } from "@/shared/shifts/ownShifts";

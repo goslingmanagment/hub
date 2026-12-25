@@ -13,12 +13,12 @@ import {
   xAxisProps,
   yAxisProps,
   type ChartTooltipRenderProps,
-} from "@/components/charts/ChartKit";
-import { evenTickIndices, linearTicks } from "@/components/charts/scale";
-import { formatBusinessDateShort, formatDateTime } from "@/lib/format";
+} from "@agency_hub_core/ui/console/charts/ChartKit";
+import { evenTickIndices, linearTicks } from "@agency_hub_core/ui/console/charts/scale";
+import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
 import { credits, creditsToUsd, creditsWord, fmtCredits, operationLabel } from "@/lib/ofapiCredits";
-import { ruPlural } from "@/lib/plural";
-import type { OfapiStatus } from "@/lib/statusWords";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import type { OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
 
 export const LEDGER_PAGE_SIZE = 50;
 export const CHART_DAYS = 30;

@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { Duration, Money, PageLabels, Skeleton, StatusDot, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatMills } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatMills } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
 import { shiftDurationHint, shiftWhen, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath, useRowBackState } from "@/shared/links";

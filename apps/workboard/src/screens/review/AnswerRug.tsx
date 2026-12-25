@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { secs } from "@/shared/format";
 import { medianPair, minuteOf, type Moment } from "./conversation";
 import type { Pulse } from "./types";

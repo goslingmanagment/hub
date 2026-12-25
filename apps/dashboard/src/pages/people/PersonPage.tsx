@@ -10,7 +10,7 @@ import { whenWords } from "@agency_hub_core/ui/people/when";
 import { HUB_PERSON_TABS, hubPersonPath, teamPersonHref, type HubPersonTab } from "@agency_hub_core/contracts";
 import { lastSeenOf, slotSummary, liveLogins, personOfLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { TeamRolesCard } from "@agency_hub_core/ui/people/TeamRoles";
-import { formatDay } from "@agency_hub_core/ui/format";
+import { formatDay } from "@agency_hub_core/look/format";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { workboardHere } from "@/lib/navigation";
 import { SaleTelegramCard } from "./SaleTelegramCard";

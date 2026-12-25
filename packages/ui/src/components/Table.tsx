@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight } from "lucide-react";
 import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { Link, useHref, useNavigate } from "react-router";
-import { ruPlural } from "../plural.js";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { cx } from "./cx.js";
 import type { LinkIntent } from "./intent.js";
 import { RowGlide } from "./rowGlide.js";

@@ -5,13 +5,13 @@
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import { useOfapiStatusQuery } from "@/api/waiting";
 import type { PageFreshness } from "@/components/ui/PageHeader";
-import { Notice } from "@/components/ui/Notice";
-import { formatDateTime, formatAgo, formatMomentAgo } from "@/lib/format";
-import { OFAPI_OFF_REASON, ofapiWriteBlock, type OfapiStatus } from "@/lib/statusWords";
-import { platformName } from "@/lib/platformUrls";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { formatDateTime, formatAgo, formatMomentAgo } from "@agency_hub_core/look/format";
+import { OFAPI_OFF_REASON, ofapiWriteBlock, type OfapiStatus } from "@agency_hub_core/ui/console/statusWords";
+import { platformWord as platformName } from "@agency_hub_core/look/words";
 
 /** The session's role; «» while it is unknown. */
 export function useRole(): string {

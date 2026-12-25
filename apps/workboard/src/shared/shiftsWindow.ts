@@ -1,5 +1,5 @@
 import { CHATTER_STATS_MAX_DAYS } from "@agency_hub_core/contracts";
-import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { addDays, daysInRange, type MoscowDay } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 
 /**

@@ -1,5 +1,5 @@
 import { SHIFT_REVIEW_REPLY_NORM_SECONDS } from "@agency_hub_core/contracts";
-import { formatDuration } from "./format.js";
+import { formatDuration } from "@agency_hub_core/look/format";
 
 /** The reply norm is a band, «5-10 минут» (owner, 2026-11-07): its lower end and its upper one, past which a wait is long. */
 export const REPLY_FAST_SECONDS = 5 * 60;

@@ -1,7 +1,7 @@
 import type { AdminSyncBlockResponse, SyncBlockStatus } from "@agency_hub_core/contracts";
 
-import { ruPlural } from "@/lib/plural";
-import { COLLECTION_STATUS, type StatusWord } from "@/lib/statusWords";
+import { ruPlural } from "@agency_hub_core/look/plural";
+import { COLLECTION_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 
 import { SYNC_BLOCK_LABELS, SYNC_LEVER_LABELS, syncStreamLabel } from "../sync/syncVocabulary.js";
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { MonitorSmartphone } from "lucide-react";
 import type { PageBrowserLoginStepResponse } from "@agency_hub_core/contracts";
 
-import type { PageBrowserLoginStep } from "@/api/queries";
+import type { PageBrowserLoginStep } from "@/api/pageBrowser";
 import { loginChipOf, wantsCode, wantsEmailCode, type LoginView, type Tone } from "./pageBrowserLoginView.js";
 
 // The parts of the login form of a server browser (Project Browser PR 15),

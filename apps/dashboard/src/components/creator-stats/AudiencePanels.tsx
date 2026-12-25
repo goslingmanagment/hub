@@ -2,11 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Search } from "lucide-react";
 
-import { ChartTable } from "@/components/charts/ChartTable";
+import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { ShareBar } from "@/components/charts/ShareBar";
-import { Pagination } from "@/components/shared/Pagination";
-import { Segmented } from "@/components/ui/Segmented";
-import { formatCount, formatMills, formatPercent } from "@/lib/format";
+import { Pagination } from "@agency_hub_core/ui/console/Pagination";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { formatCount, formatMills, formatPercent } from "@agency_hub_core/look/format";
 import { buildPageSectionRoute } from "@/lib/navigation";
 
 import { DayChart } from "./DayChart.js";

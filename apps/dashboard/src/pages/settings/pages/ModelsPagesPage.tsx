@@ -2,34 +2,28 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { Plus } from "lucide-react";
 import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
-import {
-  useAdminConnections,
-  useAdminForbiddenWords,
-  useAdminModels,
-  useAdminPages,
-  useAdminReorderModels,
-  useAdminUsers,
-  useSyncEnginePages,
-  useSyncOverview,
-} from "@/api/queries";
+import { useAdminConnections, useSyncEnginePages, useSyncOverview } from "@/api/adminSync";
+import { useAdminForbiddenWords } from "@/api/forbiddenWords";
+import { useAdminModels, useAdminPages, useAdminReorderModels } from "@/api/adminPages";
+import { useAdminUsers } from "@/api/adminUsers";
 import { useOfapiStatusQuery } from "@/api/waiting";
 import { useListState } from "@/components/layout/ListHistory";
-import { staleDataText } from "@/components/shared/QueryNotice";
-import { StatusPanel } from "@/components/shared/StatusPanel";
-import { Disclosure } from "@/components/ui/Disclosure";
+import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
+import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@/components/ui/Notice";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@/components/ui/Segmented";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { buildPageSectionRoute } from "@/lib/navigation";
 import { engineStatusState } from "../engine/engineDisplay.js";
 import { CreateModelModal } from "../CreateModelModal.js";
 import { CreatePageModal } from "../CreatePageModal.js";
 import { EditModelModal } from "../EditModelModal.js";
 import { EditPageModal } from "../EditPageModal.js";
-import { toastError } from "../settingsFeedback.js";
+import { toastError } from "@agency_hub_core/ui/console/settingsFeedback";
 import { AddPageWindow } from "./AddPageWindow.js";
 import { ForbiddenWordsWindow } from "./ForbiddenWordsWindow.js";
 import { ModelCard } from "./ModelCard.js";

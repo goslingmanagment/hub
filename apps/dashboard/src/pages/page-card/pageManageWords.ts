@@ -1,6 +1,6 @@
 import type { PageChangeSetWire, PageChangeWire } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@/api/sdk";
-import { UNKNOWN_OUTCOME, isUnknownOutcome } from "@/pages/settings/settingsFeedback";
+import { UNKNOWN_OUTCOME, isUnknownOutcome } from "@agency_hub_core/ui/console/settingsFeedback";
 
 /** «Управление страницей»: the screen's words for what Hub's page management says in codes. */
 

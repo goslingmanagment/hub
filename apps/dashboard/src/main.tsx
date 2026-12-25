@@ -7,7 +7,7 @@ import { App } from "./App.js";
 import { prefetchPages } from "./api/pages.js";
 import { queryClient } from "./lib/queryClient.js";
 import { withoutBeta } from "./lib/redirects.js";
-import { useThemeStore } from "./lib/theme.js";
+import { useThemeStore } from "@agency_hub_core/ui/theme";
 import { applySiteTitle } from "./lib/sites.js";
 import "./globals.css";
 

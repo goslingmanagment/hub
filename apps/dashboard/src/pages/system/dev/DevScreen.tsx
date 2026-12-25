@@ -1,4 +1,4 @@
-import { PeriodControl } from "@/components/layout/PeriodControl";
+import { PeriodControl } from "@agency_hub_core/ui/console/PeriodControl";
 import { ScreenSections } from "@/components/layout/ScreenSections";
 import { ConfigurationTab } from "@/pages/settings/ConfigurationTab";
 

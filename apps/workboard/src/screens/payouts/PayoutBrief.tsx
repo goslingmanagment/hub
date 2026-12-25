@@ -7,9 +7,9 @@ import type {
   TeamLedgerPayoutPrepareResponse,
   TeamLedgerPayoutSaleBlocker,
 } from "@agency_hub_core/contracts";
-import { moscowToday } from "@agency_hub_core/ui/moscow";
+import { moscowToday } from "@agency_hub_core/look/moscow";
 import { Button, Money, Notice, Skeleton, Table, Tooltip, type Column } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
+import { formatDay, formatDayRange } from "@agency_hub_core/look/format";
 import { ChargebackDecisionList } from "@/shared/chargebacks/ChargebackDecisionCard";
 import { copyAndSay } from "@/shared/copy";
 import { useOwnerCard } from "@/shared/ownerCard";

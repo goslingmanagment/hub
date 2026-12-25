@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { Button, cx, IconButton } from "@agency_hub_core/ui";
-import { addDays, mondayOf } from "@agency_hub_core/ui/moscow";
+import { addDays, mondayOf } from "@agency_hub_core/look/moscow";
 import { useQuickStep } from "./facts-actions";
 import { CF_EASE, prefersReducedMotion } from "./facts-motion";
 import { OrderList, type CardView } from "./facts-row";

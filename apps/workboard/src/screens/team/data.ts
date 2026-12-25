@@ -35,7 +35,7 @@ import { useMemo } from "react";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { teamPeopleSummaryBuilder, teamPersonSalesBuilder, teamPersonShiftsBuilder, type PaceCounts, type PersonShifts } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { kernel } from "@/shared/hub";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";

@@ -1,7 +1,7 @@
 import type { StatsCoverageResponse } from "@agency_hub_core/contracts";
 
-import { formatCount } from "@/lib/format";
-import { ruPlural } from "@/lib/plural";
+import { formatCount } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { AnalyticsPanelState } from "@/pages/analytics-query-state";
 import { engineReadingState, engineReadingTone, READING_STATE_WORDS } from "@/pages/settings/engine/engineDisplay";
 

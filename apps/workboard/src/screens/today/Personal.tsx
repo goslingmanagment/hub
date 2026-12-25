@@ -12,9 +12,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ErrorState, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
-import { formatDayRange, formatDuration } from "@agency_hub_core/ui/format";
-import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDayRange, formatDuration } from "@agency_hub_core/look/format";
+import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { useMe } from "@/shared/useMe";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { shiftPath, useBackState } from "@/shared/links";

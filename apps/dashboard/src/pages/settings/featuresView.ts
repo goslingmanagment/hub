@@ -1,5 +1,5 @@
 import type { ConfigItem, ConfigViewResponse } from "@agency_hub_core/contracts";
-import { FEATURE_STATUS, type StatusWord } from "@/lib/statusWords";
+import { FEATURE_STATUS, type StatusWord } from "@agency_hub_core/ui/console/statusWords";
 import type { HubFeature } from "./featureCatalog.js";
 
 export type FeatureState = { kind: "on" | "off" | "limited" | "unknown" | "pending" | "unavailable"; label: string; detail: string };
@@ -52,7 +52,7 @@ function reportedValue(item: ConfigItem, expectedRoles: string[]): string | numb
 /** The one status a feature row shows: the applied state, unless it disagrees
  *  with the catalog's advice — then the advice speaks and the state becomes the
  *  second line. Never a claim about usage or business effect. The words are the
- *  dictionary's (lib/statusWords.ts, `FEATURE_STATUS`). */
+ *  dictionary's (`FEATURE_STATUS`). */
 export interface FeatureStatus { word: StatusWord; note: string | null }
 
 /** The advice in short, at the head of the opened row. */

@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { startTransition, useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { addDays, mondayOf, type MoscowDay } from "../moscow.js";
+import { addDays, mondayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { PERIOD_MAX_DAYS, resolvePeriod, stepWeek, type PeriodSpec } from "../period.js";
 import { Button } from "./Button.js";
 import { useFocusScope } from "./focus.js";

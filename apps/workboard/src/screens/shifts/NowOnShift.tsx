@@ -1,9 +1,9 @@
 import { ChevronRight } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { Card, Count, Money, Person, Section, Skeleton, TimeMsk, Tooltip } from "@agency_hub_core/ui";
-import { formatDay, formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatDay, formatTimeOfDay } from "@agency_hub_core/look/format";
+import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/look/moscow";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
 import { shiftPath, useBackState } from "@/shared/links";
 import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL, extensionSendsWord } from "@/shared/metrics";

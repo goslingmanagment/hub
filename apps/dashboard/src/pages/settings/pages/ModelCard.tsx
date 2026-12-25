@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { AssignedPage } from "@agency_hub_core/contracts";
 import { Initials } from "@/components/ui/Initials";
-import { RowMenu } from "@/components/ui/RowMenu";
+import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import type { PageCollection } from "./pageCollection.js";
 import { PageRow, type PageWorker } from "./PageRow.js";
 import { pagesCount, type ModelGroup } from "./pagesView.js";

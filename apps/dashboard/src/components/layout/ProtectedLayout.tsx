@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
-import { useAuthMe, usePages } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
+import { usePages } from "@/api/pages";
 import { KernelApiError } from "@/api/sdk";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
-import { QueryNotice } from "@/components/shared/QueryNotice";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { CABINET_PATH, buildLoginRoute, contentopsExit, hasHub, leavesTheConsole, opensContentopsOnly, workboardExit } from "@/lib/navigation";
 import { isChatterSite } from "@/lib/sites";
 import { LeaveForWorkboard } from "@/routes/ToWorkboard";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, Navigate, useSearchParams } from "react-router";
 import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
-import { useLogin, useAuthMe } from "@/api/queries";
+import { useLogin, useAuthMe } from "@/api/auth";
 import { KernelApiError } from "@/api/sdk";
 import { afterSignIn, contentopsExit, hasHub, opensContentopsOnly, isSigninContinuation, leavesTheConsole, resolveLoginReturnPath, resolveRoleHome, silentSignInTry, workboardExit, workboardHere } from "@/lib/navigation";
 import { isChatterSite, isConsoleSite } from "@/lib/sites";

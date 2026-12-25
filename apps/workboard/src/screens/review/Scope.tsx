@@ -20,8 +20,8 @@ import {
   Link2,
   Check,
 } from "lucide-react";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { Pulse, Shift } from "./types";
 import { windowStats, type Range } from "./Timeline";
 import { useWorkspace } from "./Workspace";

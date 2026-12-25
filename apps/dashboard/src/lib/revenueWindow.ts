@@ -1,6 +1,6 @@
 import type { PlatformRevenueWindow } from "@agency_hub_core/contracts";
 import { BUSINESS_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
-import { formatWindowRange } from "./format.js";
+import { formatWindowRange } from "@agency_hub_core/look/format";
 
 /**
  * The words of a revenue report's window (design/screens/home-money.md, «Даты»). The

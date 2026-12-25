@@ -4,16 +4,16 @@ import { pathSegment } from "@agency_hub_core/ui/path";
 import { useAgentReports } from "@/api/reports";
 import { useListState } from "@/components/layout/ListHistory";
 import { AGENT_REPORT_SECTION_WORD, reportFreshness } from "@/components/shared/AgentReportCard";
-import { QueryNotice } from "@/components/shared/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@/components/ui/Segmented";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatMomentAgo } from "@/lib/format";
-import { isPlainRowClick } from "@/lib/rowClick";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { formatMomentAgo } from "@agency_hub_core/look/format";
+import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 
 /**
  * Система → Отчёты агентов: every page an agent published, with when it last

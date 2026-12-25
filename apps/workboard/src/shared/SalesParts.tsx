@@ -1,6 +1,6 @@
 import { Fan, Money, PageLabel } from "@agency_hub_core/ui";
 import { KIND_OF, shareOf, shareText, type SaleKind } from "@agency_hub_core/ui/people/words";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import "./sales-parts.css";
 
 /**

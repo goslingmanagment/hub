@@ -17,8 +17,8 @@ import {
   CircleCheck,
 } from "lucide-react";
 import { platformWord } from "@agency_hub_core/look/words";
-import { formatTimeOfDay } from "@agency_hub_core/ui/format";
-import { ruPlural } from "@agency_hub_core/ui/plural";
+import { formatTimeOfDay } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import type { Pulse, Shift } from "./types";
 import {
   fanLabel,

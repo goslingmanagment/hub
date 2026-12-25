@@ -1,9 +1,9 @@
 import { Link } from "react-router";
 
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { formatCount, formatMills, formatSignedMills } from "@/lib/format";
-import { FANSLY_RECONCILIATION_STATUS } from "@/lib/statusWords";
+import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { formatCount, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
+import { FANSLY_RECONCILIATION_STATUS } from "@agency_hub_core/ui/console/statusWords";
 
 import { Parts } from "./StatsCard.js";
 import type { CheckState, RefundState } from "./creator-stats-money.js";

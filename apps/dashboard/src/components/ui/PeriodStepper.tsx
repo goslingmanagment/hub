@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { shiftAnchor, usageDateLabel, type UsagePeriod } from "@/lib/format";
+import { shiftAnchor, usageDateLabel, type UsagePeriod } from "@agency_hub_core/look/format";
 
 /**
  * The arrows of a screen whose time is a place on a calendar, not a window from now:

@@ -13,8 +13,7 @@ Hub's look as data, without React or the DOM: one source for every product of th
 
 ## Who reads it
 
-- **Console and Workboard**: through `@agency_hub_core/ui/format`, `/plural`, `/moscow` (re-exports) and the
-  generated CSS copies. Nothing visible depends on where the code lives.
+- **Hub and Workboard**: `@agency_hub_core/look/format`, `/plural`, `/moscow`, `/words`, and the generated CSS copies.
 - **Runtime**: `@agency_hub_core/look` for the words and formats of its Telegram messages.
 - **Other repositories** (chat-extension, ContentOps, TaskIndex): a compiled copy, never the source:
 

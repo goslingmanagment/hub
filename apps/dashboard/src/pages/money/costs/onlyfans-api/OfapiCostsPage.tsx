@@ -2,22 +2,22 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { X } from "lucide-react";
-import { useAuthMe } from "@/api/queries";
+import { useAuthMe } from "@/api/auth";
 import { downloadOfapiCreditsLedgerCsv, useAdminOfapiCreditsDaily, useAdminOfapiCreditsLedger, useAdminOfapiCreditsSummary } from "@/api/adminOfapiCredits";
 import { useOfapiStatusQuery } from "@/api/waiting";
-import { Pagination } from "@/components/shared/Pagination";
-import { QueryNotice } from "@/components/shared/QueryNotice";
+import { Pagination } from "@agency_hub_core/ui/console/Pagination";
+import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
-import { Disclosure } from "@/components/ui/Disclosure";
-import { Notice } from "@/components/ui/Notice";
+import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { Segmented } from "@/components/ui/Segmented";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
+import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { failureKindLabel } from "@/lib/failures";
-import { formatBusinessDateShort, formatDateTime, formatDayRange, formatMills } from "@/lib/format";
+import { formatBusinessDateShort, formatDateTime, formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import {
   BREAKDOWN_DAYS,
   BalanceChart,

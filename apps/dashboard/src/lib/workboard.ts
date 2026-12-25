@@ -12,11 +12,11 @@
  * the console's name through the hand-off to the team's (navigation.ts
  * `workboardHere`; Hub's server redirects such an address there too).
  */
-import { addDays, isMoscowDay, moscowToday, type MoscowDay } from "@agency_hub_core/ui/moscow";
+import { addDays, isMoscowDay, moscowToday, type MoscowDay } from "@agency_hub_core/look/moscow";
 import { decodedPath } from "@agency_hub_core/ui/path";
 import { hubPersonPath, type HubPersonTab } from "@agency_hub_core/contracts";
 import { WORKBOARD_PATH } from "@agency_hub_core/ui/screens";
-import { ALL_PAGES_PARAM } from "./pageParam.js";
+import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/console/pageParam";
 
 /** Workboard's address on its name: its Vite `base` (apps/workboard/src/base.ts). */
 export const WORKBOARD_HREF = WORKBOARD_PATH;
