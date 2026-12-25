@@ -705,6 +705,26 @@ function GroupRow(props: { group: CategoryGroup; paused: boolean; columns: numbe
   );
 }
 
+/** The one door to a paid one-off job: shut while the API is off or unknown, wherever it stands. */
+function CreateJobButton(props: { paused: boolean; className?: string; onCreateJob: () => void }) {
+  const blocked = useBlocked();
+  return (
+    <Button
+      size="sm"
+      className={props.className}
+      disabled={props.paused || blocked !== null}
+      title={blocked ?? undefined}
+      onClick={(event) => {
+        // It also stands in a row that opens on a click.
+        event.stopPropagation();
+        props.onCreateJob();
+      }}
+    >
+      Создать задачу…
+    </Button>
+  );
+}
+
 function CategoryRow(props: {
   snapshot: OfapiCollectionSnapshot;
   scope: CollectionScope;
@@ -744,17 +764,7 @@ function CategoryRow(props: {
       {view.entry.id === "vault_files"
         ? <LinkButton size="sm" to="/system/onlyfans-api#media" onClick={(event) => event.stopPropagation()}>Загрузить свой файл…</LinkButton>
         : (
-          <Button
-            size="sm"
-            disabled={snapshot.backgroundPaused || blocked !== null}
-            title={blocked ?? undefined}
-            onClick={(event) => {
-              event.stopPropagation();
-              props.onCreateJob();
-            }}
-          >
-            Создать задачу…
-          </Button>
+          <CreateJobButton paused={snapshot.backgroundPaused} onCreateJob={props.onCreateJob} />
         )}
       <div className="cell-second">
         {latestJob
@@ -951,7 +961,7 @@ function CategoryEditor(props: {
                 Для этой категории нет ни расписания, ни режима «по запросу». Каждая задача ограничена потолком кредитов,
                 запросов и объёма и подтверждается отдельно.
               </p>
-              <Button size="sm" className="mt-3" disabled={snapshot.backgroundPaused} onClick={props.onCreateJob}>Создать задачу…</Button>
+              <CreateJobButton className="mt-3" paused={snapshot.backgroundPaused} onCreateJob={props.onCreateJob} />
             </div>
           )}
         {noReads && (
@@ -1031,7 +1041,7 @@ function CategoryEditor(props: {
                   ))}
                 </ul>
               )}
-            <Button size="sm" className="mt-2" disabled={snapshot.backgroundPaused} onClick={props.onCreateJob}>Создать задачу…</Button>
+            <CreateJobButton className="mt-2" paused={snapshot.backgroundPaused} onCreateJob={props.onCreateJob} />
           </InfoItem>
         )}
       </dl>
@@ -1647,6 +1657,7 @@ function JobModal(props: {
   onClose: () => void;
   onSubmit: (body: OfapiCollectionJobBody) => void;
 }) {
+  const blocked = useBlocked();
   const { snapshot } = props;
   const entry = snapshot.catalog.find((candidate) => candidate.id === props.category);
   const firstPage = props.initialPageId ?? snapshot.pages[0]?.id ?? null;
@@ -1664,7 +1675,7 @@ function JobModal(props: {
   const windowInvalid = fromIso !== null && toIso !== null && fromIso >= toIso;
   // A category without scheduled reads has no default plan: the job reads only what is named.
   const selectionRequired = entry?.noScheduledReads === true;
-  const canSubmit = pageId !== null && !windowInvalid && !props.pending && (!selectionRequired || selection.length > 0);
+  const canSubmit = pageId !== null && !windowInvalid && !props.pending && blocked === null && (!selectionRequired || selection.length > 0);
 
   function submit() {
     if (pageId === null) return;
@@ -1694,7 +1705,7 @@ function JobModal(props: {
       onClose={props.onClose}
       actions={<>
         <Button onClick={props.onClose} disabled={props.pending}>Отмена</Button>
-        <Tooltip content="Сервер проверит потолки и версию настроек; задача попадёт в очередь только при совпадении версии.">
+        <Tooltip content={blocked ?? "Сервер проверит потолки и версию настроек; задача попадёт в очередь только при совпадении версии."}>
           <Button variant="primary" onClick={submit} disabled={!canSubmit}>{props.pending ? "Отправляем…" : "Поставить задачу в очередь"}</Button>
         </Tooltip>
       </>}
