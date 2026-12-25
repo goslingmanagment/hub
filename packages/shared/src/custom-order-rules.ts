@@ -75,6 +75,7 @@ export function parseCustomOrderCode(text: string): number | null {
 }
 
 const OPEN: readonly CustomOrderState[] = ["recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused"];
+export { OPEN as ACTIVE_CUSTOM_STATES };
 const NOT_ENDED: readonly CustomOrderState[] = [...OPEN, "given"];
 const ALL: readonly CustomOrderState[] = [...NOT_ENDED, "closed", "cancelled"];
 

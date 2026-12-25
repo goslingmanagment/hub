@@ -98,9 +98,10 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const present = incoming && (question || attached || following && now - fanAt < 7 * DAY || now - fanAt < DAY);
   const deadline = Math.min(...orders.map((order) => at(order.due) || Infinity), at(promise?.day) || Infinity,
     at(request?.day) || at(row.reminder?.kind === "request" ? moscowDayOfMs(Date.parse(row.reminder.due)) : null) || Infinity, team && team.purpose !== "topic" ? at(team.day) : Infinity);
-  const dates = r.dates ?? [];
-  const spoken = promise?.day ? promise : dates.find((d) => d.day && line(d.ref)?.side === "us");
-  const conflict = !!spoken?.day && orders.some((order) => !!order.due && (order.due < spoken.day! || order.due > (spoken.through ?? spoken.day!)));
+  const dates = (r.dates ?? []).filter((d) => d.ref !== w.promise?.line?.ref);
+  const spoken = promise?.entry ? promise : dates.find((d) => d.day && line(d.ref)?.side === "us");
+  const start = spoken?.day;
+  const conflict = !!start && orders.length > 0 && orders.every((o) => !!o.due && (o.due < start || o.due > (spoken.through ?? start)));
   const obligation = !!(r.order || orders.length || promise || request || row.reminder?.kind === "request" || team && team.purpose !== "topic");
   const check = !!(gap || channel || expired || conflict || unknown || disputed && !limit || !since
     || r.nuances.some((n) => n.kind !== "budget") || row.reason === "contribution" || unsigned);
@@ -134,7 +135,7 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
     w.boundary?.revision, w.holder?.revision, Number(!!w.holder?.active), Number(!!limit), Number(due), Number(!!expired),
     ...orders.map((o) => o.code + "." + o.version)].join("|");
   return {
-    id, board, row, r, w, mark, orders, line, fan, us, other, topic, event, promise, request, nuance, team, peer, flags, main, busy, eventToday,
+    id, board, row, r, w, mark, orders, dates, line, fan, us, other, topic, event, promise, request, nuance, team, peer, flags, main, busy, eventToday,
     limit, disputed, gap, channel, unsigned, unknown, still, question, attached, following, present, held, expired, spoken,
     deadline, conflict, due, since, fanAt, typical, reason, basis, seen: w.seen?.basis === basis, readable: !!reading,
   };

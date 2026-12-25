@@ -1,4 +1,4 @@
-import { sumMills } from "@agency_hub_core/shared";
+import { ACTIVE_CUSTOM_STATES, sumMills } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { chatPermissionAtSql, type FanAccountStateFacts } from "./fan-account-state.ts";
@@ -116,6 +116,8 @@ export type PulseFacts = PulseAccessFacts & {
   /** `awaited` — an OnlyFans chat is proven whole, and the archive has yet to take in what the proof was made of. */
   history: string | null; head: Date | null; unavailable: boolean; missingTimes: (number | null)[];
   reversal: boolean; custom: boolean; assessment: unknown; teamDate: NonNullable<PulseOperation["teamDate"]> | null; lastSend: Date | null;
+  /** Private to the parallel reading. The classic queue also counts retained issues on completed orders. */
+  delivery?: { open: boolean; completedAt: number | null };
   quarantinedUntil: number | null;
   /** Reported sends of the last 48 hours whose message the archive does not hold: its id, when it was reported. */
   unheld: [ref: string, at: number][];
@@ -370,8 +372,8 @@ export async function pulseFacts(
         and a.observed_at>${sentSince}) as "lastSend",
       exists(select 1 from payment_reversals v where v.platform_account_id=${page} and v.fan_id=c.fan_id
         and v.state in ('linked','unresolved')) as reversal,
-      exists(select 1 from custom_orders o where o.page_id=${page} and o.fan_id=c.fan_id and o.fan_erased_at is null
-        and (o.state not in ('closed','cancelled') or o.issue is not null)) as custom,
+      orders.classic as custom, jsonb_build_object('open',orders.opened,'completedAt',
+        case when orders.earliest is null or orders.earliest>orders.completed then ${msOf(sql`orders.completed`)} end) as delivery,
       (select ${msOf(sql`max(g.expires_at)`)}::float8 from client_fan_leases g
         where g.page_id=${page} and g.fan_ref=c.ref and g.state='active') as "leasedUntil",
       (select ${msOf(sql`max(s.until_at)`)}::float8 from page_link_fans l join source_fan_holds s on s.link_fan_id=l.id
@@ -407,6 +409,13 @@ export async function pulseFacts(
       team.contacts,team.sent as "teamSentAt"
     from members c left join page_fans pf on pf.platform_account_id=${page} and pf.fan_id=c.fan_id
     cross join lateral (
+      select coalesce(bool_or(state not in ('closed','cancelled') or issue is not null),false) as classic,
+        coalesce(bool_or(active),false) as opened, min(created_at) filter(where active) as earliest,
+        max(coalesce(given_at,state_at)) filter(where not active) as completed
+      from (select o.*, o.state::text=any(${sql.param([...ACTIVE_CUSTOM_STATES])}::text[]) as active
+        from custom_orders o where o.page_id=${page} and o.fan_id=c.fan_id and o.fan_erased_at is null) history
+    ) orders
+    cross join lateral (
       select ${msOf(sql`max(m.occurred_at)`)}::float8 as sent,
         coalesce(json_agg(json_build_array(p.id,${msOf(sql`m.occurred_at`)},m.author,p.label) order by m.occurred_at desc,p.id),'[]') as contacts
         from other_pages p join page_dm_threads d on d.platform_account_id=p.id and d.fan_id=c.fan_id and d.is_visible
@@ -440,7 +449,7 @@ export function pulseOperationAt(
   facts: PulseFacts, t: number, viewer: { logins: ReadonlySet<number>; elsewhere: boolean; otherContact: PulseContact | null },
   live: ReadonlySet<string> = new Set(),
 ): PulseOperation {
-  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __, ...rest } = facts;
+  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __, delivery: _delivery, ...rest } = facts;
   const { hand, leased } = pulseHandAt(facts, t);
   const timing = queue?.timing;
   const teamSentAt = facts.teamSentAt ?? facts.contacts[0]?.[1] ?? 0;

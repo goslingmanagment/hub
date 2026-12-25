@@ -1,5 +1,5 @@
 import {
-  CUSTOM_STATE_WORDS, customOrderCode, fanPulseListBuilder, type ContactReading, type WbBuilder,
+  ACTIVE_CUSTOM_STATES, CUSTOM_STATE_WORDS, customOrderCode, fanPulseListBuilder, type ContactReading, type WbBuilder,
 } from "@agency_hub_core/shared";
 import type { PulseBoard } from "../model.js";
 
@@ -37,7 +37,7 @@ export const contactDesk: WbBuilder<{ labels: string[] }, PageSlice[] | null> = 
       }
       for (const { i, p: id, x } of orders) {
         if (page !== id || x.pageLabel !== p.x.label || !x.fan || x.fanErased || x.fan.platform !== board.page.platform) continue;
-        if ((x.state === "closed" || x.state === "cancelled") && !x.issue) continue;
+        if (!ACTIVE_CUSTOM_STATES.includes(x.state)) continue;
         const key = x.fan.fanRef;
         const list = slice.orders.get(key) ?? [];
         list.push({

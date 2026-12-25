@@ -1,0 +1,5 @@
+{
+  "contractHash": "08b97195fcfc8e046d9fb34bcf8631ecadf2b6ca53dcc22a56d610a39aebf491",
+  "sourceCommit": "06ad77fb44626d8197a2624dabe10c43bd0b6fc6",
+  "source": "core scripts/vendor-sdk.mjs"
+}

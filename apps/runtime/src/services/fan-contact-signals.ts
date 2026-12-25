@@ -30,14 +30,21 @@ const topics: [ContactTopic, RegExp][] = [
   ...patterns.subjects,
 ];
 const personal = /\b(?:my|our|we|me|i|mine|friends|family)\b|(?:^| )(?:я|мо[йяеи]|мне|мы|нас) /iu;
-const finance = /\b(?:financial (?:issues?|trouble|situation|problems?|difficulties)|money is tight|tight (?:on money|budget)|broke right now|low on (?:cash|funds|money)|struggl\w* financially|can't afford)\b|тяжело с деньгами/iu;
+const finance = /\b(?:financial (?:issues?|trouble|situation|problems?|difficulties)|money is tight|tight (?:on money|budget)|broke right now|low on (?:cash|funds|money)|struggl\w* financially|can't afford|(?:i'm|i am|we're|i live) on a (?:tight |limited )?budget|(?:have|need) to pay (?:my |the )?bills)\b|тяжело с деньгами/iu;
 const distance = /\b(?:if i (?:ever )?(?:need|want) (?:any|some)thing.{0,45}(?:text|message|write|contact|reach out)|(?:write to|text|message|contact) you myself|give me (?:some |a little )?space|need (?:some |a little )?space|rather not talk|not ready to talk|don't push me)\b|сам напишу.{0,35}если|не навязывай|не хочу общаться/iu;
 const avoid = /https?:\/\/|\b(?:tips?|tipp(?:ed|ing)|paid|payments?|pay(?:ing)?|purchas(?:e[sd]?|ing)|prices?|money|financial|payday|discount|unlock|sale|custom|contribut(?:e[ds]?|ing|ions?)|donat(?:e[sd]?|ions?|ing)|fundrais(?:ers?|ing)|funding|pledg(?:e[ds]?|ing)|bought|nsfw|nudes?|porn|pussy|dick|sex|sexy|boobs?|asshole|tits?|breasts?|cum|jerk(?:ing|ed)?|strap(?:on)?|naughty|slept with you|naked|video of you|photos? of you|paywall|fuck\w*|masturbat\w*|mistress|good boy|onlyfans|fansly|fetish|costs?|expensive|savings?|meds|medication|hospital|violence|died|passed away|funeral|cancer|abuse|suicide)\b|[$€£]|(?:купить|оплат|платить|сбор средств|взнос|донат|больниц|умер|похорон)/iu;
-const pledge = /\b(?:(?:i|we)(?:'ll| will|ll) (?:send|check|ask|find out|look into|let you know|get back to you|tell you tomorrow|finish|deliver|have (?:it|that) ready|film)|(?:it|that|video|custom)(?:'ll| will| is going to) be (?:ready|done)|as i promised)\b|постараюсь (?:успеть|сделать)|обещаю (?:прислать|снять|узнать)|завтра (?:уточню|пришлю)/iu;
-const tentative = /\b(?:try(?:ing)?|do my best|hope)\b.{0,58}\b(?:ready|finish|deliver|send|make it|have it|by|film|check|find out)\b|постара[ею]|попробую/iu;
+const quote = /(?:[$€£]\s*\d|\d+\s*(?:[$€£]|usd\b|dollars?\b)|\b(?:the price is|would cost)\b)/iu;
+const objection = /\b(?:that(?:'s| is)|it(?:'s| is)) (?:a (?:little|bit) )?too much(?: for me)?[^\p{L}]*$/iu;
+const future = /\b(?:(?:i|we)(?:'ll| will|ll)|i'm going to|we're going to|i promise to) /iu;
+const effort = /\b(?:(?:i|we)(?:'ll| will|ll) (?:try(?: (?:my|our) best)?|do (?:my|our) best)|(?:i|we) hope) to /iu;
+const ready = /\b(?:it|that|video|custom|order)(?:'ll| will| is going to) be (?:ready|done)\b/iu;
+const deliver = /^(?:(?:send|deliver|film|shoot|finish|make) (?:you |over )?(?:it|that|everything|(?:your|the|this|a|my) (?:custom|order|video|clip|set|photos?|pictures?|file|link))|(?:have|get) (?:it|that|(?:the|your) (?:custom|video|order)) (?:ready|done))\b/iu;
+const notice = /^let you know (?:once|when) (?:it'?s|it is|the video is|your order is) ready\b/iu;
+const followUp = /^(?:find out|look into (?:it|that)|ask (?:the team|about)|check (?:with|on (?:it|that))|get back to you)\b/iu;
+const conditional = /\b(?:if|maybe|probably|might|once you|when you (?:tip|buy|pay|unlock)|(?:send|sent) (?:me |over )?(?:a |the |your |another |separate )?tip|open the (?:video|photos?) first)\b|(?:если|может быть|после оплаты)/iu;
 const deadline = /\b(?:this weekend|by the weekend|(?:by|for|before|until|on) christmas|(?:by|for|before|until) (?:the )?new year|tomorrow|(?:on|by|until|this) (?:saturday|sunday|monday|tuesday|wednesday|thursday|friday)|(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}(?:st|nd|rd|th)?)\b|на выходных|к выходным|завтра|до нового года/iu;
 const plan = /\b(?:busy|away|trip|travell?ing|plans?|exam|holiday|leaving|visiting|work|concert|vacation|day off|working|flight|moving|birthday|party|out of town)\b|занят|уезжаю|экзамен|отпуск|работаю/iu;
-const delivery = /\b(?:custom|ready|shoot|film|finish|deliver|send (?:it|the video)|have it|my video)\b|заказ|сниму|будет готов/iu;
+const customRequest = /\b(?:my|the|our|your|that|this) (?:custom|order|video|clip)\b|мой заказ|моё видео/iu;
 
 type Line = { ref: string; at: number; side: ContactLine["side"]; author: string | null; words: string; text: string; media: number; reply: string | null };
 const toLine = ([ref, at, side, author, text, media, reply]: ContactFragment): Line =>
@@ -48,7 +55,7 @@ const preview = ({ ref, at, side, author, text, media }: Line): ContactLine => (
 function calendar(line: Line): Pick<ContactSource, "day" | "through"> {
   const mentions = line.words.match(new RegExp(deadline.source, "giu"));
   const found = mentions?.length === 1 ? mentions[0]!.toLowerCase() : undefined;
-  if (!found || /\b(?:last|not|missed|was|were|had|went) (?:on |by |for )?(?:this )?(?:weekend|christmas|saturday|sunday|new year)\b/iu.test(line.words) || /\b(?:next|last|not) (?:this )?(?:week|month|year)\b/iu.test(line.words)) return {};
+  if (!found || /\bchristmas (?:break|vacation|holidays?)\b/iu.test(line.words) || /\b(?:last|not|missed|was|were|had|went) (?:on |by |for )?(?:this )?(?:weekend|christmas|saturday|sunday|new year)\b/iu.test(line.words) || /\b(?:next|last|not) (?:this )?(?:week|month|year)\b/iu.test(line.words)) return {};
   const local = new Date(moscowDayOfMs(line.at));
   if (/weekend|выходны/iu.test(found)) {
     const saturday = local.getTime() + ((6 - local.getUTCDay()) % 7 - (local.getUTCDay() === 0 ? 7 : 0)) * DAY;
@@ -86,6 +93,35 @@ function nuance(text: string): ContactSource["kind"] | null {
   return null;
 }
 
+// Read the action and its timing in the same sentence. A wish for tomorrow, a class,
+// or a promise to look something up has no bearing on the delivery date of an order.
+function statement(line: Line, input: ContactInput) {
+  const completed = line.at <= (input.completedAt ?? 0);
+  for (const words of line.words.split(/(?:[.!;…]+|(?<=[?？]))/u)) {
+    if (!words || conditional.test(words) || patterns.offer.test(words)) continue;
+    const dated = deadline.test(words);
+    if (line.side === "fan") {
+      if (input.custom && !completed && dated && customRequest.test(words)
+        && /\b(?:ready|make|finish|send|deliver|expect|get|receive|have)\b|готов|пришл/iu.test(words)) {
+        return { kind: "request" as const, delivery: true, ...calendar({ ...line, words }) };
+      }
+      continue;
+    }
+    if (isQuestion({ ...line, words })) continue;
+    const attempt = effort.exec(words);
+    const verb = attempt ?? future.exec(words);
+    const action = verb ? words.slice(verb.index + verb[0].length) : "";
+    const ru = /(?:постараюсь|попробую|обещаю) (?:успеть|сделать|прислать|снять|отправить)|завтра (?:пришлю|отправлю|сниму)|будет готов[оа]? (?:к |на |завтра)/iu.test(words);
+    const delivery = ready.test(words) || ru || notice.test(action) || deliver.test(action)
+      && (!/^make it\b/iu.test(action) || input.custom || customRequest.test(words));
+    const follow = followUp.test(action) || dated && /^(?:check|let you know|tell you|ask)\b/iu.test(action)
+      || /обещаю (?:узнать|уточнить)|завтра (?:уточню|узнаю)/iu.test(words);
+    if (!(delivery || follow) || delivery && completed) continue;
+    const trying = !!attempt || /постараюсь|попробую/iu.test(words);
+    return { kind: trying ? "try" as const : "commitment" as const, delivery, ...calendar({ ...line, words }) };
+  }
+}
+
 function topicOf(line: Line) {
   if (line.side !== "fan" || isQuestion(line) || line.words.length < 8 || avoid.test(line.words) || nuance(line.words)
     || patterns.withdrawn.test(line.words) || patterns.close.test(line.words) || distance.test(line.words)) return;
@@ -107,6 +143,7 @@ export interface ContactInput {
   task: PulseTask;
   complete: boolean;
   custom: boolean;
+  completedAt?: number | null;
   uncertain?: string;
   instructions?: PulseFacts["instructions"];
 }
@@ -170,12 +207,14 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
     else (result.earlier ??= []).push(pair);
   }
   const recent = lines.filter((l) => now - l.at < 90 * DAY).reverse();
-  for (const l of recent) {
+  for (const [index, l] of recent.entries()) {
     const text = l.words;
     if (l.side === "fan") {
-      const kind = nuance(text);
+      const prior = recent[index + 1];
+      const priceReply = prior?.side === "us" && l.at - prior.at <= HOUR && quote.test(prior.words) && objection.test(text);
+      const kind = nuance(text) ?? (priceReply ? "budget" : null);
       if (kind && !result.nuances.some((n) => n.kind === kind)) result.nuances.push({ ref: use(l), kind });
-      if (!result.topic || (result.related?.length ?? 0) < 2) {
+      if (!kind && (!result.topic || (result.related?.length ?? 0) < 2)) {
         const picked = topicOf(l);
         if (picked && !result.topic) result.topic = { ...picked, ref: use(l) };
         else if (picked && result.topic?.kind !== picked.kind && !result.related?.some((t) => t.kind === picked.kind)) {
@@ -194,13 +233,15 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
         }
       }
     }
-    const trying = tentative.test(text);
-    const commitment = l.side === "us" && (trying || pledge.test(text)) && !patterns.offer.test(text);
-    if (!result.promise && commitment && (input.custom || now - l.at < 21 * DAY) && !isQuestion(l)) {
-      result.promise = { ref: use(l), kind: trying ? "try" : "commitment", ...calendar(l) };
+    if (result.promise && (!input.custom || (result.dates?.length ?? 0) >= 3)) continue;
+    const claim = statement(l, input);
+    if (!claim) continue;
+    const { delivery, ...source } = claim;
+    if (!result.promise && l.side === "us" && (input.custom && delivery || now - l.at < 21 * DAY)) {
+      result.promise = { ref: use(l), ...source };
     }
-    if ((commitment || delivery.test(text)) && deadline.test(text) && (result.dates?.length ?? 0) < 3) {
-      (result.dates ??= []).push({ ref: use(l), kind: l.side === "fan" ? "request" : trying ? "try" : "date", ...calendar(l) });
+    if (input.custom && delivery && source.day && (result.dates?.length ?? 0) < 3) {
+      (result.dates ??= []).push({ ref: use(l), ...source, kind: source.kind === "commitment" ? "date" : source.kind });
     }
   }
   for (const line of lines.filter((l) => l.side === "fan").reverse()) {
@@ -213,6 +254,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   result.lines = all.filter((l) => keep.has(l.ref)).map(preview);
   result.signature = createHash("sha256").update(JSON.stringify([
     lines.filter((l) => keep.has(l.ref)), result.gap, result.pending, result.order, result.uncertain, taskRule,
+    result.promise, result.request, result.dates, result.nuances,
   ])).digest("hex").slice(0, 20);
   return result;
 }

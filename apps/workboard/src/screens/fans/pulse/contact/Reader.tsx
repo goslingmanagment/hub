@@ -101,7 +101,7 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {p.orders.map((o) => <p key={o.code}><Link to={"/customs/" + o.code} target="_blank" rel="noopener noreferrer">{o.code} <ArrowUpRight size={13}/></Link>
         {" · " + o.state + " · " + (o.due ? day(o.due) : "без срока")}{o.next && " · " + o.next}</p>)}
       {!p.orders.length && <small>Есть обязательство. Подробности заказа недоступны.</small>}
-      {r.dates?.filter((d) => d.ref !== p.promise?.line.ref).map((d) => <div key={d.ref}>{show(line(d.ref), d.day ? day(d.day) + (d.through ? " — " + day(d.through) : "") : "Срок в чате")}</div>)}
+      {p.dates.filter((d) => d.ref !== p.promise?.line.ref).map((d) => <div key={d.ref}>{show(line(d.ref), d.day ? day(d.day) + (d.through ? " — " + day(d.through) : "") : "Срок в чате")}</div>)}
       {p.conflict && <small>В карточке и в переписке разные даты. Проверьте, об одном ли заказе речь.</small>}
     </section>}
     {one("promise", p.promise)}
@@ -122,8 +122,8 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {p.us && <p>{p.us.author ?? "Без подписи"} · {when(p.us.at)}</p>}
       {p.r.fan?.question && show(line(p.r.fan.question), "Вопрос фана")}
       {p.r.fan?.attachment && p.r.fan.attachment !== p.r.fan.question && show(line(p.r.fan.attachment), "Вложение")}
-      {p.peer ? <p>Также писали на {p.peer.pageLabel} · {p.peer.author ?? "без подписи"} · {when(p.peer.at)}</p> :
-        p.r.beside && <p>Есть контакт на другой странице</p>}
+      {p.peer && <p>Также писали на {p.peer.pageLabel} · {p.peer.author ?? "без подписи"} · {when(p.peer.at)}</p>}
+      {p.r.beside && <p>{p.peer ? "Есть контакт ещё на одной странице" : "Есть контакт на другой странице"}</p>}
       {p.w.holder?.active && <p>Ведёт · {w.holder!.hidden ? "коллега" : w.holder!.name ?? "без подписи"}</p>}
     </section>
     {r.asked && <section>

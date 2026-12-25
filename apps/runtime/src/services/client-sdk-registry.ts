@@ -43,18 +43,17 @@ export interface ClientSdkRegistryRow {
 export const CLIENT_SDK_REGISTRY: readonly ClientSdkRegistryRow[] = [
   // client-sdk-registry:begin
   {
-    "bundleSha256": "369343171089a4dc2ace624cb388f997ace32eaed0eab86de6ea4c542cf88bff",
-    "contractHash": "50a7b9277661c8d1fde1a1c32717ed1744fb8a726730b413acd22125e805c134",
-    "sourceCommit": "5e5eed1d021c92791724a668939876bcbd83d302",
-    "vendorDistSha256": "4a84166fad326eaceedd3acfc6b0595655cbcde3186d04a5dc4926f237972c02",
+    "bundleSha256": "04422b906c3eec48fb7f05e6b910a1a6fb01fa8b33bb0f0c039478fff707457c",
+    "contractHash": "08b97195fcfc8e046d9fb34bcf8631ecadf2b6ca53dcc22a56d610a39aebf491",
+    "sourceCommit": "06ad77fb44626d8197a2624dabe10c43bd0b6fc6",
+    "vendorDistSha256": "52069dcda9198fb86e4d23ed72db5043410433a2baab36fd291445abedc78719",
     "zodVersion": "4.6.5",
     "status": "released",
     "clients": [
       {
         "name": "chat-extension",
         "versions": [
-          "3.34.2",
-          "3.34.3"
+          "3.35.0"
         ]
       }
     ],
@@ -66,18 +65,20 @@ export const CLIENT_SDK_REGISTRY: readonly ClientSdkRegistryRow[] = [
       "clientBootstrap",
       "clientConversationFeed",
       "clientConversationRecaps",
+      "clientFanCard",
       "clientFanClaim",
       "clientFanClaimStatus",
       "clientFanProfileFromGeneration",
+      "clientFanQueues",
       "clientSpenderAwaitingReply",
       "clientSpenderStats",
       "pageConversationProfile",
       "pageSpenderAutoLists",
-      "spenderDetail"
+      "spenderDetail",
+      "workboardRows"
     ],
-    "fixture": "tests/fixtures/client-sdks/369343171089"
+    "fixture": "tests/fixtures/client-sdks/04422b906c3e"
   },
-
   {
     "bundleSha256": "d50a340bc2721857f892337325350df4aa1eabf92c36a86df1e3d127991e2bd0",
     "contractHash": "8cf7d09fad4c03125944545a6200e93fbb6b3979443a9f6d82f5a258fba86867",

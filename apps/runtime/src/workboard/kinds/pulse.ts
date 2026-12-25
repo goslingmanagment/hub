@@ -290,7 +290,8 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   const reading = readable && one.evidence && {
     signal: contactSignals({
       fragments: [...one.evidence.older, ...chat?.fragments ?? []].sort((a, b) => a[1] - b[1]),
-      events: chat?.events ?? [], task: one.task, complete: contactComplete(facts, chat, now.getTime()), custom: facts.custom,
+      events: chat?.events ?? [], task: one.task, complete: contactComplete(facts, chat, now.getTime()),
+      custom: facts.delivery?.open ?? facts.custom, completedAt: facts.delivery?.completedAt ?? null,
       instructions: facts.instructions, ...(facts.uncertainAt && { uncertain: new Date(facts.uncertainAt).toISOString() }),
     }, now.getTime()),
     entries: one.evidence.entries,
