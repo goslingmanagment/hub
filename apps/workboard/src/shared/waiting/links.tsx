@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { consoleHref } from "@/shared/links";
+import "./waiting.css";
 
 /** A matter's link: Workboard's own (`/workboard/…`) inside the app, the console's by a page load. */
 export function goLink(link: string, children: ReactNode): ReactNode {

@@ -4,7 +4,7 @@ import { Badge, ErrorState, SearchInput, Segmented, TableSkeleton } from "@agenc
 import { useRoutePageLabel } from "@/components/layout/usePageFilter";
 import type { PagePromoResponse } from "@agency_hub_core/contracts";
 import { usePagePromo } from "@/api/page-promo";
-import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { ChartTable } from "@/components/charts/ChartTable";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
 import { formatBusinessDateShort, formatCount, formatDate, formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import { decodeRouteSegment } from "@/lib/navigation";

@@ -1,4 +1,160 @@
 @layer components {
+  /* The narrow rights, a switch each, one under another. */
+  .registry-rights {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .access-invite__pages {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+
+  .access-invite__pages legend {
+    margin-bottom: 8px;
+    padding: 0;
+  }
+
+  .access-invite__more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
+    padding-top: 12px;
+  }
+
+  .access-invite__days {
+    width: 120px;
+  }
+
+  .access-invite__picked {
+    margin-right: auto;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+  }
+
+  .access-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .access-list__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 56px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--ui-line-soft);
+  }
+
+  .access-list__row:last-child {
+    border-bottom: 0;
+  }
+
+  .access-list__main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--ui-text);
+  }
+
+  .access-list__main--text {
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .access-list--quiet .access-list__main {
+    color: var(--ui-text-2);
+  }
+
+  .access-end .access-text {
+    flex: 1 1 280px;
+  }
+
+  /* An action of a list row that shows on hover and focus of its row (one device's «Завершить вход»). */
+  .access-list--hover .access-on-hover {
+    opacity: 0;
+    transition: opacity var(--ui-fast);
+  }
+
+  .access-list--hover .access-list__row:hover .access-on-hover,
+  .access-list--hover .access-list__row:focus-within .access-on-hover {
+    opacity: 1;
+  }
+
+  .registry-mark {
+    line-height: 1.3;
+  }
+
+  .registry-items .access-list__main {
+    gap: 4px;
+  }
+
+  .registry-items .ui-badge {
+    vertical-align: 1px;
+  }
+
+  .registry-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .registry-login-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .registry-login-title .registry-code {
+    color: var(--ui-text);
+    font-size: 1em;
+  }
+
+  .registry-form__lead {
+    margin: -4px 0 4px;
+  }
+
+  .registry-form__from {
+    margin-top: 12px;
+  }
+
+  .registry-terms-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 8px;
+  }
+
+  .registry-terms-form__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 16px;
+  }
+
+  .registry-terms-form__model {
+    min-width: 120px;
+    padding-bottom: 8px;
+    font-weight: 600;
+  }
+
+  .registry-terms-form__row .registry-slot__time .ui-input {
+    width: 120px;
+  }
+
   /* Анкеты */
   .application-progress {
     display: inline-flex; gap: 9px; align-items: center; white-space: nowrap; color: var(--ui-text-2); font-size: 13px;

@@ -3,7 +3,7 @@ import { Badge, Chip, EmptyState, Facts, Mark, Money, PageLabels, Person, Table,
 import type { TeamLedgerReportsResponse } from "@agency_hub_core/contracts";
 import { formatDayRange, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { postFlagWord } from "@agency_hub_core/ui/shiftReports";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftWhen } from "@/shared/shifts/when";
 import { PersonLink } from "@/shared/links";
 import { useReportEdge } from "@/shared/ReportBody";
 import { postProblemWords } from "@/shared/reportPosts";

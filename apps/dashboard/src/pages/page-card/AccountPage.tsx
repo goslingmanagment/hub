@@ -6,7 +6,7 @@ import { usePageSettings } from "@/api/page-settings";
 import { DayChart } from "@/components/creator-stats/DayChart";
 import { Disclosure, ErrorState, KeyValue, LinkButton, Skeleton, SkeletonText, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { COLLECTION_STATUS } from "@agency_hub_core/ui/statusWords";
-import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
+import { ChartTable } from "@/components/charts/ChartTable";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { Stat, StatGrid, StatGridSkeleton } from "@/components/ui/StatGrid";
 import { SectionIndex } from "@/components/ui/SectionIndex";

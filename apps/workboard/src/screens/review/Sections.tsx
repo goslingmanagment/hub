@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Activity, ChevronDown, ChevronRight, Hourglass, MessageCircle, Pause, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
-import { Badge, Button, Card, EmptyState, LinkButton } from "@agency_hub_core/ui";
-import { SaleChainTrigger } from "@agency_hub_core/ui/components/SaleChain";
+import { Badge, Button, Card, EmptyState, LinkButton, SaleChainTrigger } from "@agency_hub_core/ui";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { kernel } from "@/shared/hub";

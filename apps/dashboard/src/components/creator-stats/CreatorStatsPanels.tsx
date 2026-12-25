@@ -3,8 +3,8 @@ import { ChartNoAxesColumn, Clock3, Users, MousePointerClick, ArrowRight } from 
 import { Link, useLocation } from "react-router";
 
 import { Delta, EmptyState, Section, Segmented } from "@agency_hub_core/ui";
-import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
-import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
+import type { ChartSeries } from "@/components/charts/ChartKit";
+import { ChartTable, type ChartTableColumn } from "@/components/charts/ChartTable";
 import { durationAxisLabel, usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
 import { ShareBar } from "@/components/charts/ShareBar";
 import { businessDateRange, durationTicks } from "@agency_hub_core/ui/chartScale";

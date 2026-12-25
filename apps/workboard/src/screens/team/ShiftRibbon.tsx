@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { Money, PageLabels, Tooltip, type ScreenRect } from "@agency_hub_core/ui";
 import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftWhen } from "@/shared/shifts/when";
 import { shiftPath } from "@/shared/links";
 import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_LABEL, shiftPace } from "@/shared/metrics";
 import { ShiftLink } from "@/shared/ShiftLink";

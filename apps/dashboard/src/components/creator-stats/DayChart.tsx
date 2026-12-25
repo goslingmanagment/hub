@@ -24,7 +24,7 @@ import {
   type ChartSeries,
   type ChartTooltipRenderProps,
   edgeAnchoredTick,
-} from "@agency_hub_core/ui/console/charts/ChartKit";
+} from "@/components/charts/ChartKit";
 import { countAxisLabel } from "@agency_hub_core/ui/chartFormat";
 import { evenTickIndices, linearTicks, niceStep } from "@agency_hub_core/ui/chartScale";
 import { formatCount } from "@agency_hub_core/look/format";

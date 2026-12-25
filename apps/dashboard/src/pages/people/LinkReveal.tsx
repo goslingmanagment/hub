@@ -1,7 +1,7 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
 import { Button, Field, Modal, Notice, Textarea, TimeMsk, toast } from "@agency_hub_core/ui";
-import { buildJoinLink, currentOrigin, telegramMessage, type LinkKind } from "@agency_hub_core/ui/teamAccess";
+import { buildJoinLink, currentOrigin, telegramMessage, type LinkKind } from "./teamAccess.js";
 import { PeopleMessageSend } from "./MessageSend";
 
 /**

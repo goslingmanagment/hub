@@ -9,7 +9,7 @@ import {
   type TeamShiftReviewResponse,
 } from "@agency_hub_core/contracts";
 import { aiUnedited, countedSaleMills, isHi } from "@agency_hub_core/ui/shiftReview";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftWhen } from "../../shared/shifts/when.js";
 import type { ReviewShift } from "./contract.js";
 import { lookOrder } from "./look.js";
 import type { ReviewModel } from "./reviewIndex.js";

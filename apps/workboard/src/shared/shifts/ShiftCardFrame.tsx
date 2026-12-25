@@ -4,7 +4,7 @@ import { Badge, PageLabels, Person, Tooltip } from "@agency_hub_core/ui";
 import { formatMills } from "@agency_hub_core/look/format";
 import { KINDS, shareOf, shareText } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { shiftDurationHint, type ShiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftDurationHint, type ShiftWhen } from "./when.js";
 import type { BackTarget } from "@/shared/links";
 import { useCardHeight } from "./cardHeights";
 import { KIND_SHORT, STEP_TONE, type ReportStep, type StatsShift } from "./ownShifts";

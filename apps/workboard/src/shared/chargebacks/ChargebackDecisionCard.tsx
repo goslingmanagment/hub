@@ -33,6 +33,7 @@ import {
   type ChargebackTargetEntry,
 } from "./chargebackModel";
 import "./chargebacks.css";
+import "@/shared/waiting/waiting.css";
 
 /**
  * Reusable owner decision card for chargebacks/refunds: pending ones in Workboard «Ждут вас → Чарджбэки» and inline

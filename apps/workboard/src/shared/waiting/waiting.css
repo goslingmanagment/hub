@@ -1,0 +1,227 @@
+/*
+ * What Workboard adds to the shared list «Ждут вас» (packages/ui WaitingList): its lines, the chatter's strip, and the
+ * windows of a question. Tokens only.
+ */
+@layer components {
+  .wt-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-4);
+  }
+
+  /* The chatter's strip above «Мои смены». */
+  .wt-strip {
+    margin-bottom: var(--ui-space-4);
+  }
+
+  .wt-strip__title {
+    margin: 0 0 var(--ui-space-2);
+    font-size: var(--ui-fs-15);
+    line-height: var(--ui-lh-15);
+    font-weight: 600;
+  }
+
+  .wt-modal {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-3);
+  }
+
+  .wt-question {
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  .wt-preset {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 14px;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: inherit;
+    font-size: var(--ui-fs-13);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .wt-preset:hover {
+    background: var(--ui-hover);
+  }
+
+  .wt-preset[aria-pressed="true"] {
+    border-color: var(--ui-accent-line);
+    background: var(--ui-accent-soft);
+    font-weight: 600;
+  }
+
+  .wt-preset:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+
+  /* Вопросы тому, кто решает (products plan §4.6): the form, a question's facts, the asker's open ones. */
+  .wt-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-3);
+  }
+
+  .wt-ask__row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ui-space-3);
+  }
+
+  .wt-ask__lead {
+    margin: 0;
+    color: var(--ui-text-2);
+  }
+
+  dl.wt-question {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ui-space-2) var(--ui-space-4);
+    margin: 0;
+  }
+
+  .wt-question dt {
+    color: var(--ui-text-3);
+  }
+
+  .wt-question dd {
+    margin: 0;
+  }
+
+  .wt-question__text {
+    font-weight: 600;
+  }
+
+  .wt-question__yes {
+    color: var(--ui-good-text);
+    font-weight: 600;
+  }
+
+  .wt-question__no {
+    color: var(--ui-bad-text);
+    font-weight: 600;
+  }
+
+  .wt-question__by {
+    color: var(--ui-text-3);
+    font-weight: 400;
+  }
+
+  .wt-asked__title {
+    margin: 0 0 var(--ui-space-2);
+    font-size: var(--ui-fs-14);
+    font-weight: 600;
+    color: var(--ui-text-2);
+  }
+
+  .wt-asked__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface);
+  }
+
+  .wt-asked__list li + li {
+    border-top: 1px solid var(--ui-line-soft);
+  }
+
+  .wt-asked__line {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border: 0;
+    background: none;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .wt-asked__line:hover {
+    background: var(--ui-line-soft);
+  }
+
+  .wt-asked__who {
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-14);
+  }
+
+  /* The two answers to a colleague's take are buttons, side by side: the action column takes them on one line. */
+  .wt-line {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) 72px 210px;
+  }
+
+  .wt-customs-hint {
+    margin: 0;
+    font-size: var(--ui-fs-14);
+  }
+
+  .wt-customs-hint .wt-link {
+    color: var(--ui-text);
+  }
+
+  @media (max-width: 640px) {
+    .wt-line {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+  }
+
+  .wt-answer {
+    gap: var(--ui-space-2);
+  }
+
+  /*
+   * A line that only opens what it is about is one press: its link (a chevron, `rowLink` in Workboard's waiting/links)
+   * is stretched over the whole line, which lights up under the pointer; the focus ring goes round the line.
+   */
+  .wt-open {
+    display: inline-flex;
+    color: var(--ui-text-3);
+  }
+
+  .wt-go:has(> .wt-open)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .wt-line:has(.wt-open):hover {
+    background: var(--ui-hover-soft);
+  }
+
+  .wt-line:has(.wt-open):hover .wt-open {
+    color: var(--ui-text);
+  }
+
+  .wt-go:has(> .wt-open):focus-visible {
+    outline: none;
+  }
+
+  .wt-go:has(> .wt-open):focus-visible::after {
+    outline: var(--ui-focus);
+    outline-offset: -2px;
+  }
+
+  /* The age stays above the stretched link, so its hover still tells since when the line waits. */
+  .wt-line:has(.wt-open) .wt-line__age {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* A chevron line is not a text link: no line under it. */
+  .wt-go:has(> .wt-open) {
+    text-decoration: none;
+  }
+}

@@ -2,11 +2,10 @@
   "name": "@agency_hub_core/ui",
   "private": true,
   "type": "module",
-  "description": "The shared design system of Hub's web apps (Workboard now, the console screen by screen): tokens, base CSS, React components, and the browser helpers both apps need (money, dates in Moscow, plurals, the period model, the theme, the Hub client).",
+  "description": "The one kit of Hub's web apps: tokens, base CSS and React components, and the helpers both apps need (screens and menus, the period model, the theme, the Hub client).",
   "dependencies": {
     "lucide-react": "^0.511.0",
     "react-router": "^7.17.0",
-    "recharts": "^3.10.1",
     "sonner": "^2.0.3",
     "zustand": "^5.0.5"
   },

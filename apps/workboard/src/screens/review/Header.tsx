@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ChevronRight, FileText, PenLine } from "lucide-react";
 import { Button, Card, Modal } from "@agency_hub_core/ui";
-import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
+import { shiftSettling } from "@/shared/shifts/live";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { BackLink, personPath, useBackState, type BackTarget } from "@/shared/links";
 import { Mix } from "@/shared/ui/Mix";

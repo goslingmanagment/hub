@@ -1,5 +1,5 @@
 import type { ChargebackRiskSummary } from "@agency_hub_core/contracts";
-import { Badge } from "@agency_hub_core/ui/components/Badge";
+import { Badge } from "@agency_hub_core/ui";
 
 const DAY = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric" });
 

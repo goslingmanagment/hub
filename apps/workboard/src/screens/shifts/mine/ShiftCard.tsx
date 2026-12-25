@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { Button, LinkButton, Money, Tooltip } from "@agency_hub_core/ui";
-import { shiftPauseText } from "@agency_hub_core/ui/shiftLive";
+import { shiftPauseText } from "@/shared/shifts/live";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import type { MoneyDay } from "@/shared/money/money";
 import { AccrualLine } from "@/shared/money/MyMoney";

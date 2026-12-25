@@ -4,7 +4,7 @@ import { useLocation, useParams } from "react-router";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { EmptyState, ErrorState, LinkButton, Skeleton, cx } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
-import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
+import { shiftWhen } from "@/shared/shifts/when";
 import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";

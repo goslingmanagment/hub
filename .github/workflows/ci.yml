@@ -257,7 +257,7 @@ jobs:
         if: matrix.part == 'typecheck'
         run: |
           node --import tsx/esm packages/look/generate.ts
-          generated=(packages/ui/src/styles/{tokens,theme,console-tokens}.css)
+          generated=(packages/ui/src/styles/{tokens,theme}.css)
           drift="$(git status --porcelain --untracked-files=all -- "${generated[@]}")"
           if [ -n "$drift" ]; then
             printf '%s\n' "$drift"
