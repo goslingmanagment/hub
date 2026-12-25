@@ -25,7 +25,7 @@
     <!--
       The extension offers the frame its port on the document's `load`, often before the app listens, and again only half
       a second later. In a frame document this keeps the first offer of the parent with the key of our own address;
-      screens/report/transport.ts takes the key and the offer from here (`EarlyFrame`) and answers it.
+      shared/frame/transport.ts takes the key and the offer from here (`EarlyFrame`) and answers it.
     -->
     <script>
       (function () {

@@ -10,7 +10,7 @@ import {
   takeFrameKey,
   type FrameWindowLike,
   type PortLike,
-} from "../apps/workboard/src/screens/report/transport.ts";
+} from "../apps/workboard/src/shared/frame/transport.ts";
 
 // The board in the extension's frame (R-protocol.md): its requests go over a MessagePort, each answered by id. These
 // pin the pairing, the extension's refusals and the waits, and the handshake that takes one port from the parent only.

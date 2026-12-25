@@ -2,24 +2,21 @@ import { useCallback, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   CustomBoardOrder, CustomFindingActionBody, CustomOrder, CustomOrderActionBody, CustomOrderCreateBody, CustomOrderDetailResponse,
-  CustomOrdersBoardResponse, CustomOrderState,
 } from "@agency_hub_core/contracts";
-import {
-  customFindingsListBuilder, customOrderBuilder, customOrdersBoardBuilder, customOrdersDoneBuilder, type WbBuilder,
-} from "@agency_hub_core/shared";
+import { customFindingsListBuilder, customOrderBuilder, customOrdersDoneBuilder } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
+import { CUSTOMS_KEY } from "@/shared/customBoard";
+import { useFramePoll } from "@/shared/frame/poll";
 import { inExtensionFrame, kernel } from "@/shared/hub";
-import { useFramePoll } from "@/shared/framePoll";
 import { holdRows, rowsTab, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 
 /**
- * Кастомы — the data layer and the words. One read for the board (every live
- * order the viewer sees), one for an order, each made of the rows of this tab;
+ * Кастомы — the data layer and the words. One read for the board
+ * (shared/customBoard.ts), one for an order, each made of the rows of this tab;
  * the extension's frame without them asks Hub. A step is over once the rows
  * have it, so the screen shows what Hub holds, never a guess.
  */
 
-const BOARD_KEY = ["customOrders"] as const;
 const orderKey = (code: string) => ["customOrder", code] as const;
 
 /**
@@ -28,7 +25,7 @@ const orderKey = (code: string) => ["customOrder", code] as const;
  * (services/custom-orders `answerFor`), and it would take «Не отдан», «На паузу» and the rest off the panel.
  */
 function refreshAfterStep(qc: QueryClient, code: string) {
-  return Promise.all([qc.invalidateQueries({ queryKey: BOARD_KEY }), qc.invalidateQueries({ queryKey: orderKey(code) })]);
+  return Promise.all([qc.invalidateQueries({ queryKey: CUSTOMS_KEY }), qc.invalidateQueries({ queryKey: orderKey(code) })]);
 }
 
 /**
@@ -39,7 +36,7 @@ export function useCustomsReread(): () => void {
   const qc = useQueryClient();
   return useCallback(() => {
     rowsTab()?.retry();
-    void qc.invalidateQueries({ queryKey: BOARD_KEY });
+    void qc.invalidateQueries({ queryKey: CUSTOMS_KEY });
     void qc.invalidateQueries({ queryKey: ["customOrder"] });
   }, [qc]);
 }
@@ -47,14 +44,6 @@ export function useCustomsReread(): () => void {
 const ALL = {};
 /** «Закрыты за месяц». */
 const MONTH = { days: 30 };
-
-const board: WbBuilder<{ pageLabel?: string }, CustomOrdersBoardResponse | null> = customOrdersBoardBuilder;
-
-export function useCustomBoard() {
-  return useAnswerOrAsk(board, ALL, {
-    queryKey: [...BOARD_KEY, "all"], queryFn: ({ signal }) => kernel.customOrdersBoard({ query: {} }, { signal }), refetchInterval: useFramePoll(60_000),
-  });
-}
 
 /** Asked for while `enabled`; what was read stays, so a card that closes does not lose its body on the way. */
 export function useCustomOrder(code: string, { enabled = true }: { enabled?: boolean } = {}) {
@@ -68,13 +57,13 @@ export function useCustomOrder(code: string, { enabled = true }: { enabled?: boo
 /** The facts screen's groups: under the board's key, so a step refreshes them too. */
 export function useCustomDone(enabled: boolean) {
   return useAnswerOrAsk(customOrdersDoneBuilder, enabled ? MONTH : null, {
-    queryKey: [...BOARD_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: MONTH }, { signal }), refetchInterval: useFramePoll(60_000),
+    queryKey: [...CUSTOMS_KEY, "~done"], queryFn: ({ signal }) => kernel.customOrdersDone({ query: MONTH }, { signal }), refetchInterval: useFramePoll(60_000),
   });
 }
 
 export function useCustomFindings(enabled: boolean) {
   return useAnswerOrAsk(customFindingsListBuilder, enabled ? ALL : null, {
-    queryKey: [...BOARD_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), refetchInterval: useFramePoll(60_000),
+    queryKey: [...CUSTOMS_KEY, "~findings"], queryFn: ({ signal }) => kernel.customFindingsList({ signal }), refetchInterval: useFramePoll(60_000),
   });
 }
 
@@ -124,20 +113,6 @@ export function useAnyCustomStep(onApplied?: (detail: CustomOrderDetailResponse)
   });
 }
 
-/**
- * The board's three numbers (customs facts spec §13), each with its orders: in work (every live order), burning (Hub's
- * `burning` — a given order something still stands against too), shot and not given to the fan yet. «Сегодня →
- * команда» shows the same.
- */
-export function boardNumbers(orders: readonly CustomBoardOrder[]) {
-  const live = orders.filter((order) => LIVE_STATES.includes(order.state));
-  return {
-    live,
-    burning: orders.filter((order) => order.burning),
-    shotNotGiven: live.filter((order) => order.facts.shot.value === "yes" && order.facts.given.value !== "yes"),
-  };
-}
-const LIVE_STATES: readonly CustomOrderState[] = ["recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused"];
 
 export function useCustomStep(code: string) {
   const qc = useQueryClient();
@@ -154,7 +129,7 @@ export function useCustomCreate() {
   return useMutation({
     meta: { suppressGlobalError: true },
     mutationFn: (body: CustomOrderCreateBody) => kernel.customOrderCreate({ body }),
-    onSettled: () => qc.invalidateQueries({ queryKey: BOARD_KEY }),
+    onSettled: () => qc.invalidateQueries({ queryKey: CUSTOMS_KEY }),
   });
 }
 

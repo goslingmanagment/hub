@@ -1,0 +1,408 @@
+/*
+ * Мои смены: what the shared components do not say themselves (the cards: shared/shifts/shift-card.css). Tokens only.
+ * Chatters look from a phone: at 640 px and below the period's blocks stand one under another, and nothing is wider
+ * than the screen.
+ */
+@layer components {
+  /* ------------------------------------------------------------ The facts line */
+
+  .mys-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    min-height: 28px;
+  }
+
+  /* The period's facts, the content's first block: the quiet ink of the line under a title. */
+  .mys-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    color: var(--ui-text-2);
+  }
+
+  .mys-facts .ui-facts {
+    align-items: center;
+    gap: 8px 28px;
+  }
+
+  .mys-facts__money {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .mys-facts__away {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ui-text-2);
+    font-weight: 400;
+  }
+
+  .mys-facts__mark {
+    cursor: default;
+  }
+
+  /* ------------------------------------------------------ Now, on a shift */
+
+  .mys-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 20px;
+    min-height: 56px;
+    padding: 12px 24px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+  }
+
+  .mys-now__dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-right: -8px;
+    border-radius: 50%;
+    background: var(--ui-good);
+  }
+
+  .mys-now__title {
+    color: var(--ui-text);
+    font-weight: 600;
+  }
+
+  .mys-now__fact {
+    color: var(--ui-text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mys-now__sep {
+    margin: 0 8px;
+    color: var(--ui-text-3);
+  }
+
+  .mys-now__pages {
+    color: var(--ui-text-2);
+  }
+
+  .mys-now__end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin-left: auto;
+  }
+
+  .mys-now__note {
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+  }
+
+  /* Hub's own figure where there is no report («Сейчас на смене»): quiet, smaller, never the row's number. */
+  .mys-hub {
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    white-space: nowrap;
+  }
+
+  .mys-hub .ui-money {
+    color: inherit;
+  }
+
+  @media (max-width: 640px) {
+    .mys-now {
+      gap: 4px 12px;
+      padding: 12px 16px;
+    }
+
+    .mys-now__end {
+      margin-left: 0;
+      width: 100%;
+    }
+  }
+
+  /* ------------------------------------------------------- The period in numbers */
+
+  .mys-period {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    margin-top: 8px;
+  }
+
+  .mys-period__title {
+    margin: 0;
+    color: var(--ui-text);
+    font-size: var(--ui-fs-20);
+    line-height: var(--ui-lh-20);
+    font-weight: 600;
+  }
+
+  /*
+   * The sales by day, what they are made of, the best fans: three sheets side by side; on a laptop the days take the
+   * whole width and the other two share the row under them; on a phone one under another.
+   */
+  .mys-period__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  @media (max-width: 1279px) {
+    .mys-period__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .mys-period__grid > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .mys-period__grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* A fan in two lines here (a third of the screen is narrow): the name and the page, the purchases under them. */
+  .mys-period .people-fan {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "rank who   money"
+      "rank count money";
+    row-gap: 0;
+    min-height: 0;
+    padding: 8px 0;
+  }
+
+  .mys-period .people-fan__rank {
+    grid-area: rank;
+    align-self: start;
+  }
+
+  .mys-period .people-fan__who {
+    grid-area: who;
+  }
+
+  .mys-period .people-fan__count {
+    grid-area: count;
+    text-align: left;
+  }
+
+  .mys-period .people-fan > .ui-money,
+  .mys-period .people-fan > .ui-tooltip-anchor {
+    grid-area: money;
+  }
+
+  /* A tile whose number did not come, or is none: said in words, quietly. */
+  .mys-tile-away {
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-15);
+    font-weight: 400;
+  }
+
+  .mys-period__lines {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .mys-days {
+    --plot: 156px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding-left: 44px;
+  }
+
+  .mys-days__plot {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: var(--plot);
+    border-bottom: 1px solid var(--ui-line);
+  }
+
+  .mys-days[data-dense] .mys-days__plot {
+    gap: 2px;
+  }
+
+  /* Two quiet rules of the scale (the best day, its half), their sums at the left edge. */
+  .mys-days__rule {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 1px solid var(--ui-line-soft);
+    pointer-events: none;
+  }
+
+  .mys-days__rule > span {
+    position: absolute;
+    right: 100%;
+    top: -9px;
+    padding-right: 8px;
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-13);
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mys-days__tip.ui-tooltip-anchor {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .mys-days__col {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+    border-radius: 4px 4px 0 0;
+    cursor: default;
+  }
+
+  .mys-days__col:hover {
+    background: var(--ui-hover-soft);
+  }
+
+  .mys-days__col:focus-visible {
+    outline: var(--ui-focus);
+    outline-offset: var(--ui-focus-offset);
+  }
+
+  /*
+   * A day's column: one neutral ink (what it is made of is in its hint). The quiet ink, not the bars' darker one: seven
+   * solid columns in it were the heaviest thing on the card, and in the dark theme the brightest.
+   */
+  .mys-days__stack {
+    width: 100%;
+    max-width: 40px;
+    min-height: 3px;
+    border-radius: 4px 4px 0 0;
+    background: var(--ui-text-3);
+  }
+
+  /* A day worked without a sale: a hairline on the floor, not nothing. */
+  .mys-days__zero {
+    width: 100%;
+    max-width: 40px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ui-line-strong);
+  }
+
+  .mys-days__axis {
+    display: flex;
+    gap: 6px;
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-13);
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mys-days[data-dense] .mys-days__axis {
+    gap: 2px;
+  }
+
+  .mys-days__axis > span {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .mys-days__axis > span[data-today] {
+    color: var(--ui-text);
+    font-weight: 600;
+  }
+
+  .mys-days__hint {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 200px;
+  }
+
+  .mys-days__hint-head {
+    font-weight: 600;
+  }
+
+  .mys-days__hint-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .mys-days__hint-row > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-text-2);
+  }
+
+  .mys-days__hint-note {
+    color: var(--ui-text-3);
+  }
+
+  /* -------------------------------------------------------------- The shifts */
+
+  .mys-shifts {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .mys-shifts__title {
+    margin: 0;
+    color: var(--ui-text);
+    font-size: var(--ui-fs-20);
+    line-height: var(--ui-lh-20);
+    font-weight: 600;
+  }
+
+  /* «Мои деньги» on this screen in the size of the tiles and the cards' sums: one size of a big number on the screen. */
+  .mys .mym .ui-facts--stacked .ui-fact__value {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  @media (min-width: 1360px) {
+    .mys .mym .ui-facts--stacked .ui-fact__value {
+      font-size: var(--ui-fs-24);
+      line-height: var(--ui-lh-24);
+    }
+  }
+
+  /* -------------------------------------------------------------- A phone */
+
+  @media (max-width: 640px) {
+    .mys-days {
+      --plot: 128px;
+      padding-left: 36px;
+    }
+
+    .mys-days__plot,
+    .mys-days__axis {
+      gap: 3px;
+    }
+  }
+}

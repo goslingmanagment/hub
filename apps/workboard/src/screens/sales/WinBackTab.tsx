@@ -10,14 +10,12 @@ import { personPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
+import { MIN_SAMPLE } from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, keepShown, readWindow } from "@/shared/sales/window";
 import {
-  MAX_DAYS,
-  MIN_SAMPLE,
   NO_COUNTS,
-  keepShown,
   lastMaturedWindow,
   maturedWeek,
-  readWindow,
   ripening,
   share,
   winBackQuery,

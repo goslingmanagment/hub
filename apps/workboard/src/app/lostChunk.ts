@@ -1,4 +1,4 @@
-import type { EarlyFrame } from "../screens/report/transport.js";
+import type { EarlyFrame } from "../shared/frame/transport.js";
 
 /** The last reload for a lost chunk, a time alone (`Date.now()`). */
 export const LOST_CHUNK_KEY = "workboard:lost-chunk-reload";

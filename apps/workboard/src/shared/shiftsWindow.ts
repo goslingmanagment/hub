@@ -5,7 +5,7 @@ import type { ResolvedPeriod } from "@agency_hub_core/ui/period";
 /**
  * The window of the shift reads — `teamShiftSales` (Смены, Команда) and `accountShifts` (Мои смены) — for a period of
  * the app: what Hub is asked for and the days shown. Pure, apart from src/shared/reads.ts and its Hub client:
- * my-shifts/model.ts and its tests import it.
+ * screens/shifts/mine/model.ts and its tests import it.
  */
 
 /** The longest window the shift reads take (Moscow days): Hub's `CHATTER_STATS_MAX_DAYS`. */

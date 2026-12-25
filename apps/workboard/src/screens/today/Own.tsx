@@ -10,16 +10,14 @@ import { perHourMills } from "@/shared/metrics";
 import { orderAhead, reportAhead } from "@/shared/rows/ahead";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
-import { MyMoneyBlock } from "../my-shifts/MyMoney";
-import { PeriodQualityLine } from "../my-shifts/MyQuality";
-import { reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow, type ReportStep } from "../my-shifts/model";
-import { MyMatters, useMyMatters } from "../waiting/MyMatters";
+import { MyMoneyBlock } from "@/shared/money/MyMoney";
+import { PeriodQualityLine } from "@/shared/shifts/ShiftNumbers";
+import { STEP_TONE, reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow } from "@/shared/shifts/ownShifts";
+import { MyMatters, useMyMatters } from "@/shared/waiting/MyMatters";
 import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
 import { Balance } from "./Balance";
-import type { Days } from "./personalMetrics";
-// The quality line's look (`mys-quality`) is «Мои смены»'s own.
-import "../my-shifts/my-shifts.css";
+import type { Days } from "@/shared/personalMetrics";
 
 /**
  * «Сегодня» of the person who works shifts (products plan §2.3, §3): «От прошлой смены» (a colleague's comment for the
@@ -31,8 +29,6 @@ import "../my-shifts/my-shifts.css";
  */
 
 type Today = KernelOperationResponse<"workboardToday">;
-
-const STEP_TONE: Record<ReportStep["tone"], "warning" | "success" | "info" | "off"> = { warn: "warning", good: "success", live: "info", quiet: "off" };
 
 /**
  * A board's report in the words of «Мои смены» (`reportStepOf`: the board's phase too, «Подтвердите отчёт» is never a

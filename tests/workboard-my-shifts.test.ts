@@ -4,15 +4,8 @@ import type { AccountShiftReport, ShiftReportsListResponse } from "@agency_hub_c
 import { comparisonOf, ownShiftsWindow, pairShiftsWithReports, previousReportedMills } from "../packages/contracts/src/own-shift-rows.ts";
 import { resolvePeriod } from "../packages/ui/src/period.ts";
 import { shiftParams } from "../apps/workboard/src/shared/shiftsWindow.ts";
-import {
-  factsOf,
-  myShiftsWindow,
-  reportStepOf,
-  rowsOf,
-  todayShiftsOf,
-  UNKNOWN_TIME,
-  type StatsShift,
-} from "../apps/workboard/src/screens/my-shifts/model.ts";
+import { factsOf, myShiftsWindow } from "../apps/workboard/src/screens/shifts/mine/model.ts";
+import { reportStepOf, rowsOf, todayShiftsOf, UNKNOWN_TIME, type StatsShift } from "../apps/workboard/src/shared/shifts/ownShifts.ts";
 
 /** Hub pairs (shared wb/own-shift-rows.ts, run by the server's `accountShifts`); the screen labels the rows. */
 const pair = pairShiftsWithReports<StatsShift, AccountShiftReport, ShiftReportsListResponse["shifts"][number]>;

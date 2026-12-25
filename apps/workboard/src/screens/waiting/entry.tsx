@@ -12,10 +12,10 @@ import { useMe, type Viewer } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
 import { TeamWaiting } from "./team";
-import { lineLink, titleLink } from "./links";
+import { lineLink, titleLink } from "@/shared/waiting/links";
 import { LoadingLines } from "./LoadingLines";
-import { ClaimAnswer } from "./MyMatters";
-import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
+import { ClaimAnswer } from "@/shared/waiting/MyMatters";
+import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "@/shared/waiting/Questions";
 
 /**
  * «Ждут вас» (products plan §2.3, §4.4): one menu item for every role. Whoever leads a team (the owner, a team lead, a
@@ -23,7 +23,7 @@ import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./
  * nothing, their own list: a colleague's question on their sale answered in the line, a report to confirm, a post to
  * fix, customs to give. The same list component and the same groups. Both ask whoever decides the same way (products
  * plan §4.6): «Спросить», the asker's open questions above the list, a question opened by its matters' link
- * (`?question=`) — the same windows (Questions.tsx).
+ * (`?question=`) — the same windows (shared/waiting/Questions.tsx).
  */
 export const waitingParts = ({ leadsTeam }: Viewer) => (leadsTeam ? [TeamWaiting] : []);
 

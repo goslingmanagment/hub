@@ -3,10 +3,10 @@ import { Link } from "react-router";
 import type { KernelOperationResponse, PersonStartStepId } from "@agency_hub_core/contracts";
 import { Badge, Card, Duration, EmptyState, ErrorState, SkeletonText, cx } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
-import { ShiftLink } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, formatUnanswered } from "@/shared/metrics";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useNewcomers } from "./useNewcomers";
+import { ShiftLink } from "@/shared/ShiftLink";
+import { useNewcomers } from "@/shared/useNewcomers";
 import { TeamTabs } from "./TeamTabs";
 import "./people.css";
 

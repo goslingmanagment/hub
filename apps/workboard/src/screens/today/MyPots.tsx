@@ -4,7 +4,7 @@ import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shar
 import type { AccountPot } from "@agency_hub_core/contracts";
 import { useTodayPots } from "./data";
 // The sheet's look (`mym`) is «Мои деньги»'s own.
-import "../my-shifts/my-money.css";
+import "@/shared/money/my-money.css";
 
 /**
  * «Общак» on «Сегодня»: the person's own share of the pots in the week — their lines of the pots' distributions (a

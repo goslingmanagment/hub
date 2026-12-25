@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WbRowsAnswer } from "@agency_hub_core/shared";
 import { streamWorkboard } from "@kernel/sdk";
 import { streamOptions } from "@/shared/hub";
-import { HOST_PROTOCOL_VERSION } from "../screens/report/transport.js";
+import { HOST_PROTOCOL_VERSION } from "../shared/frame/transport.js";
 import type { HostCtx, HostScreen } from "./port.js";
 
 /**

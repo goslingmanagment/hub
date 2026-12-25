@@ -18,7 +18,7 @@ import { useScrollMemory } from "@/shared/scroll";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { useCodeAhead } from "./codeAhead.js";
 import { WorkboardPalette } from "./Palette.js";
-import type { ScreenHandle } from "./routes.js";
+import type { ScreenHandle } from "./screenHandle.js";
 import { PRODUCT_BASE, previewId, routerBase } from "./document.js";
 import { PreviewBar, PreviewFoot } from "./Preview.js";
 import { BoardBar } from "./BoardBar.js";

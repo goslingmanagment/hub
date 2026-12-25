@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScreenShown } from "@agency_hub_core/ui";
 import { frameState, keyOfTransaction, type Board } from "./model";
-import type { PortTransport } from "./transport";
+import type { PortTransport } from "@/shared/frame/transport";
 
 /**
  * The board and the extension's frame (R-protocol.md): every change of phase or totals goes to the extension's bar, an

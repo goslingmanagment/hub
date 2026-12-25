@@ -5,7 +5,7 @@ import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
 import { qualityOfChatterNumbers } from "@/shared/metrics";
 import { shiftPath, type BackTarget } from "@/shared/links";
 import { reportAhead } from "@/shared/rows/ahead";
-import { ShiftCardFrame } from "../my-shifts/ShiftCard.js";
+import { ShiftCardFrame } from "@/shared/shifts/ShiftCardFrame";
 import type { ShiftNumbersAnswer } from "./data.js";
 import { feedStepOf, type Report } from "./model.js";
 

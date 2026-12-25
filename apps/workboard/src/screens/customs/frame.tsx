@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { Button, ErrorState, Skeleton, useScreenRoot, useScreenShown } from "@agency_hub_core/ui";
+import { useCustomBoard } from "@/shared/customBoard";
 import { loadAhead } from "@/app/lostChunk";
-import { FrameGate, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame";
+import { FrameGate, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen, type FrameSeen } from "@/shared/frame/frame";
 import { part, PartPlace } from "@/shared/part";
 import { createRereader, onChanges } from "@/shared/rows/signals";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import type { PortTransport } from "../report/transport";
-import { readFailure, useCustomBoard, useCustomsReread } from "./data";
+import type { PortTransport } from "@/shared/frame/transport";
+import { readFailure, useCustomsReread } from "./data";
 import "./customs.css";
 
 // The screens come beside the port's handshake and the board's first answer: the frame itself is a few kilobytes and

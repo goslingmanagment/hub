@@ -71,7 +71,6 @@ export function workboardPeriodOf(search: URLSearchParams, today: string): { fro
 }
 
 const screen = (name: string) => `src/screens/${name}.tsx`;
-const JOURNAL = [screen("shifts/index"), screen("shifts/StudioSales")];
 
 /** The extension's frame of this path: the chunks of its screen. */
 export function workboardFrameChunks(path: string): string[] {
@@ -107,13 +106,13 @@ const SCREENS: readonly ScreenChunks[] = [
   {
     at: TODAY,
     chunks: [screen("today/index"), screen("today/HomeHeader")],
-    of: (opener, search) => (opensOwnDay(opener, search) ? [screen("today/Personal")] : [...JOURNAL, screen("today/Team"), screen("today/Owner")]),
+    of: (opener, search) => (opensOwnDay(opener, search) ? [screen("today/Personal")] : [screen("today/TeamSales"), screen("today/Team"), screen("today/Owner")]),
   },
-  { at: /^\/shifts(?:\/mine)?$/, chunks: [screen("shifts/entry")], of: (opener) => (opensOwnShifts(opener) ? [screen("my-shifts/index")] : JOURNAL) },
-  { at: /^\/shifts\/team$/, chunks: JOURNAL },
+  { at: /^\/shifts(?:\/mine)?$/, chunks: [screen("shifts/entry")], of: (opener) => [screen(opensOwnShifts(opener) ? "shifts/mine/index" : "shifts/index")] },
+  { at: /^\/shifts\/team$/, chunks: [screen("shifts/index")] },
   { at: /^\/shifts\/schedule$/, chunks: [screen("shifts/Schedule")] },
   { at: /^\/shifts\/reports$/, chunks: [screen("shift-reports/index")] },
-  { at: /^\/shifts\/[1-9]\d{0,14}\/[^/]+$/, chunks: [screen("review/index"), screen("review/studio/Preview"), screen("review/studio/Review")] },
+  { at: /^\/shifts\/[1-9]\d{0,14}\/[^/]+$/, chunks: [screen("review/index"), screen("review/Preview"), screen("review/Review")] },
   { at: /^\/sales(?:\/price)?$/, chunks: [screen("sales/PriceTab")] },
   { at: /^\/sales\/speed$/, chunks: [screen("sales/SpeedTab")] },
   { at: /^\/sales\/list$/, chunks: [screen("sales/ListTab")] },

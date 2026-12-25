@@ -12,7 +12,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { copyText, inExtensionFrame } from "@/shared/hub";
 import {
   ASKS, Deliveries, EditCardModal, FanForm, RevisionWaits, StepModal, type Ask,
-} from "./index";
+} from "./forms";
 import { DOOR_WORDS, PAYMENT_KIND_WORDS, eventWords, fanWords, stepFailure, useCustomOrder, useCustomStep, useCustomTakers } from "./data";
 import { PriceField, UndoButton } from "./facts-banners";
 import { Timeline } from "./facts-steps";

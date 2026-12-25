@@ -1,7 +1,7 @@
 import { Navigate, useParams } from "react-router";
 import { ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { useCustomBoard } from "@/shared/customBoard";
 import { ScreenHeader } from "@/shared/ScreenHeader";
-import { useCustomBoard } from "./data";
 import { CustomsFactsScreen } from "./facts";
 
 export function CustomsEntry() {

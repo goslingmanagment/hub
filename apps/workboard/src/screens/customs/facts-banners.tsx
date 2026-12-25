@@ -11,9 +11,8 @@ import {
 import { formatAgo, formatDateTime } from "@agency_hub_core/ui/format";
 import { PasswordWayIn } from "@/shared/PasswordWayIn";
 import { usePages } from "@/shared/usePages";
-import { FanChatLink } from "./facts-chat";
+import { FanChatLink, FanLabel } from "./facts-chat";
 import { Collapse, scrollBehavior } from "./facts-motion";
-import { FanLabel } from "./facts-row";
 import { tint } from "./facts-steps";
 import { stepFailure, useAnyCustomStep, useCustomCreate, useCustomTakers, useFindingAct } from "./data";
 import { dollarsOf, dotted, millsOfDollars, moneyWords, shortDay } from "./facts-words";

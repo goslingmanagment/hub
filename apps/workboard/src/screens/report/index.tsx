@@ -3,10 +3,10 @@ import { Navigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useScreenShown } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { FrameCaps, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen } from "@/shared/frame";
+import { FrameCaps, Gate, useFramePort, useHosted, useRereadOnShow, watchFrameSeen } from "@/shared/frame/frame";
 import { frameClient, kernel as sessionKernel } from "@/shared/hub";
-import { followTopics, quietWhileFolded, startFrameLive, type FrameLive } from "@/shared/frameLive";
-import { setFrameTold } from "@/shared/framePoll";
+import { followTopics, quietWhileFolded, startFrameLive, type FrameLive } from "@/shared/frame/live";
+import { setFrameTold } from "@/shared/frame/poll";
 import { RowsNote } from "@/shared/rows/RowsNote";
 import { onChanges, topicsOf } from "@/shared/rows/signals";
 import { useRowsTab } from "@/shared/rows/useBuilt";
@@ -14,15 +14,16 @@ import { ReportBoard } from "./Board";
 import { BoardKernel, useCurrentReport, useReport } from "./data";
 import { frameState } from "./model";
 import { openedAgain, rereadMissed, rereadOnChange } from "./reread";
-import type { PortTransport } from "./transport";
+import type { PortTransport } from "@/shared/frame/transport";
 import type { Host } from "./useBoard";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
+import "./board.css";
 
 /**
  * The «Отчёт» board's addresses (package R, R-board.md §1): `/report/:shiftId` and `/report` in a Workboard tab on the
  * cookie session (inside the sign-in gate, without Workboard's frame: the board is the whole window), and
  * `/frame/report[?shift=<id>]` — the same board in the extension's frame over the site, outside the sign-in gate:
- * it never reads `me`, a cookie or storage for auth; its requests go over the extension's port (transport.ts).
+ * it never reads `me`, a cookie or storage for auth; its requests go over the extension's port (shared/frame/transport.ts).
  */
 
 const TITLE = "Отчёт смены";
@@ -119,7 +120,7 @@ export function FrameReportScreen() {
   useEffect(() => {
     document.title = TITLE;
   }, []);
-  // The extension's port (shared/frame.tsx); the board never touches Workboard's own client.
+  // The extension's port (shared/frame/frame.tsx); the board never touches Workboard's own client.
   const link = useFramePort({ client: false });
   // The board's API client in the frame: no credentials, every request over the port.
   const transport = link.kind === "port" ? link.transport : null;

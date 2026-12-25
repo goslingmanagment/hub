@@ -24,14 +24,14 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useBackState } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
+import { useTeamShiftReports } from "@/shared/shifts/teamReports";
+import { numbersFor } from "@/shared/shifts/teamShifts";
 import { SHIFT_READS_MAX_DAYS, shiftsWindow } from "@/shared/shiftsWindow";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { useSearchParam } from "@/shared/useSearchParam";
-import { numbersFor } from "../shifts/data.js";
-import { dayTitle, keeps, stateFilterOf, useReportNumbers, useTeamShiftReports, type Report, type StateFilter, type Tally } from "./data.js";
+import { dayTitle, keeps, stateFilterOf, useReportNumbers, type Report, type StateFilter, type Tally } from "./data.js";
 import { ReportCard } from "./ReportCard.js";
-import "../my-shifts/my-shifts.css";
 import "./shift-reports.css";
 
 /**
@@ -313,7 +313,7 @@ export function ShiftReportsScreen() {
         meta={" "}
         tabs={<ShiftsTabs />}
       />
-      <div className="wb-content mys rep">
+      <div className="wb-content rep">
         {window.clipped && (
           <Notice title={`Отчёты видны не больше чем за ${SHIFT_READS_MAX_DAYS} день`}>
             Чтобы увидеть {formatDayRange(period.from, addDays(window.from, -1))}, выберите эти дни отдельно. Сейчас показаны {formatDayRange(window.from, window.to)}.

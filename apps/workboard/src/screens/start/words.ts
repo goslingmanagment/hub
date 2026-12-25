@@ -2,18 +2,13 @@ import type { AccountStartResponse, PersonStart, PersonStartStepId } from "@agen
 import { formatDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { platformWord } from "@agency_hub_core/look/words";
+import { deviceWords } from "@/shared/words";
 
 /**
  * «Начало» in words: what each step says done and to do, and «Как сдаётся
  * смена». Every sentence is true whether the person hands shifts in through
  * Hub or through Генгар: the texts that differ follow `submitsShift`.
  */
-
-/** «Firefox · Windows · ChatGoose» → «Firefox, Windows»: the product's own name says nothing here. */
-export function deviceWords(label: string): string {
-  const parts = label.split("·").map((part) => part.trim()).filter((part) => part !== "" && !/^chatgoose$/i.test(part));
-  return parts.join(", ");
-}
 
 /** «Mia Hart: mia-1, mia-2 (Fansly)»; the pages of one model on one line. */
 export function pagesWords(pages: PersonStart["pages"]): string[] {

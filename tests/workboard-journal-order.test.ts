@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { changeOrder, journalOrder } from "../apps/workboard/src/studio/journalOrder.ts";
+import { changeOrder, journalOrder } from "../apps/workboard/src/shared/sales/journalOrder.ts";
 
 it("restores both directions of the sales order after leaving the journal for a shift", () => {
   const start = journalOrder(new URLSearchParams(), false);

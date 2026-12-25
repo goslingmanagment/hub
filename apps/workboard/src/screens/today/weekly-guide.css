@@ -5,7 +5,7 @@
   --guide-good: light-dark(var(--green), #a2edcd);
   --guide-stretch: light-dark(#854508, #ffe2bd);
   background-image: var(--sky, linear-gradient(180deg, #201c29 0%, #211c2cb8 44%, #211c2c00 75%),
-    url("./summit.webp"));
+    url("../../shared/ui/summit.webp"));
   background-position: center, right bottom;
   background-size: cover, max(100%, 410px) auto;
   background-repeat: no-repeat;

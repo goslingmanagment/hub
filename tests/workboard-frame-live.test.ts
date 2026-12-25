@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShiftReportResponse, WorkboardLiveQuery, WorkboardLiveResponse, WorkboardLiveTopic } from "@agency_hub_core/contracts";
 
-import { openedAgain, reportKey, rereadMissed, rereadOnChange } from "../apps/workboard/src/screens/report/reread.ts";
-import { startFrameLive } from "../apps/workboard/src/shared/frameLive.ts";
+import { openedAgain, rereadMissed, rereadOnChange } from "../apps/workboard/src/screens/report/reread.ts";
+import { reportKey } from "../apps/workboard/src/shared/reportKey.ts";
+import { startFrameLive } from "../apps/workboard/src/shared/frame/live.ts";
 import { MutationObserver, QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // How the report's frame of a released ChatGoose hears of a change, and when it reads its board again.

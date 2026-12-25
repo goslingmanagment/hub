@@ -60,7 +60,7 @@ const BESIDE_OWNER: typeof BESIDE = {
 
 /** A shift's review: the screen with what it opens with (routes.tsx), then the whole one. A link to a review asks for it, too. */
 export const reviewCode = async (): Promise<boolean> =>
-  await codeAt(PRODUCT_BASE + REVIEW) && came(() => import("../screens/review/studio/Review.js"));
+  await codeAt(PRODUCT_BASE + REVIEW) && came(() => import("../screens/review/Review.js"));
 
 const FIRST_MS = 1500;
 

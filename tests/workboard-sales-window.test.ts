@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { addDays } from "@agency_hub_core/ui/moscow";
-import { keepShown, readWindow, salesWindowQuery } from "../apps/workboard/src/screens/sales/window.ts";
+import { keepShown, readWindow, salesWindowQuery } from "../apps/workboard/src/shared/sales/window.ts";
 import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteQueryObserverOptions } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const teamSalesList = vi.hoisted(() => vi.fn());

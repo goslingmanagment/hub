@@ -6,9 +6,9 @@ import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useSectionPath } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
 import { usePeriod } from "@/shared/usePeriod";
-import { MoneyBlock } from "../my-shifts/MyMoney";
-import { useMyMoney, type MoneyDay } from "../my-shifts/money";
-import "../my-shifts/my-money.css";
+import { MoneyBlock } from "@/shared/money/MyMoney";
+import { useMyMoney, type MoneyDay } from "@/shared/money/money";
+import "@/shared/money/my-money.css";
 
 /**
  * «Деньги» (products plan §2.3): the address opens the role's tab — the owner's «Долги» (`/money/debts`, with

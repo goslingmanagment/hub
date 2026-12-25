@@ -161,17 +161,6 @@ export function usePageFanTransactions(
   });
 }
 
-export const pageFanDetailQuery = (pageLabel: string, platformUserId: string) => queryOptions({
-  queryKey: ["pageFanDetail", pageLabel, platformUserId] as const,
-  queryFn: ({ signal }) =>
-    kernel.pageFanDetail({ params: { pageLabel, platformUserId } }, { signal }),
-  enabled: !!platformUserId,
-});
-
-export function usePageFanDetail(pageLabel: string, platformUserId: string) {
-  return useQuery(pageFanDetailQuery(pageLabel, platformUserId));
-}
-
 export function usePageFanProfile(
   pageLabel: string,
   platformUserId: string,
@@ -287,18 +276,3 @@ export function useSpenderSeries(
   });
 }
 
-export function usePageConversationPreview(
-  pageLabel: string,
-  platformConversationId: string | null,
-  params: { limit?: number } = {},
-) {
-  return useQuery({
-    queryKey: ["pageConversationPreview", pageLabel, platformConversationId, params],
-    queryFn: ({ signal }) =>
-      kernel.pageConversationPreview({
-        params: { pageLabel, platformConversationId: platformConversationId! },
-        query: params,
-      }, { signal }),
-    enabled: !!platformConversationId,
-  });
-}

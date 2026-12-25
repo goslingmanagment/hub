@@ -32,7 +32,7 @@ export function waitsForRows({ method, statusCode, url }: { method: string; stat
 
 /**
  * A ChatGoose with a frame for every screen (to 3.34.3) holds no rows and hears no stream, yet its screens are answered from
- * the rows, and are read again right after a press. Goes with the last of them, as `frameLive.ts` in Workboard does.
+ * the rows, and are read again right after a press. Goes with the last of them, as `shared/frame/live.ts` in Workboard does.
  */
 export const holdsNoRows = (feed: Pick<WorkboardFeed, "hears">, principal: HumanAuthPrincipal): boolean =>
   principal.authMethod !== "session" && !feed.hears(sessionKeyOf(principal));

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Navigate, Outlet, createBrowserRouter, useLocation, type Params, type RouteObject } from "react-router";
+import { Navigate, Outlet, createBrowserRouter, useLocation, type RouteObject } from "react-router";
 import { WORKBOARD_OLD_PATHS, workboardOldAddress } from "@agency_hub_core/ui/old-addresses";
 import { useWorkboardNav } from "@/shared/nav";
 import { boardHome } from "@/shared/start";
@@ -15,18 +15,7 @@ import { FrameOutline, ScreenFallback, Shell } from "./Shell.js";
 import { TeamWaiting } from "../screens/waiting/team.js";
 import { frameDocument, previewId, routerBase } from "./document.js";
 import { PreviewBar } from "./Preview.js";
-
-/**
- * A route's `handle`: what makes a new instance of its screen besides the route
- * (Shell keys the screen's error boundary by both). Without it, every address
- * of the route is one screen that stays mounted — the tabs of Что продаёт; the
- * person's card is one screen per person (its tabs keep it), the review one per
- * shift.
- */
-export interface ScreenHandle {
-  screenKey?: (params: Params) => string;
-  detailTitle?: string;
-}
+import type { ScreenHandle } from "./screenHandle.js";
 
 let router: ReturnType<typeof createBrowserRouter> | null = null;
 /** The page came with its rows: who opened it is known from the first line, and nothing but code is on its way. */
@@ -164,7 +153,7 @@ const everyoneScreens: RouteObject[] = [
   // «Команда» (the team's journal); the owner and a team lead read the journal of their teams, `?mine=1` their own.
   { path: "shifts", lazy: () => import("../screens/shifts/entry.js").then((m) => withParts(m.ShiftsEntry, m.shiftsParts)) },
   { path: "shifts/mine", lazy: () => import("../screens/shifts/entry.js").then((m) => withParts(m.MineEntry, m.shiftsParts)) },
-  { path: "shifts/team", lazy: () => import("../screens/shifts/index.js").then(async (m) => ({ Component: (await m.shiftsReady()).default })) },
+  { path: "shifts/team", lazy: () => import("../screens/shifts/index.js").then((m) => ({ Component: m.ShiftsScreen })) },
   // «Отчёты» (owner, 2026-11-19): every report of the teams' shifts, as Hub counts each for the reader.
   { path: "shifts/reports", lazy: () => import("../screens/shift-reports/index.js").then((m) => ({ Component: m.ShiftReportsScreen })) },
   { path: "shifts/schedule", lazy: () => import("../screens/shifts/Schedule.js").then((m) => ({ Component: m.ScheduleScreen })) },

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Ico } from "./icons";
 import { usd } from "./model";
-import type { ExtensionMessage, FrameMessage } from "./transport";
+import type { ExtensionMessage, FrameMessage } from "@/shared/frame/transport";
+import "@/shared/frame/gate.css";
 import "./board.css";
 
 /**

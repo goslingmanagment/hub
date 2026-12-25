@@ -245,7 +245,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     the pointer or the focus comes to it: `shared/rows/ahead.ts`.
   - ChatGoose shows «Отчёт», «Кастомы» and its two forms over the site in one document, `/workboard/frame/host`
     (`apps/workboard/src/host`, protocol 3; the extension opens it where Hub has `workboard-host-frame-v1`, else a frame per screen,
-    protocol 2: `shared/frameLive.ts` and `shared/framePoll.ts` are for them alone, and go with the last of them). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
+    protocol 2: `shared/frame/live.ts` and `shared/frame/poll.ts` are for them alone, and go with the last of them). It is made before any click, draws nothing until told (`ctx`) and never reloads between screens. A screen is the
     same component as in its own frame, with a channel, a cache and an address of its own; one that is not shown keeps what is
     typed and asks nothing. The rows come over the same port from the one stream of the extension (`shared/rows/framed.ts`); a
     kind a screen of it begins to read is added to `narrowNeeds`, or that read asks Hub. To see it: `/workboard/__report/host` of the demo.

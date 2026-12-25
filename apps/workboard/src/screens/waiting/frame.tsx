@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router";
-import { FrameGate, useFramePort } from "@/shared/frame";
-import { AskModal } from "./Questions";
+import { FrameGate, useFramePort } from "@/shared/frame/frame";
+import { AskModal } from "@/shared/waiting/Questions";
 
 /**
  * `/frame/ask?page=<page>&fan=<fan ref>&name=<fan's name>`: «Спросить» in the extension's frame over the site (products

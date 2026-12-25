@@ -1,4 +1,4 @@
-import { portTransport, type ExtensionMessage, type PortLike, type PortTransport } from "../screens/report/transport.js";
+import { portTransport, type ExtensionMessage, type PortLike, type PortTransport } from "../shared/frame/transport.js";
 import type { RowsWord } from "../shared/rows/framed.js";
 import { hostPort, type HostCtx, type HostPort, type HostScreen, type HostWord, type ScreenPort } from "./port.js";
 

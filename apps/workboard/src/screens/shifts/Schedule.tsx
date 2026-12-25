@@ -1,18 +1,19 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { teamsOf, type ScheduleSlot } from "./scheduleTeams";
+import { teamsTodayBuilder } from "@agency_hub_core/shared";
 import { Button, Card, EmptyState, ErrorState, Person, PageLabels, SkeletonText } from "@agency_hub_core/ui";
 import { formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { personOfLogin } from "@agency_hub_core/ui/people/registry";
 import { slotWords } from "@agency_hub_core/ui/people/words";
 import { useTeamPeople } from "@/shared/people";
+import { useAnswer } from "@/shared/rows/useBuilt";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { SkeletonLine } from "@/shared/SkeletonLine";
 import { useMe } from "@/shared/useMe";
-import { useTeamsToday } from "../today/data";
-import { AskModal, type AskStart } from "../waiting/Questions";
-import { useTeamSwaps } from "../waiting/myQuestions";
+import { AskModal, type AskStart } from "@/shared/waiting/Questions";
+import { useTeamSwaps } from "@/shared/waiting/myQuestions";
+import { teamsOf, type ScheduleSlot } from "./scheduleTeams";
 import "./shifts.css";
 
 /**
@@ -55,7 +56,7 @@ function SlotLine({ slot }: { slot: Slot }) {
 
 export function ScheduleScreen() {
   const people = useTeamPeople();
-  const today = useTeamsToday();
+  const today = useAnswer(teamsTodayBuilder, {});
   const { role, leadsTeam, isOwner, user, teams: own } = useMe();
   const swaps = useTeamSwaps();
   const [asking, setAsking] = useState<AskStart | null>(null);

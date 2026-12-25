@@ -9,8 +9,9 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { ScreenHeader, type HubRead } from "@/shared/ScreenHeader";
 import { carryParams } from "@/shared/links";
 import { usePeriod } from "@/shared/usePeriod";
+import type { ReadWindow } from "@/shared/sales/window";
 import { useSalesAhead } from "./ahead";
-import type { ReadWindow, SalesBy } from "./data";
+import type { SalesBy } from "./data";
 import "./sales.css";
 
 /**

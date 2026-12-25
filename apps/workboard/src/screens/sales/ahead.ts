@@ -7,7 +7,9 @@ import { queryClient } from "@/shared/hub";
 import { quietly } from "@/shared/quietly";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
-import { MAX_DAYS, emptyHoursQuery, greetingsQuery, readWindow, salesListQuery, salesPpvQuery, salesRepliesQuery, winBackQuery, type ReadWindow } from "./data.js";
+import { salesPpvQuery, salesRepliesQuery } from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, readWindow, type ReadWindow } from "@/shared/sales/window";
+import { emptyHoursQuery, greetingsQuery, salesListQuery, winBackQuery } from "./data.js";
 
 /**
  * What is one press away on «Продажи»: the other tabs of the days on screen, and the open tab's other periods. Asked for

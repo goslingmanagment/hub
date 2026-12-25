@@ -1,13 +1,12 @@
 import { PRODUCT_BASE, routerBase } from "@/app/document";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo, type ReactNode } from "react";
-import { Link, useLocation, type To } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Person, type PersonStatus } from "@agency_hub_core/ui";
 import { pickPeriodParams } from "@agency_hub_core/ui/period";
 import { screenById, screenEntryPath } from "@agency_hub_core/ui/screens";
 import type { TeamPersonTab } from "@agency_hub_core/contracts";
 import { hubEntryHref } from "@agency_hub_core/ui/sites";
-import { reviewAhead } from "./reviewRead";
 import { useMe } from "./useMe";
 
 /**
@@ -206,34 +205,6 @@ export function PersonLink({ userId, name, status, hint, tab = "work", backLabel
   return (
     <Link to={personPath(userId, location.search, tab)} state={state} className={["ui-quiet-link", className].filter(Boolean).join(" ")}>
       <Person name={name} {...(status ? { status } : {})} {...(hint !== undefined ? { hint } : {})} />
-    </Link>
-  );
-}
-
-/**
- * A link to one shift's review (`/shifts/:userId/:shiftStart`). Its «←» returns
- * here, with this screen's filters (`backLabel`: «Смены», «alex.k»).
- */
-export function ShiftLink({ userId, startedAt, ongoing, backLabel, children, className, title }: {
-  userId: number;
-  startedAt: string;
-  ongoing: boolean;
-  backLabel: string;
-  children: ReactNode;
-  className?: string;
-  title?: string;
-}) {
-  const location = useLocation();
-  const to: To = shiftPath(userId, startedAt, location.search);
-  return (
-    <Link
-      to={to}
-      state={{ back: backHere(location, backLabel) }}
-      className={className ?? "ui-quiet-link"}
-      title={title}
-      {...reviewAhead(userId, startedAt, ongoing)}
-    >
-      {children}
     </Link>
   );
 }

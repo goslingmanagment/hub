@@ -4,14 +4,14 @@ import { ArrowUpRight, ChevronDown, ChevronUp, CircleHelp, Eye } from "lucide-re
 import type { TeamShiftSalesResponse } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
-import { formatDayRange, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatDayRange, formatWeekdayDay, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { mondayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { previewHref } from "@/app/document";
 import { useChatters } from "@/app/Preview";
-import { useWeekSales } from "@/screens/shifts/data";
+import { money } from "@/shared/format";
 import { shiftPath, useBackState } from "@/shared/links";
-import { clock, money } from "@/studio/format";
-import { Avatar } from "@/studio/ui";
+import { useWeekSales } from "@/shared/shifts/teamShifts";
+import { Avatar } from "@/shared/ui/ui";
 import "./weekly-guides.css";
 
 type Table = NonNullable<TeamShiftSalesResponse["weeklyPace"]>;
@@ -80,7 +80,7 @@ function GuideRow({ row, shifts, open, onToggle, preview }: {
               Продажи по сменам
               {shifts.map((shift) => (
                 <Link key={shift.userId + ":" + shift.startedAt} to={shiftPath(shift.userId, shift.startedAt)} state={back}>
-                  {formatWeekdayDay(shift.startedAt)} · {clock(shift.startedAt)}–{shift.ongoing ? "сейчас" : clock(shift.endedAt)}
+                  {formatWeekdayDay(shift.startedAt)} · {formatTimeOfDay(shift.startedAt)}–{shift.ongoing ? "сейчас" : formatTimeOfDay(shift.endedAt)}
                   <b>{compact(shift.salesNetMills)}</b><ArrowUpRight size={14} aria-hidden />
                 </Link>
               ))}
@@ -107,7 +107,7 @@ function Board({ table, shifts, at, stale }: { table: Table; shifts: Shifts; at:
         <small>{formatDayRange(table.from, table.to)}</small>
         <button type="button" className="all" onClick={() => explain(true)}><CircleHelp size={15} aria-hidden />Как считается ориентир</button>
       </div>
-      {stale && <p role="status">Не удалось обновить. Показаны данные на {clock(at)} МСК.</p>}
+      {stale && <p role="status">Не удалось обновить. Показаны данные на {formatTimeOfDay(at)} МСК.</p>}
       {rows.length === 0 ? <p role="status">На эту неделю пока нет ориентиров.</p> : (
         <table aria-label="Ориентиры недели">
           <thead><tr>

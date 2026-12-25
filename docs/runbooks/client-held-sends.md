@@ -156,7 +156,7 @@ Code: `apps/runtime/src/services/client-held-sends.ts`,
 `packages/db/src/repositories/client-send-custody-list.ts`, the resolve in
 `apps/runtime/src/services/client-claim.ts`; the screen in
 `apps/workboard/src/screens/waiting/index.tsx` (the list) and
-`apps/workboard/src/screens/decisions/HeldSends.tsx` (the resolve window).
+`apps/workboard/src/screens/waiting/HeldSends.tsx` (the resolve window).
 Tests: `tests/held-sends-resolve-form.test.ts`,
 `tests/client-send-custody-archive.integration.test.ts`, and the resolve in
 `tests/client-claim-routes.integration.test.ts`.

@@ -5,17 +5,19 @@ import type {
   ShiftReportConfirmResponse, ShiftReportCurrentResponse, ShiftReportLineBody, ShiftReportOffPlatformBody, ShiftReportReportSaleBody, ShiftReportResponse,
 } from "@agency_hub_core/contracts";
 import { shiftReportBuilder, shiftReportCurrentBuilder, type WbBuilder } from "@agency_hub_core/shared";
-import { useFramePoll } from "@/shared/framePoll";
+import { useFramePoll } from "@/shared/frame/poll";
+import { reportKey } from "@/shared/reportKey";
 import { builtNow, useAnswerOrAsk, useBuilt, type AnsweredOrAsked } from "@/shared/rows/useBuilt";
 import { asksPaidDay, besideReportBuilder, boardWith } from "./beside";
-import { CURRENT_KEY, phaseConflictReport, reportKey } from "./reread";
+import { CURRENT_KEY, phaseConflictReport } from "./reread";
 import type { WriteOrder } from "./saves";
 
 /**
  * The «Отчёт» board's data: one read (`shiftReport`, its `board`), the writes of the board, all on ONE API client the
- * screen is given — Workboard's cookie session in a tab, the extension's port in the frame (transport.ts). Nothing is
- * counted here: the board is the row of the report, and a write's answer comes once the rows have it; in the extension's
- * frame without rows it is Hub's answer to the write (or Hub's board read again). Query keys start with "report".
+ * screen is given — Workboard's cookie session in a tab, the extension's port in the frame (shared/frame/transport.ts).
+ * Nothing is counted here: the board is the row of the report, and a write's answer comes once the rows have it; in the
+ * extension's frame without rows it is Hub's answer to the write (or Hub's board read again). Query keys start with
+ * "report".
  */
 
 export const BoardKernel = createContext<KernelClient | null>(null);
@@ -29,7 +31,7 @@ function useKernel(): KernelClient {
 /**
  * How often a frame without rows looks again: the check every second or three, a gone shift's report while the minute pass
  * moves it to the shift it joined, a running shift every minute, and a closed one while a page's collection stands (`minute`:
- * five of them while the channel says what changed, shared/framePoll.ts).
+ * five of them while the channel says what changed, shared/frame/poll.ts).
  */
 function pollOf(report: ShiftReportResponse | undefined, minute: number | false): number | false {
   if (minute === false) return false;

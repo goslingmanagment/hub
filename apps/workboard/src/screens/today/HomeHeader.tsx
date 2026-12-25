@@ -3,13 +3,13 @@ import { Link, useSearchParams } from "react-router";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useEffect } from "react";
-import "@/studio/studio.css";
+import "@/shared/ui/studio.css";
 import { useOwnName } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { navWaiting, useWorkboardNav } from "@/shared/nav";
 import { useMe } from "@/shared/useMe";
 import { previewId } from "@/app/document";
-import { rowsOf, todayShiftsOf } from "../my-shifts/model";
+import { rowsOf, todayShiftsOf } from "@/shared/shifts/ownShifts";
 import { useToday, useTodayShifts, WEEK_DAYS } from "./data";
 import "./header.css";
 

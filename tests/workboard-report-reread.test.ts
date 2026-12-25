@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@kernel/sdk";
 
-import { phaseConflictReport, reportKey, rereadOnShow } from "../apps/workboard/src/screens/report/reread.ts";
+import { phaseConflictReport, rereadOnShow } from "../apps/workboard/src/screens/report/reread.ts";
+import { reportKey } from "../apps/workboard/src/shared/reportKey.ts";
 import { MutationObserver, QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // The report's frame opened again reads the board ONCE: two reads of one board were two of Hub's dearest computations.

@@ -5,7 +5,7 @@ import { packViewer, type WbBuilder, type WbCursor, type WbEvent, type WbRowsAns
 import { QueryObserver, type QueryClient } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 import type { HostCtx } from "../apps/workboard/src/host/port.ts";
 import { Screens, type Kept, type KeptWith } from "../apps/workboard/src/host/screens.ts";
-import type { ExtensionMessage, PortLike } from "../apps/workboard/src/screens/report/transport.ts";
+import type { ExtensionMessage, PortLike } from "../apps/workboard/src/shared/frame/transport.ts";
 import { followFramedRows, type RowsWord } from "../apps/workboard/src/shared/rows/framed.ts";
 import type { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
 
