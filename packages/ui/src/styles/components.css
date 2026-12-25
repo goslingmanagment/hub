@@ -1492,7 +1492,6 @@
   }
 
   .ui-modal--scrolls .ui-modal__actions {
-    padding-top: 12px;
     border-top-color: var(--ui-line-soft);
   }
 
