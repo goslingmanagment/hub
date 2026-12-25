@@ -167,9 +167,10 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
 
 type Section = ReturnType<typeof pulsePriorityGroup>;
 const sectionTitles: Record<Section, string> = {
+  quietWhales: "Киты без переписки 5+ дней", focus: "Реактивация",
   hour: "Входящие за последний час", day: "Входящие 1–24 ч назад",
   earlier: "Ждут ответа сутки и дольше", review: "Важные проверки",
-  focus: "Реактивация", due: "Срок наступил за последние 24 ч", routine: "Остальные проверки",
+  due: "Срок наступил за последние 24 ч", routine: "Остальные проверки",
   backlog: "Давние 90+ д · срок наступил",
 };
 type SectionHeader = { section: Section; count: number; answers: number };
@@ -206,6 +207,7 @@ const Group = memo(function Group({ rows, picked, pageLabel, marks, asOf, starts
           <div role="heading" aria-level={3}>
             <strong>{sectionTitles[header.section]}</strong>
             <span>{header.count}</span>
+            {header.section === "quietWhales" && header.count > 1 && <small>Сначала те, кто дольше не писал</small>}
             {header.answers > 0 && header.answers < header.count && <>
               <small>Ответить · {header.answers}</small>
               <small>Проверить · {header.count - header.answers}</small>
