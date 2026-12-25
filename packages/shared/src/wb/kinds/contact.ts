@@ -24,6 +24,8 @@ export type ContactTag = "topic" | "event" | "nuance" | "promise";
 export type ContactLimit = "stop" | "initiative" | "pause";
 export interface ContactSource {
   ref: string;
+  /** A direct answer or the quote immediately preceding a reply. */
+  context?: string;
   kind: ContactTopic | "budget" | "complaint" | "consent" | "permission" | "try" | "commitment" | "request" | "date" | "distance" | "stop";
   /** For a date mentioned in the chat. Always keep the original words beside it. */
   day?: string;
@@ -56,6 +58,8 @@ export interface ContactSignal {
   pending?: true;
   uncertain?: string;
   taskRule?: "on_return" | "on_request" | "blocked";
+  /** The page's active Online and queue dismissal. It is not a request from the fan. */
+  dismissed?: { at: string; by: string | null };
   /** An active order exists. Its code, date and lead come from the reader's own custom rows alone. */
   order?: true;
   /** A recent personal contact on a page outside the reader's scope. */

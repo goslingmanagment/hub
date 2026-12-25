@@ -72,6 +72,73 @@ describe("the two parallel views of a chat", () => {
     expect(other.request?.day).toBe("2026-02-13");
   });
 
+  it("uses a reply to a quote as private context only with nearby evidence", () => {
+    const reply = line("b", 50, "fan", "Sorry, that’s too much.");
+    const quote = line("a", 50.25, "us", "The price is in the post");
+    const p = contactRow(board, row(), read([quote, reply]), []);
+    expect(p).toMatchObject({ held: false, nuance: { kind: "budget", line: { ref: "b" }, context: "a" } });
+    expect(read([reply]).nuances).toEqual([]);
+    expect(read([quote, line("c", 50.1, "us", "Was the walk too long?"), reply]).nuances).toEqual([]);
+    expect(read([line("a", 53, "us", quote[4]), reply]).nuances).toEqual([]);
+    expect(read([line("d", 3, "fan", "I'm on a tight budget this week")]).nuances[0]?.kind).toBe("budget");
+  });
+
+  it("keeps a team dismissal distinct from the fan's wishes, incoming messages and open work", () => {
+    const exchange = [line("a", 220, "fan", "I am learning to play the piano")];
+    const dismissed = { at: now - 1000, by: "team" };
+    const r = read(exchange, { dismissed });
+    expect(contactRow(board, row(), r, [])).toMatchObject({ held: false, flags: { care: false, pauses: true } });
+    expect(r.dismissed?.by).toBe("team");
+    const active = read([...exchange, line("b", 0, "fan", "Any news?")], { dismissed });
+    expect(contactRow(board, row(), active, [order]).flags).toMatchObject({ incoming: true, promises: true, pauses: true, care: false });
+    const restored = read(exchange, { dismissed: null });
+    expect(restored.signature).not.toBe(r.signature);
+    expect(contactRow(board, row(), restored, []).flags).toMatchObject({ care: true, pauses: false });
+  });
+
+  it("links a refusal to a specific request and distinguishes service issues from ordinary disappointment", () => {
+    const a = line("a", 2, "fan", "Would you share your phone number?");
+    const b = line("b", 1.5, "us", "No.");
+    expect(read([a, line("t", 1.9, "us", "Thanks"), b]).nuances).toContainEqual({ kind: "consent", ref: "a", context: "b" });
+    expect(read([a, line("t", 1.9, "fan", "Did you finish your book?"), b]).nuances).toEqual([]);
+    for (const text of ["I'm disappointed by the weather", "My customer asked for a refund", "I've never been disappointed by you"]) {
+      expect(read([line("a", 3, "fan", text)]).nuances, text).toEqual([]);
+    }
+    expect(read([line("a", 2, "fan", "I want a refund for that order")]).nuances).toEqual([{ ref: "a", kind: "complaint" }]);
+  });
+
+  it("requires a commitment and keeps unrelated dates out of the comparison", () => {
+    for (const text of ["Hope you feel better by tomorrow", "Are you ready for Christmas?",
+      "I'm getting ready for class before Christmas break", "I'll send it if you buy the set", "I hope your flight goes by fast",
+      "Maybe I'll finish it tomorrow", "We’ll finish this later", "I'm trying to get ready this weekend"]) {
+      const r = read([line("a", 2, "us", text)], { custom: true });
+      expect([r.promise, r.dates], text).toEqual([undefined, undefined]);
+    }
+    const note = read([line("a", 2, "us", "I'll check with the team tomorrow.")], { custom: true });
+    expect(note.promise?.day).toBe("2026-02-14");
+    expect(contactRow(board, row(), note, [order]).conflict).toBe(false);
+    const mixed = read([line("a", 2, "us", "I work tomorrow. I will film the video soon.")], { custom: true });
+    expect(mixed.promise?.kind).toBe("commitment");
+    expect(mixed.dates).toBeUndefined();
+  });
+
+  it("retains an open delivery, respects a correction and retires older evidence after delivery", () => {
+    const a = line("a", 2, "us", "Your video will be ready this weekend.");
+    const b = line("b", 1, "fan", "Can I get my video by Friday?");
+    const active = read([a, b], { custom: true });
+    expect(active.dates?.map((d) => d.kind)).toEqual(["request", "date"]);
+    expect(contactRow(board, row(), active, [order]).conflict).toBe(true);
+    expect(contactRow(board, row(), active, [order, { ...order, due: "2026-02-14" }]).conflict).toBe(false);
+    const corrected = { ...active, work: { promise: { revision: 1, by: null, at: asOf, line: active.lines[0]! } } };
+    expect(contactRow(board, row(), corrected, [order])).toMatchObject({ conflict: false, dates: [{ ref: "b" }] });
+    const done = read([a, b], { completedAt: now });
+    expect(done.promise).toBeUndefined();
+    expect(contactRow(board, row(), done, []).flags.promises).toBe(false);
+    const next = read([a, b, line("c", 0.1, "us", "I'll try my best to send it tomorrow")],
+      { custom: true, completedAt: now - 1_800_000 });
+    expect(next.dates).toMatchObject([{ ref: "c", kind: "try" }]);
+  });
+
   it("keeps funding out of personal topics and requires an actual, uncancelled request for the date", () => {
     const topic = read([line("a", 9, "fan", "I was in London with my friends"), line("b", 4, "fan", "I donated to your trip to the mountains")]);
     expect(topic.topic?.ref).toBe("a");

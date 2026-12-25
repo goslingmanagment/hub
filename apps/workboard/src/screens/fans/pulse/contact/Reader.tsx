@@ -63,6 +63,7 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
         {!value.entry && <small>Подсказка по реплике</small>}
         {value.day && <p>{day(value.day)}{value.through && " — " + day(value.through)}</p>}
         {show(value.line)}
+        {value.context && show(line(value.context), value.kind === "budget" ? "Перед этим" : "Ответ команды")}
         {writable && <button className="cr-link" onClick={() => edit(value.line.ref, tag)}>Уточнить или скрыть</button>}
       </> : <p>{previous?.missing ? "Источник изменён или недоступен" : previous?.line ? "Подсказка скрыта командой" : "Свежей темы нет"}</p>}
       {writable && (previous?.line || previous?.missing) && <button className="cr-link" onClick={() => clear(tag)}>Снять пометку</button>}
@@ -87,9 +88,15 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {!r.distance && !w.boundary?.condition && !w.restricted && <p>{row.review?.guarded ? "Пометка команды · " + when(row.review.at) : reasons[row.reason]}</p>}
       {w.restricted && <p>Ограничение подтверждено на другой странице. Подробности недоступны.</p>}
     </section>}
+    {r.dismissed && <section data-warning="check">
+      <h3>Не предлагать · ChatGoose</h3>
+      <p>Команда убрала фана из «Онлайн», заданий и подборки «Связь» на этой странице. Входящие и договорённости остаются видны.</p>
+      <small>{r.dismissed.by ?? "Команда"} · {when(r.dismissed.at)} · {board.page.pageLabel}</small>
+    </section>}
     {(p.gap || p.channel || p.unknown || p.unsigned || p.expired) && <section data-warning="check">
       <h3>Что проверить</h3>
       {row.access && <p>{accessTitle[row.access.issue]}</p>}
+      {!p.readable && <p>Переписка недоступна. Тему разговора и число обращений проверить нельзя.</p>}
       {p.gap && <p>Видна часть истории. В пропуске мог быть ответ.</p>}
       {r.pending && <p>Есть сообщение без подтверждённого содержимого.</p>}
       {p.unsigned && <p>Автор последнего сообщения команды не подтверждён.</p>}
@@ -101,12 +108,12 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {p.orders.map((o) => <p key={o.code}><Link to={"/customs/" + o.code} target="_blank" rel="noopener noreferrer">{o.code} <ArrowUpRight size={13}/></Link>
         {" · " + o.state + " · " + (o.due ? day(o.due) : "без срока")}{o.next && " · " + o.next}</p>)}
       {!p.orders.length && <small>Есть обязательство. Подробности заказа недоступны.</small>}
-      {r.dates?.filter((d) => d.ref !== p.promise?.line.ref).map((d) => <div key={d.ref}>{show(line(d.ref), d.day ? day(d.day) + (d.through ? " — " + day(d.through) : "") : "Срок в чате")}</div>)}
+      {p.dates.filter((d) => d.ref !== p.promise?.line.ref).map((d) => <div key={d.ref}>{show(line(d.ref), d.day ? day(d.day) + (d.through ? " — " + day(d.through) : "") : "Срок в чате")}</div>)}
       {p.conflict && <small>В карточке и в переписке разные даты. Проверьте, об одном ли заказе речь.</small>}
     </section>}
     {one("promise", p.promise)}
     {p.request && <section><h3>Просьба фана{p.request.day && " · " + day(p.request.day)}</h3>{show(p.request.line)}</section>}
-    {one("topic", p.topic)}
+    {p.readable && one("topic", p.topic)}
     {r.related?.length && !w.topic?.line && !w.topic?.missing ? <section>
       <details><summary>О чём ещё говорили · {r.related.length}</summary>
         {r.related.map((s) => <div key={s.ref}>{show(line(s.ref), subject[s.kind])}</div>)}
@@ -115,17 +122,18 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
     {one("event", p.event)}
     {one("nuance", p.nuance)}
     {r.nuances.filter((s) => s.ref !== p.nuance?.line.ref && s.ref !== w.nuance?.line?.ref).map((s) =>
-      <section key={s.ref}><h3>{subject[s.kind]}</h3>{show(line(s.ref))}</section>)}
-    <section>
+      <section key={s.ref}><h3>{subject[s.kind]}</h3>{show(line(s.ref))}
+        {s.context && show(line(s.context), s.kind === "budget" ? "Перед этим" : "Ответ команды")}</section>)}
+    {(p.fan || p.us || p.peer || p.r.beside || p.w.holder?.active) && <section>
       <h3>Последний обмен</h3>
       {p.fan && <small>Фан · {when(p.fan.at)} · сообщений в серии {p.r.fan!.count}{!!p.r.fan?.media && " · вложений " + p.r.fan.media}</small>}
       {p.us && <p>{p.us.author ?? "Без подписи"} · {when(p.us.at)}</p>}
       {p.r.fan?.question && show(line(p.r.fan.question), "Вопрос фана")}
       {p.r.fan?.attachment && p.r.fan.attachment !== p.r.fan.question && show(line(p.r.fan.attachment), "Вложение")}
-      {p.peer ? <p>Также писали на {p.peer.pageLabel} · {p.peer.author ?? "без подписи"} · {when(p.peer.at)}</p> :
-        p.r.beside && <p>Есть контакт на другой странице</p>}
+      {p.peer && <p>Также писали на {p.peer.pageLabel} · {p.peer.author ?? "без подписи"} · {when(p.peer.at)}</p>}
+      {p.r.beside && <p>{p.peer ? "Есть контакт ещё на одной странице" : "Есть контакт на другой странице"}</p>}
       {p.w.holder?.active && <p>Ведёт · {w.holder!.hidden ? "коллега" : w.holder!.name ?? "без подписи"}</p>}
-    </section>
+    </section>}
     {r.asked && <section>
       <h3>Уже спросили</h3>
       {show(line(r.asked.ref))}
@@ -134,7 +142,7 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {r.earlier && <details><summary>Предыдущие вопросы · {r.earlier.length}</summary>
         {r.earlier.map((q) => <div key={q.ref}>{show(line(q.ref))}{show(line(q.reply), "Следом")}</div>)}</details>}
     </section>}
-    <section>
+    {(p.fan || p.us) && <section>
       <h3>Ритм</h3>
       <dl><dt>С последней реплики фана</dt><dd>{elapsed(board.asOf, p.fan?.at ?? null)}</dd>
         <dt>С последней личной</dt><dd>{elapsed(board.asOf, p.since ? new Date(p.since).toISOString() : null)}</dd>
@@ -143,17 +151,18 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
         <dt>Наших вопросов после фана</dt><dd>{p.r.questions}</dd></dl>
       {p.r.starts.length > 0 && <small>{p.r.starts.map(when).join(" · ")}</small>}
       <small>Новая попытка после паузы от 12 ч, для вопроса от 6 ч. Явный ответ на реплику не считается инициативой.</small>
-    </section>
-    <section>
+    </section>}
+    {(p.readable || p.team || row.nextCheck || row.reminder?.kind === "request") && <section>
       <h3>Когда вернуться</h3>
       <dl>
         <dt>Проверка в «Спендерах»</dt><dd>{when(row.nextCheck)}</dd>
-        <dt>Договорённость в чате</dt><dd>{p.request?.day || p.promise?.day ? day(p.request?.day ?? p.promise?.day ?? null)
+        <dt>Договорённость в чате</dt><dd>{p.request?.day ? day(p.request.day) : p.promise?.day
+          ? day(p.promise.day) + (p.promise.through ? " — " + day(p.promise.through) : "")
           : row.reminder?.kind === "request" ? day(row.reminder.due) : "—"}</dd>
         <dt>{p.team ? purposes[p.team.purpose] : "Дата команды"}</dt><dd>{day(p.team?.day ?? null)}</dd>
         <dt>Только мне</dt><dd>{day(p.w.remind?.day ?? null)}</dd>
       </dl>
-    </section>
+    </section>}
     {(p.other || row.queue || row.dispatch !== "none" || r.uncertain || r.taskRule || row.reason === "contribution") && <section>
       <h3>Отдельно от диалога</h3>
       {show(p.other)}

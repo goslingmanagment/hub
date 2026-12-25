@@ -648,6 +648,12 @@ export const COMPAT_OPERATION_EXERCISERS: Record<string, (ctx: CompatContext) =>
       fullSavedToProfile: expect.any(Boolean),
     });
   },
+  async clientFanCard(ctx) {
+    // The device has the page. A page grant alone does not open a Workboard conversation.
+    const card = await rawChecked(ctx.sdk, ctx.client, "clientFanCard", { params: OF_FAN });
+    expect(card).toMatchObject({ ...OF_FAN, known: true });
+    expect(card).not.toHaveProperty("contact");
+  },
   async clientFanClaim(ctx) {
     // «Новые» Hi: the greeting lease, taken, renewed and given back.
     const params = { pageLabel: COMPAT_PAGES.onlyfans, fanRef: nextClaimFan() };
@@ -706,6 +712,11 @@ export const COMPAT_OPERATION_EXERCISERS: Record<string, (ctx: CompatContext) =>
     });
     expect(recaps.fullSavedToProfile).toBe(dossier.profile?.body === COMPAT_COMPLETION);
     if (answer.saved?.outcome === "created") expect(recaps.fullSavedToProfile).toBe(true);
+  },
+  async clientFanQueues(ctx) {
+    const pageLabel = COMPAT_PAGES.onlyfans;
+    const queueList = await rawChecked(ctx.sdk, ctx.client, "clientFanQueues", { params: { pageLabel } });
+    expect(queueList).toMatchObject({ pageLabel, queues: [] });
   },
   async clientSpenderAwaitingReply(ctx) {
     // The Spenders window's queue: a payer whose last word is the fan's.

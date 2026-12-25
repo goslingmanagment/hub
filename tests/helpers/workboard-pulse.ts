@@ -174,6 +174,8 @@ export class PulseFans {
         revision: 1, changed_by: user, holder: user, changed_at: ago(0.1),
       });
     }
+    await this.insert("online_attempts", { page_id: pages["mia-1"], fan_id: fans.ben, fan_ref: this.refOf("ben"),
+      user_id: users.lena, action: "dismissed", attempted_at: ago(4) });
     await this.insert("fan_pulse_dates", { page_id: pages["mia-1"], thread_id: alex, fan_id: fans.alex, revision: 1, changed_by: users.anna, review_day: "2026-12-20", purpose: "topic", changed_at: ago(5) });
     await this.insert("fan_pulse_reviews", {
       page_id: pages["mia-1"], thread_id: alex, fan_id: fans.alex, reviewed_at: ago(4), assessment: {

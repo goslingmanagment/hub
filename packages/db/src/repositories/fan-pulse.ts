@@ -1,4 +1,4 @@
-import { sumMills } from "@agency_hub_core/shared";
+import { ACTIVE_CUSTOM_STATES, sumMills } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
 import { chatPermissionAtSql, type FanAccountStateFacts } from "./fan-account-state.ts";
@@ -116,6 +116,9 @@ export type PulseFacts = PulseAccessFacts & {
   /** `awaited` — an OnlyFans chat is proven whole, and the archive has yet to take in what the proof was made of. */
   history: string | null; head: Date | null; unavailable: boolean; missingTimes: (number | null)[];
   reversal: boolean; custom: boolean; assessment: unknown; teamDate: NonNullable<PulseOperation["teamDate"]> | null; lastSend: Date | null;
+  /** Private to the parallel reading. The classic queue also counts retained issues on completed orders. */
+  delivery?: { open: boolean; completedAt: number | null };
+  dismissed?: { at: number; by: string | null } | null;
   quarantinedUntil: number | null;
   /** Reported sends of the last 48 hours whose message the archive does not hold: its id, when it was reported. */
   unheld: [ref: string, at: number][];
@@ -370,8 +373,8 @@ export async function pulseFacts(
         and a.observed_at>${sentSince}) as "lastSend",
       exists(select 1 from payment_reversals v where v.platform_account_id=${page} and v.fan_id=c.fan_id
         and v.state in ('linked','unresolved')) as reversal,
-      exists(select 1 from custom_orders o where o.page_id=${page} and o.fan_id=c.fan_id and o.fan_erased_at is null
-        and (o.state not in ('closed','cancelled') or o.issue is not null)) as custom,
+      orders.classic as custom, jsonb_build_object('open',orders.opened,'completedAt',
+        case when orders.earliest is null or orders.earliest>orders.completed then ${msOf(sql`orders.completed`)} end) as delivery,
       (select ${msOf(sql`max(g.expires_at)`)}::float8 from client_fan_leases g
         where g.page_id=${page} and g.fan_ref=c.ref and g.state='active') as "leasedUntil",
       (select ${msOf(sql`max(s.until_at)`)}::float8 from page_link_fans l join source_fan_holds s on s.link_fan_id=l.id
@@ -379,6 +382,10 @@ export async function pulseFacts(
       exists(select 1 from client_send_custody s where s.page_id=${page} and s.fan_ref=c.ref and s.state='dispatching') as sending,
       (select ${msOf(sql`max(o.clicked_at)`)}::float8 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref
         and o.send_state in ('sending','uncertain')) as "outreachAt",
+      (select case when a.action='dismissed' then jsonb_build_object('at',${msOf(sql`a.attempted_at`)},'by',pe.display_name) end
+        from online_attempts a left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
+        where a.page_id=${page} and a.fan_id=c.fan_id and a.action in ('dismissed','restored')
+        order by a.attempted_at desc,a.id desc limit 1) as dismissed,
       (select i.done_at from fan_queue_items i where i.page_id=${page} and i.fan_id=c.fan_id
         and (i.state='uncertain' or (i.state='sent' and i.reason='uncertain'))
         order by i.id desc limit 1) as "uncertainAt",
@@ -406,6 +413,13 @@ export async function pulseFacts(
         from other_pages p) x where x.open or x.at>${peerSince}) as peers,
       team.contacts,team.sent as "teamSentAt"
     from members c left join page_fans pf on pf.platform_account_id=${page} and pf.fan_id=c.fan_id
+    cross join lateral (
+      select coalesce(bool_or(state not in ('closed','cancelled') or issue is not null),false) as classic,
+        coalesce(bool_or(active),false) as opened, min(created_at) filter(where active) as earliest,
+        max(coalesce(given_at,state_at)) filter(where not active) as completed
+      from (select o.*, o.state::text=any(${sql.param([...ACTIVE_CUSTOM_STATES])}::text[]) as active
+        from custom_orders o where o.page_id=${page} and o.fan_id=c.fan_id and o.fan_erased_at is null) history
+    ) orders
     cross join lateral (
       select ${msOf(sql`max(m.occurred_at)`)}::float8 as sent,
         coalesce(json_agg(json_build_array(p.id,${msOf(sql`m.occurred_at`)},m.author,p.label) order by m.occurred_at desc,p.id),'[]') as contacts
@@ -440,7 +454,8 @@ export function pulseOperationAt(
   facts: PulseFacts, t: number, viewer: { logins: ReadonlySet<number>; elsewhere: boolean; otherContact: PulseContact | null },
   live: ReadonlySet<string> = new Set(),
 ): PulseOperation {
-  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __, ...rest } = facts;
+  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __,
+    delivery: _delivery, dismissed: _dismissed, ...rest } = facts;
   const { hand, leased } = pulseHandAt(facts, t);
   const timing = queue?.timing;
   const teamSentAt = facts.teamSentAt ?? facts.contacts[0]?.[1] ?? 0;
@@ -993,13 +1008,14 @@ export async function pulseThreadFans(db: Db, threads: readonly number[]): Promi
   return result.rows;
 }
 
-/** Whoever these people, or whoever has these logins, ever wrote to, and whose task is in their hand. */
+/** Whoever these people or logins wrote to, dismissed from suggestions or have in hand. */
 export async function pulseWrittenBy(db: Db, who: { persons: readonly number[]; logins: readonly number[] }): Promise<PulseTouched[]> {
   const result = await db.execute<{ page: number; ref: string | null; fan: number | null }>(sql`
     with logins as materialized (
       select user_id as login from person_logins where person_id=any(${ids(who.persons)}) union select unnest(${ids(who.logins)})
     )
     select distinct a.page_id::int as page,a.fan_ref as ref,null::int as fan from client_send_attributions a join logins l on l.login=a.user_id
+    union all select o.page_id::int,null,o.fan_id::int from online_attempts o join logins l on l.login=o.user_id where o.action='dismissed'
     union all select i.page_id::int,null,i.fan_id::int from fan_queue_items i join logins l on l.login=i.assignee_user_id or l.login=i.leased_to_user_id
       where i.state in ('pending','leased')`);
   return result.rows.map(({ page, ref, fan }) => (ref === null ? { page, fan: fan! } : { page, ref }));

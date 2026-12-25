@@ -28,7 +28,7 @@ export const pairs = Object.keys(comparisons) as Pair[];
 export const subject: Record<ContactSource["kind"], string> = {
   support: "Поддержка", nature: "Природа и растения", language: "Языки", style: "Стиль", friends: "Близкие",
   pet: "Питомцы", travel: "Поездки и места", work: "Работа и учёба", plans: "Планы", food: "Еда", project: "Проект", hobby: "Увлечения",
-  budget: "Личный нюанс", complaint: "Жалоба", consent: "Личные границы", permission: "Права на материалы",
+  budget: "Личный нюанс", complaint: "Возможная жалоба", consent: "Личные границы", permission: "Права на материалы",
   try: "Постараемся", commitment: "Слова команды", request: "Просьба", date: "Срок в чате", distance: "Просил дистанцию", stop: "Возможный отказ",
 };
 export const rules = { stop: "Не писать", initiative: "Не писать первыми", pause: "Пауза команды" };
@@ -41,6 +41,7 @@ const time = (line?: ContactLine) => millis(line?.at ?? null);
 
 export interface Detail {
   line: ContactLine;
+  context?: string;
   entry?: ContactEntry;
   kind?: ContactSource["kind"];
   day?: string;
@@ -98,21 +99,22 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const present = incoming && (question || attached || following && now - fanAt < 7 * DAY || now - fanAt < DAY);
   const deadline = Math.min(...orders.map((order) => at(order.due) || Infinity), at(promise?.day) || Infinity,
     at(request?.day) || at(row.reminder?.kind === "request" ? moscowDayOfMs(Date.parse(row.reminder.due)) : null) || Infinity, team && team.purpose !== "topic" ? at(team.day) : Infinity);
-  const dates = r.dates ?? [];
-  const spoken = promise?.day ? promise : dates.find((d) => d.day && line(d.ref)?.side === "us");
-  const conflict = !!spoken?.day && orders.some((order) => !!order.due && (order.due < spoken.day! || order.due > (spoken.through ?? spoken.day!)));
+  const dates = (r.dates ?? []).filter((d) => d.ref !== w.promise?.line?.ref);
+  const spoken = promise?.entry ? promise : dates.find((d) => d.day && line(d.ref)?.side === "us");
+  const start = spoken?.day;
+  const conflict = !!start && orders.length > 0 && orders.every((o) => !!o.due && (o.due < start || o.due > (spoken.through ?? start)));
   const obligation = !!(r.order || orders.length || promise || request || row.reminder?.kind === "request" || team && team.purpose !== "topic");
   const check = !!(gap || channel || expired || conflict || unknown || disputed && !limit || !since
     || r.nuances.some((n) => n.kind !== "budget") || row.reason === "contribution" || unsigned);
-  const pause = held || tomorrow || !!team && !scheduled || busy;
+  const pause = held || tomorrow || !!team && !scheduled || busy || !!r.dismissed;
   // Personal rhythm is about active days, independent of the last payment. On sparse histories the week is
   // a grouping aid only, never a suggested deadline. A manual date can surface a much older conversation.
-  const typical = row.metrics.regular && row.median && !gap ? row.median : null;
+  const typical = reading && row.metrics.regular && row.median && !gap ? row.median : null;
   const later = now - since >= (typical ? Math.max(2, typical + 1) : 7) * DAY;
   const eventToday = !!event?.day && event.day <= today && (event.through ?? event.day) >= today;
   const dated = eventToday || due || scheduled;
   const quiet = !!fan && !fresh && (later || !!topic || eventToday);
-  const care = !!since && !held && !busy && !channel && !gap && !unknown && !tomorrow && (!team || scheduled || due)
+  const care = !!since && !held && !r.dismissed && !busy && !channel && !gap && !unknown && !tomorrow && (!team || scheduled || due)
     && (!obligation || due || scheduled && team?.purpose === "topic")
     && !still && !present && (!old || dated) && (dated || quiet);
   const written = still || r.latest === "us" && (fresh || !care);
@@ -121,11 +123,12 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const flags: Record<Section, boolean> = {
     today: shift, incoming, promises: obligation, care, written, check, pauses: pause, old, all: true,
   };
-  const main: Section = present ? "incoming" : obligation ? "promises" : held ? "pauses" : busy ? "pauses" : care ? "care" :
+  const main: Section = present ? "incoming" : obligation ? "promises" : held || busy || r.dismissed ? "pauses" : care ? "care" :
     old ? "old" : written && !gap && !unknown ? "written" : pause ? "pauses" : check ? "check" : incoming ? "incoming" : "all";
   const reason = question ? "Вопрос фана" : attached ? "Вложение" : present ? following ? "После нашего вопроса" : "Фан писал последним"
     : conflict ? "Разные сроки" : obligation ? orders[0]?.code ?? (request ? "Просьба" : "Обещание")
-      : limit ? rules[limit] : w.restricted ? "Ограничение" : held ? "Сверить границу" : busy ? "В работе" : due ? "Личное напоминание" : scheduled ? "Дата команды"
+      : limit ? rules[limit] : w.restricted ? "Ограничение" : held ? "Сверить границу" : r.dismissed ? "Не предлагать · ChatGoose"
+        : busy ? "В работе" : due ? "Личное напоминание" : scheduled ? "Дата команды"
         : old ? "90+ дней" : channel ? "Доступ к чату" : gap ? "Пробел в истории" : unknown ? "Сверить отправку"
           : peer || r.beside ? "На другой странице" : written && !care ? r.questions ? "Уже спросили" : "Команда писала"
             : tomorrow ? "Напомнить позже" : eventToday ? "Событие сегодня" : care ? topic ? "Личная тема" : "Давно не общались"
@@ -134,7 +137,7 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
     w.boundary?.revision, w.holder?.revision, Number(!!w.holder?.active), Number(!!limit), Number(due), Number(!!expired),
     ...orders.map((o) => o.code + "." + o.version)].join("|");
   return {
-    id, board, row, r, w, mark, orders, line, fan, us, other, topic, event, promise, request, nuance, team, peer, flags, main, busy, eventToday,
+    id, board, row, r, w, mark, orders, dates, line, fan, us, other, topic, event, promise, request, nuance, team, peer, flags, main, busy, eventToday,
     limit, disputed, gap, channel, unsigned, unknown, still, question, attached, following, present, held, expired, spoken,
     deadline, conflict, due, since, fanAt, typical, reason, basis, seen: w.seen?.basis === basis, readable: !!reading,
   };

@@ -17,7 +17,7 @@ function Context({ p, open, mask }: { p: Person; open: Open; mask: boolean }) {
   const question = p.question ? p.line(r.fan?.question) : undefined;
   const prior = !question && p.following && !detail?.entry?.memo ? p.line(r.asked?.ref) : undefined;
   const source = question ?? prior ?? detail?.line;
-  const sensitive = source && p.r.nuances.some((n) => n.ref === source.ref);
+  const sensitive = source && p.r.nuances.some((n) => n.ref === source.ref || n.context === source.ref);
   const caption = question ? "Вопрос фана" : prior ? "Наш вопрос" : detail?.entry?.memo ? "От команды" : detail?.kind ? subject[detail.kind] : null;
   if (mask) return <small>Текст скрыт</small>;
   if (!source) return <>
@@ -37,7 +37,7 @@ function Exchange({ p, open, mask }: { p: Person; open: Open; mask: boolean }) {
   return <div className="cr-exchange">
     {lines.map((l, i) => {
       if (!l) return <small key={i}>{!p.us && (p.fan || i === 1) ? "Личной реплики команды не видно" : "Личной реплики фана не видно"}</small>;
-      const excerpt = p.r.nuances.some((n) => n.ref === l.ref) ? "Личная деталь · открыть" : words(l);
+      const excerpt = p.r.nuances.some((n) => n.ref === l.ref || n.context === l.ref) ? "Личная деталь · открыть" : words(l);
       const turn = l.side === "fan" ? p.r.fan : p.r.us;
       return <button key={i} data-last={i === 1 || undefined} data-author={l.side} onClick={click(l.ref)} title={side(l, mask) + " · " + when(l.at) + " · " + excerpt}>
         <b>{side(l, mask)}{turn && turn.count > 1 ? " ×" + turn.count : ""}</b>
@@ -57,6 +57,7 @@ export function badges(p: Person, mask: boolean) {
   else if (p.w.restricted) add("Действует ограничение", "alert");
   else if (p.disputed) add("Сверить границу", "warm", p.r.distance?.ref);
   else if (p.held) add("Пауза", "warm");
+  if (p.r.dismissed) add("Не предлагать · ChatGoose", "warm");
   if (p.unknown) add("Сверить отправку", "warm");
   if (p.conflict) add("Разные сроки", "warm", p.spoken && "line" in p.spoken ? p.spoken.line.ref : p.spoken?.ref);
   if (p.gap) add("Неполная история", "warm");
