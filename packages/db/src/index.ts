@@ -168,6 +168,7 @@ export * from "./repositories/fan-account-state.ts";
 export * from "./repositories/fan-badges.ts";
 // Chat Memory week 2: the fan's card across pages and «same person» links (0307).
 export * from "./repositories/fan-card.ts";
+export * from "./repositories/fan-contacts.ts";
 // Chat Memory week 4: customs (0310).
 export * from "./repositories/fan-customs.ts";
 export * from "./repositories/fan-earnings-receipts.ts";
@@ -180,7 +181,6 @@ export * from "./repositories/fan-metadata.ts";
 export * from "./repositories/fan-page-identity.ts";
 export * from "./repositories/fan-profiles.ts";
 export * from "./repositories/fan-pulse.ts";
-export * from "./repositories/fan-contacts.ts";
 export * from "./repositories/fan-queues.ts";
 export * from "./repositories/fan-sources.ts";
 export * from "./repositories/fans.ts";
