@@ -74,6 +74,22 @@ describe("listPageAuthorshipDays", () => {
     }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("leaves out what one of our pages sends to another", async (context) => {
+    if (!testDb) return context.skip();
+    const model = await createModel(app.db, { slug: "own", name: "Own" });
+    const from = (await createFanslyPage(app.db, { modelId: model!.id, label: "own-1" }))!.id;
+    const to = (await createFanslyPage(app.db, { modelId: model!.id, label: "own-2" }))!.id;
+    await testDb.pool.query("update pages set external_page_id = '7200000002' where id = $1", [to]);
+    const archived = (ref: string, fan: string, minute: number) => testDb!.pool.query(
+      `insert into message_archive (account_id, platform, conversation_ref, message_ref, fan_native_id, sender_role, is_sent_by_me, occurred_at, text_plain, message_type)
+       values ($1, 'fansly', $2, $3, $2, 'model', true, $4, $3, 1)`, [from, fan, ref, at(minute)]);
+    await archived("9200000001", "7200000002", 1);
+    await archived("9200000002", "7200000009", 2);
+
+    const rows = await listPageAuthorshipDays(app.db, { from: at(0), to: at(120), pages: [from], burstMinFans: 5 });
+    expect(rows).toMatchObject([{ personal: 1, authored: 0 }]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("leaves an automated welcome without an author out of the personal messages, never a chatter's message of the same text", async (context) => {
     if (!testDb) return context.skip();
     const model = await createModel(app.db, { slug: "welcome", name: "Welcome" });
