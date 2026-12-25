@@ -45,6 +45,7 @@ function boundaryWords(e: PulseEvent, lastWords: number) {
   if (lastWords - e[0] < 12 * HOUR || /\b(?:never (?:text|message|contact|write|dm)|n?ever again|anymore|for good)\b/iu.test(text)) return text;
   return text
     .replace(/\b(?:she|he|they) (?:needed|had) to stop (?:texting|messaging|contacting) me\b/giu, " ")
+    .replace(/\bso (?:that )?(?:she|he|they)(?: will| would|'ll|'d) leave me alone\b/giu, " ")
     .replace(/^(?:and|but|how come) you don'?t (?:text|message|dm) me\s*[?？]/iu, " ")
     .replace(/^(?:then |you )?(?:better|should) stop (?:texting|messaging) and (?:go to (?:sleep|bed)|get some (?:sleep|rest))\b/iu, " ");
 }

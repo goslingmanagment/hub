@@ -147,7 +147,9 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   // OnlyFans has no socket's messages of its own: the archive is the first to know.
   if (spenders[0]?.platform === "fansly") read.live = await readDmLiveAhead(db, page, { conversations: chats.map((chat) => chat.conversation) });
   const bursts = mailings.filter((one) => one.page === page);
-  const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read);
+  const complete = new Set([...facts.values()].flatMap((f) =>
+    f.conversation && f.history === "complete" && !f.historyPaused ? [f.conversation] : []));
+  const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read, complete);
   const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))
     .map(({ member, ...task }) => [member, task]));
   const platform = spenders[0]?.platform ?? "";
