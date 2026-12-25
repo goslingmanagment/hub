@@ -115,7 +115,11 @@ function decision(a: PulseAccount, w: Window): Decision {
   const cooling = contact?.stage === "waiting" && (w.otherContact || outgoing > incoming);
   if (a.elsewhere && (locked || !cooling || w.reminder)) return conflict("elsewhere", 18);
   const supported = w.support > now - 30 * DAY;
-  if (supported && (turn || pendingTip)) return decide("check", "contribution", 84);
+  // Thanks belongs to the latest tip only. If that was the contribution and the fan has since
+  // spoken again, assess the new turn normally. Keep the contribution as context on the card.
+  const resumed = tip === w.support && c.acknowledgedAt > tip && incoming > c.acknowledgedAt
+    && !c.held && !c.reader && !w.teamPause && !w.otherContact && !w.fundraiser?.afterDialogue;
+  if (supported && (pendingTip || turn && !resumed)) return decide("check", "contribution", 84);
   if (c.caution === "attachment") return decide("check", "attachment", next && age <= 7 ? 84 : 30);
   if (pendingTip) return decide("check", "tip", tip > outgoing ? 93 : 65);
   if (a.queue) {

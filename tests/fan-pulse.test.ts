@@ -564,6 +564,26 @@ describe("Returning from a pause", () => {
     expect(row([...continued, team(2), team(0.5)], paid).reconnect).toBe(false);
   });
 
+  it("keeps a confirmed contribution visible without hiding a later fan turn behind it", () => {
+    const paid = { ...modest, lastTip: new Date(at(6)), lastPaid: new Date(at(6)), payments: [[at(6), "tip", gross(10), true] as PulsePayment] };
+    const thanks = team(5.999, "Thank you for the support");
+    const reply = fan(0.1, "How are the holidays going?");
+    const latest = [...regular, thanks, team(0.2), reply];
+    expect(row(latest, paid)).toMatchObject({
+      lane: "answer", reason: "waiting", shift: true, reconnect: false, supportAt: iso(at(6)), acknowledgedAt: iso(thanks[0]),
+    });
+    expect(row([...regular, thanks, team(0.2), fan(0.1, "Just made it home")], paid))
+      .toMatchObject({ lane: "answer", shift: true, reconnect: false });
+    expect(row([...latest, team(0.05)], paid)).toMatchObject({ shift: false, reconnect: false });
+    expect(row([...regular, thanks, team(0.11, "Did you get it?"), fan(0.1, "Yes")], paid))
+      .toMatchObject({ lane: "check", reason: "reaction", reconnect: false });
+    expect(row([...regular, reply], paid).reason).toBe("contribution");
+    expect(row([...regular, line(at(2), "tip", ""), team(1.999, "Thanks!"), reply], paid))
+      .toMatchObject({ reason: "contribution", acknowledged: true, reconnect: false });
+    expect(row([...regular, thanks, fan(0.1, "Please do not contact me")], paid).reason).toBe("boundary");
+    expect(row(latest, { ...paid, custom: true }).reason).toBe("order");
+  });
+
   it("resurfaces substantive missed turns, not short reactions, while preserving restrictions", () => {
     const missed = [team(35, "How did it turn out?"), fan(32, "I finished the project we talked about and finally got the green light to move into the new space.")];
     expect(row(missed)).toMatchObject({ reason: "missedReply", lane: "check", shift: true, reconnect: false });
