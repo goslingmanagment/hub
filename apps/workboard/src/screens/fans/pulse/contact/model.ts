@@ -108,7 +108,7 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const pause = held || tomorrow || !!team && !scheduled || busy;
   // Personal rhythm is about active days, independent of the last payment. On sparse histories the week is
   // a grouping aid only, never a suggested deadline. A manual date can surface a much older conversation.
-  const typical = row.metrics.regular && row.median && !gap ? row.median : null;
+  const typical = reading && row.metrics.regular && row.median && !gap ? row.median : null;
   const later = now - since >= (typical ? Math.max(2, typical + 1) : 7) * DAY;
   const eventToday = !!event?.day && event.day <= today && (event.through ?? event.day) >= today;
   const dated = eventToday || due || scheduled;
