@@ -1,10 +1,8 @@
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
 import { AgentReportCard } from "@/components/shared/AgentReportCard";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { EmptyState, ErrorState, LinkButton, QueryNotice, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 
 /** Система → Отчёты агентов → one page, as its agent published it. */
@@ -17,15 +15,13 @@ export function AgentReportPage() {
       return (
         <>
           <PageHeader title="Отчёт не найден" />
-          <StatusPanel
-            title="Отчёт не найден"
-            description="Такой страницы агент не публиковал. Возможно, ссылка устарела или в ней опечатка."
-            action={<Link to="/system/reports" className="btn btn-sm">Все отчёты агентов</Link>}
-          />
+          <EmptyState title="Отчёт не найден" action={<LinkButton size="sm" to="/system/reports">Все отчёты агентов</LinkButton>}>
+            Такой страницы агент не публиковал. Возможно, ссылка устарела или в ней опечатка.
+          </EmptyState>
         </>
       );
     }
-    return isLoading ? <TableSkeleton rows={8} columns={4} /> : <NoAnswerPanel retry={refetch} />;
+    return isLoading ? <TableSkeleton rows={8} columns={4} /> : <ErrorState onRetry={refetch} />;
   }
 
   return (

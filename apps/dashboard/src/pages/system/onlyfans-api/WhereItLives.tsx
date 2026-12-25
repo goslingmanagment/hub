@@ -37,13 +37,13 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
   const promoPages = (webhook.data?.pages ?? []).map((page) => page.label);
   const showNow = ofapi !== "on";
   return (
-    <section className="card" aria-labelledby="where-heading">
-      <div className="card-header">
-        <h2 id="where-heading" className="card-title">Источники данных</h2>
-        {ofapi === "off" && <span className="card-description">Подключить API может разработчик с ключом сервера.</span>}
+    <section className="ui-card" aria-labelledby="where-heading">
+      <div className="ui-card__head">
+        <h2 id="where-heading" className="ui-card__title">Источники данных</h2>
+        {ofapi === "off" && <span className="ui-card__desc">Подключить API может разработчик с ключом сервера.</span>}
       </div>
-      <div className="table-wrap">
-        <table className="data-table hub-records">
+      <div className="ui-table-wrap">
+        <table className="ui-table hub-records">
           <thead>
             <tr>
               <th>Что</th>
@@ -55,7 +55,7 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
             {PLACES.map((place) => (
               <tr key={place.what}>
                 <td>{place.what}</td>
-                {showNow && <td data-field="Откуда сейчас" className="muted">{place.now}</td>}
+                {showNow && <td data-field="Откуда сейчас" className="ui-table__muted">{place.now}</td>}
                 <td data-field="Где смотреть">
                   {place.where === "promo" ? (
                     promoPages.length === 0
@@ -63,12 +63,12 @@ export function WhereItLives({ ofapi }: { ofapi: OfapiStatus }) {
                       : (
                         <span className="sys-inline-links">
                           {promoPages.map((label) => (
-                            <Link key={label} className="link" to={buildPageSectionRoute(label, "promo")}>Продвижение {label}</Link>
+                            <Link key={label} className="ui-link" to={buildPageSectionRoute(label, "promo")}>Продвижение {label}</Link>
                           ))}
                         </span>
                       )
                   ) : (
-                    <AppLink className="link" to={place.where.to}>{place.where.label}</AppLink>
+                    <AppLink className="ui-link" to={place.where.to}>{place.where.label}</AppLink>
                   )}
                 </td>
               </tr>

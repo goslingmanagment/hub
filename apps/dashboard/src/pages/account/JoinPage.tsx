@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
 import { useInspectAccountLink, useRedeemAccountLink } from "@/api/account";
 import { KernelApiError } from "@/api/sdk";
 import { WORKBOARD_HOME, workboardHere } from "@/lib/navigation";
+import { Button, Field, LinkButton } from "@agency_hub_core/ui";
 import {
   LINK_UNUSABLE_MESSAGE,
   PASSWORD_HINT,
@@ -57,7 +58,7 @@ function Unusable({ message }: { message: string }) {
   return (
     <Card>
       <p role="alert" className="entry-text">{message}</p>
-      <Link to="/login" className="btn entry-submit mt-5">Вернуться ко входу</Link>
+      <LinkButton className="entry-submit mt-5" to="/login">Вернуться ко входу</LinkButton>
     </Card>
   );
 }
@@ -119,7 +120,7 @@ export function JoinPage() {
             <p className="entry-text mt-6">Этим логином и паролем входите в:</p>
             <div className="mt-3 flex flex-col gap-2">
               {offers.map((offer) => (
-                <a key={offer.platform} href={offer.href} className="btn btn-primary entry-submit">
+                <a key={offer.platform} href={offer.href} className="ui-btn ui-btn--primary entry-submit">
                   {offer.label}
                 </a>
               ))}
@@ -127,11 +128,11 @@ export function JoinPage() {
           </>
         )}
         <div className="entry-after">
-          <a href={workboardHere(WORKBOARD_HOME)} className="btn entry-submit">Открыть «Мои смены»</a>
+          <a href={workboardHere(WORKBOARD_HOME)} className="ui-btn entry-submit">Открыть «Мои смены»</a>
           <p className="entry-hint">Здесь ваши смены и отчёты по ним.</p>
         </div>
         <p className="entry-text mt-6">
-          <a href={START_GUIDE_URL} className="link">Как начать</a>
+          <a href={START_GUIDE_URL} className="ui-link">Как начать</a>
         </p>
       </Card>
     );
@@ -140,9 +141,9 @@ export function JoinPage() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current || redeem.isPending || !token) return;
-    const problem = passwordProblem(password, confirmation);
-    setLocalProblem(problem);
-    if (problem) return;
+    const invalid = passwordProblem(password, confirmation);
+    setLocalProblem(invalid);
+    if (invalid) return;
     submitting.current = true;
     redeem.mutate(
       { token, password },
@@ -168,52 +169,44 @@ export function JoinPage() {
         : null,
     )
     : null;
+  const problem = localProblem ?? serverProblem;
 
   return (
     <Card>
-      <h2 className="dialog-title">{joinHeadline(link.kind, link.username)}</h2>
+      <h2 className="entry-title">{joinHeadline(link.kind, link.username)}</h2>
       <p className="entry-sub">{joinSubheadline(link.kind)}</p>
 
       <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4" aria-busy={redeem.isPending}>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="join-password" className="field-label">Пароль</label>
-          <PasswordInput
-            id="join-password"
-            aria-describedby="password-hint"
-            autoComplete="new-password"
-            disabled={redeem.isPending}
-            value={password}
-            onChange={(event) => { setPassword(event.target.value); setLocalProblem(null); redeem.reset(); }}
-            required
-            className="input"
-          />
-          <p className="field-hint" id="password-hint">{PASSWORD_HINT}</p>
-        </div>
+        <Field label="Пароль" hint={PASSWORD_HINT}>
+          {(control) => (
+            <PasswordInput
+              {...control}
+              autoComplete="new-password"
+              disabled={redeem.isPending}
+              value={password}
+              onChange={(event) => { setPassword(event.target.value); setLocalProblem(null); redeem.reset(); }}
+              required
+            />
+          )}
+        </Field>
+        <Field label="Повторите пароль">
+          {(control) => (
+            <PasswordInput
+              {...control}
+              again
+              autoComplete="new-password"
+              disabled={redeem.isPending}
+              value={confirmation}
+              onChange={(event) => { setConfirmation(event.target.value); setLocalProblem(null); redeem.reset(); }}
+              required
+            />
+          )}
+        </Field>
+        {problem && <p role="alert" className="ui-field__error">{problem}</p>}
 
-        <div className="flex flex-col gap-2">
-          <label htmlFor="join-password-again" className="field-label">Повторите пароль</label>
-          <PasswordInput
-            id="join-password-again"
-            autoComplete="new-password"
-            disabled={redeem.isPending}
-            value={confirmation}
-            onChange={(event) => { setConfirmation(event.target.value); setLocalProblem(null); redeem.reset(); }}
-            required
-            className="input"
-          />
-        </div>
-
-        {(localProblem ?? serverProblem) && (
-          <p role="alert" className="field-error">{localProblem ?? serverProblem}</p>
-        )}
-
-        <button
-          type="submit"
-          disabled={redeem.isPending || !password || !confirmation}
-          className="btn btn-primary entry-submit"
-        >
+        <Button variant="primary" className="entry-submit" type="submit" disabled={redeem.isPending || !password || !confirmation}>
           {redeem.isPending ? "Сохраняем…" : "Сохранить пароль"}
-        </button>
+        </Button>
       </form>
     </Card>
   );

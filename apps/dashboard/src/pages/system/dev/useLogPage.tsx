@@ -1,5 +1,5 @@
+import { Pagination } from "@agency_hub_core/ui";
 import { useRef, useState } from "react";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 
 /** Slice the fetched history only after searching the full response. */
 export function useLogPage(scope: string, total: number) {
@@ -14,11 +14,13 @@ export function useLogPage(scope: string, total: number) {
     start: paged ? offset : 0,
     end: paged ? offset + limit : total,
     footer: paged && (
-      <Pagination offset={offset} total={total} limit={limit} onPageChange={(next) => {
-        setCursor({ scope, offset: next });
-        top.current?.scrollIntoView({ block: "start" });
-        top.current?.focus({ preventScroll: true });
-      }} />
+      <div className="ui-card__foot">
+        <Pagination offset={offset} total={total} limit={limit} onPageChange={(next) => {
+          setCursor({ scope, offset: next });
+          top.current?.scrollIntoView({ block: "start" });
+          top.current?.focus({ preventScroll: true });
+        }} />
+      </div>
     ),
   };
 }

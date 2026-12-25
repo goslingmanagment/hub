@@ -14,15 +14,11 @@ import type {
 } from "@/api/adminOfapiCollection";
 import { formatBytes, formatDateTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
+import type { Tone } from "@agency_hub_core/ui";
+import { fmtCredits } from "@/lib/ofapiCredits";
 import { categoryLabel, modeLabel, noScheduledReadsState } from "./collectionCopyRu.js";
 
-// Type-only dependency on the api module: the root tests mock that module's
-// hooks wholesale, so nothing here may need a runtime value from it.
-export const OFAPI_COLLECTION_MODES: readonly OfapiCollectionMode[] = ["off", "on_demand", "scheduled"];
-
-// Pure decision helpers for the Collection screen. Everything here is
-// exported so the root tests (static render only, no DOM events) can exercise
-// draft / conflict / grouping / state logic directly.
+const OFAPI_COLLECTION_MODES: readonly string[] = ["off", "on_demand", "scheduled"] satisfies OfapiCollectionMode[];
 
 // ---------------------------------------------------------------------------
 // Scope
@@ -94,7 +90,7 @@ export function serializeDraft(draft: CollectionDraft) {
 }
 
 function isMode(value: unknown): value is OfapiCollectionMode {
-  return typeof value === "string" && (OFAPI_COLLECTION_MODES as readonly string[]).includes(value);
+  return typeof value === "string" && OFAPI_COLLECTION_MODES.includes(value);
 }
 
 function isSettings(value: unknown): value is OfapiCollectionSettings {
@@ -152,9 +148,9 @@ export function sameSettings(a: OfapiCollectionSettings, b: OfapiCollectionSetti
 // ---------------------------------------------------------------------------
 // Category views (registry + effective policies for the selected scope)
 
-export type CategoryGroup = "running" | "available" | "one_off" | "unavailable";
+export type CategoryGroup = "running" | "available" | "one_off";
 
-export interface UsageTotals {
+interface UsageTotals {
   callsToday: number;
   reservedCreditsToday: number;
   /** null when no policy in scope has a confirmed actual figure yet. */
@@ -179,10 +175,11 @@ export interface CategoryView {
   lastCapturedAt: string | null;
   /** Any mode other than off is offered by the registry. */
   supportsToggle: boolean;
-  group: CategoryGroup;
+  /** Null: the registry names it, nothing collects it yet; the table leaves it out. */
+  group: CategoryGroup | null;
 }
 
-export function policiesInScope(snapshot: OfapiCollectionSnapshot, scope: CollectionScope) {
+function policiesInScope(snapshot: OfapiCollectionSnapshot, scope: CollectionScope) {
   return scope.kind === "all"
     ? snapshot.policies
     : snapshot.policies.filter((policy) => policy.pageId === scope.pageId);
@@ -204,15 +201,7 @@ export function usageTotals(policies: Array<Pick<OfapiCollectionPolicy, "usage" 
   };
 }
 
-function categoryGroup(entry: OfapiCollectionCatalogEntry, mode: OfapiCollectionMode | "mixed"): CategoryGroup {
-  const toggleable = entry.modes.some((candidate) => candidate !== "off");
-  if (!toggleable) {
-    return entry.supportsOneOff ? "one_off" : "unavailable";
-  }
-  return mode === "off" ? "available" : "running";
-}
-
-export function buildCategoryView(
+function buildCategoryView(
   snapshot: OfapiCollectionSnapshot,
   scope: CollectionScope,
   entry: OfapiCollectionCatalogEntry,
@@ -242,6 +231,8 @@ export function buildCategoryView(
     .filter((value): value is string => value !== null)
     .sort()
     .at(-1) ?? null;
+  const supportsToggle = entry.modes.some((candidate) => candidate !== "off");
+  const oneOffGroup = entry.supportsOneOff ? "one_off" : null;
   return {
     entry,
     policies,
@@ -252,8 +243,8 @@ export function buildCategoryView(
     overridePageIds: policies.filter((policy) => policy.source === "page").map((policy) => policy.pageId!),
     usage: usageTotals(policies),
     lastCapturedAt,
-    supportsToggle: entry.modes.some((candidate) => candidate !== "off"),
-    group: categoryGroup(entry, mode),
+    supportsToggle,
+    group: supportsToggle ? (mode === "off" ? "available" : "running") : oneOffGroup,
   };
 }
 
@@ -261,45 +252,27 @@ export function buildCategoryViews(snapshot: OfapiCollectionSnapshot, scope: Col
   return snapshot.catalog.map((entry) => buildCategoryView(snapshot, scope, entry));
 }
 
-export const CATEGORY_GROUP_ORDER: CategoryGroup[] = ["running", "available", "one_off", "unavailable"];
+/** In the owner's order: working now, available, one-off only. */
+export const CATEGORY_GROUP_ORDER: readonly CategoryGroup[] = ["running", "available", "one_off"];
 
-/** Groups in the owner's order (working now → available → one-off only →
- *  not implemented); inside a group the most expensive 30-day row first,
- *  ties keep the registry order. */
+/** Inside a group the most expensive 30-day row first, ties keep the registry order. */
 export function groupCategoryViews(views: CategoryView[]): Record<CategoryGroup, CategoryView[]> {
-  const groups: Record<CategoryGroup, CategoryView[]> = {
-    running: [],
-    available: [],
-    one_off: [],
-    unavailable: [],
-  };
-  for (const view of views) {
-    groups[view.group].push(view);
-  }
-  for (const group of CATEGORY_GROUP_ORDER) {
-    groups[group] = groups[group]
-      .map((view, index) => ({ view, index }))
-      .sort((a, b) => b.view.usage.credits30d - a.view.usage.credits30d || a.index - b.index)
-      .map(({ view }) => view);
-  }
-  return groups;
+  const inGroup = (group: CategoryGroup) => views
+    .filter((view) => view.group === group)
+    .sort((a, b) => b.usage.credits30d - a.usage.credits30d);
+  return { running: inGroup("running"), available: inGroup("available"), one_off: inGroup("one_off") };
 }
 
 // ---------------------------------------------------------------------------
 // Row state — one value, one wording; colour never carries meaning alone.
 
-export type RowTone = "ok" | "warning" | "danger" | "accent" | "muted" | "off";
-
-export interface RowState {
-  tone: RowTone;
+interface RowState {
+  tone: Tone;
   label: string;
   detail: string | null;
 }
 
 export function rowState(view: CategoryView, backgroundPaused: boolean): RowState {
-  if (!view.supportsToggle && !view.entry.supportsOneOff) {
-    return { tone: "off", label: "ещё не реализовано", detail: "категория из плана без работающего кода" };
-  }
   if (view.mode === "off") {
     return { tone: "off", label: "выключено", detail: null };
   }
@@ -338,25 +311,19 @@ export function rowState(view: CategoryView, backgroundPaused: boolean): RowStat
   // The schedule has nothing to read (traffic plan §2.9): "сбор разрешён"
   // would promise runs that never come.
   if (view.mode === "scheduled" && view.entry.noScheduledReads) {
-    return { tone: "muted", ...noScheduledReadsState(view.entry.id) };
+    return { tone: "info", ...noScheduledReadsState(view.entry.id) };
   }
   if (view.mode === "mixed") {
-    return { tone: "ok", label: "сбор разрешён", detail: "настройки различаются по страницам" };
+    return { tone: "success", label: "сбор разрешён", detail: "настройки различаются по страницам" };
   }
   if (view.sources.includes("legacy_baseline")) {
-    return { tone: "muted", label: "прежняя конфигурация", detail: "Активность и лимиты задаёт прежний сборщик" };
+    return { tone: "info", label: "прежняя конфигурация", detail: "Активность и лимиты задаёт прежний сборщик" };
   }
-  return { tone: "ok", label: "сбор разрешён", detail: null };
+  return { tone: "success", label: "сбор разрешён", detail: null };
 }
 
 // ---------------------------------------------------------------------------
 // Formatting
-
-export function fmtCredits(value: number) {
-  return value.toLocaleString("ru-RU");
-}
-
-export { ruPlural };
 
 /** An instant as the server wrote it, in UTC — for tooltips and the journal. */
 export function utcDateTime(iso: string) {
@@ -420,12 +387,12 @@ export function scopeLabel(pageId: number | null, pages: Array<{ id: number; lab
 // ---------------------------------------------------------------------------
 // Audit journal
 
-export interface ParsedAuditChanges {
+interface ParsedAuditChanges {
   changes: OfapiCollectionSettings[];
   backgroundPaused: boolean | undefined;
 }
 
-export function parseAuditChanges(changes: unknown): ParsedAuditChanges | null {
+function parseAuditChanges(changes: unknown): ParsedAuditChanges | null {
   if (typeof changes !== "object" || changes === null) return null;
   const record = changes as Record<string, unknown>;
   const list = Array.isArray(record.changes) ? record.changes.filter(isSettings) : [];
@@ -451,7 +418,7 @@ export function summarizeAudit(
 // ---------------------------------------------------------------------------
 // Conflict compare (another window applied a newer revision)
 
-export interface DraftDiffRow {
+interface DraftDiffRow {
   key: string;
   category: OfapiCollectionCategory;
   pageId: number | null;
@@ -490,10 +457,9 @@ export function diffDraftAgainstSnapshot(
 // ---------------------------------------------------------------------------
 // Global stop summary (what the pause will actually stop)
 
-export interface StopSummary {
+interface StopSummary {
   scheduled: Array<{ category: OfapiCollectionCategory; pages: number }>;
   onDemand: Array<{ category: OfapiCollectionCategory; pages: number }>;
-  inFlight: number;
 }
 
 export function stopSummary(snapshot: OfapiCollectionSnapshot): StopSummary {
@@ -510,14 +476,11 @@ export function stopSummary(snapshot: OfapiCollectionSnapshot): StopSummary {
   return {
     scheduled: byMode("scheduled"),
     onDemand: byMode("on_demand"),
-    inFlight: snapshot.policies.reduce((sum, policy) => sum + policy.inFlight, 0),
   };
 }
 
 // ---------------------------------------------------------------------------
 // One-off jobs
-
-export const DEFAULT_JOB_MAX_BYTES = 100 * 1024 * 1024;
 
 export function defaultJobBody(
   pageId: number,
@@ -530,7 +493,7 @@ export function defaultJobBody(
     expectedRevision,
     maxCredits: 50,
     maxCalls: 50,
-    maxBytes: DEFAULT_JOB_MAX_BYTES,
+    maxBytes: 100 * 1024 * 1024,
     from: null,
     to: null,
     selection: [],
@@ -563,7 +526,7 @@ const SCHEDULED_RUN_EXHAUSTED_PREFIX = "scheduled_run_exhausted:";
 /** The policy field that raises a spent run ceiling: a scheduled run's call
  *  ceiling is «Запросов за запуск», its credit ceiling the category's daily
  *  limit. Its byte ceiling is fixed, so it has none. */
-export type CapLever = "calls" | "credits";
+type CapLever = "calls" | "credits";
 export const CAP_LEVER_FIELD_RU: Record<CapLever, string> = {
   calls: "«Запросов за запуск, не более»",
   credits: "«Дневной лимит категории, кредитов»",
@@ -573,7 +536,7 @@ export const CAP_LEVER_FIELD_RU: Record<CapLever, string> = {
  *  null for any other reason (shown as the server wrote it). Admission says
  *  only `job_limit`; the server names the spent ceiling from the run's own
  *  counters, and when they single none out the text names no ceiling. */
-export function exhaustedRunText(run: RunFacts): string | null {
+function exhaustedRunText(run: RunFacts): string | null {
   if (!run.reason?.startsWith(SCHEDULED_RUN_EXHAUSTED_PREFIX)) return null;
   const limit = run.reason.slice(SCHEDULED_RUN_EXHAUSTED_PREFIX.length);
   if (limit === "job_limit") {
@@ -597,7 +560,7 @@ export function jobReasonText(job: RunFacts): string | null {
 }
 
 /** Why a stale category's newest scheduled run did not complete. */
-export function staleCauseText(run: OfapiCollectionRun | null): string {
+function staleCauseText(run: OfapiCollectionRun | null): string {
   if (run === null) return "запусков по расписанию ещё не было";
   const exhausted = exhaustedRunText(run);
   if (exhausted) return exhausted;
@@ -668,17 +631,12 @@ export type ApplyPhase =
   | { kind: "saved"; revision: number }
   | { kind: "error"; message: string };
 
-export interface PolicyPill {
-  tone: RowTone;
-  text: string;
-}
-
 export function describePolicyPill(input: {
   snapshot: OfapiCollectionSnapshot;
   applyPhase: ApplyPhase;
   conflict: boolean;
-  actorName: string | null;
-}): PolicyPill {
+  actorName: (userId: number) => string;
+}): { tone: Tone; text: string } {
   const { snapshot, applyPhase } = input;
   if (input.conflict) {
     return { tone: "accent", text: "Изменено в другом окне" };
@@ -694,14 +652,14 @@ export function describePolicyPill(input: {
   }
   const latest = snapshot.audit.find((row) => row.revision === snapshot.revision);
   if (snapshot.revision === 0) {
-    return { tone: "muted", text: "Настройки ещё не менялись" };
+    return { tone: "info", text: "Настройки ещё не менялись" };
   }
   if (!latest) {
-    return { tone: "ok", text: "Изменения применены" };
+    return { tone: "success", text: "Изменения применены" };
   }
   return {
-    tone: "ok",
-    text: `Изменено ${localDateTime(latest.createdAt)}${input.actorName ? ` · ${input.actorName}` : ""}`,
+    tone: "success",
+    text: `Изменено ${localDateTime(latest.createdAt)} · ${input.actorName(latest.actorUserId)}`,
   };
 }
 

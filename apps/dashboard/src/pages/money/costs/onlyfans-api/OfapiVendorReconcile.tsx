@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { readOfapiVendorUsage } from "@/api/ofapiVendor";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { OFAPI_OFF_REASON, OFAPI_UNKNOWN_REASON, type OfapiStatus } from "@agency_hub_core/ui/statusWords";
-import { credits, fmtCredits } from "./OfapiCostsParts.js";
+import { Button, Field, TextInput } from "@agency_hub_core/ui";
+import { credits, fmtCredits } from "@/lib/ofapiCredits";
 
 type Report = Awaited<ReturnType<typeof readOfapiVendorUsage>>;
 
@@ -44,26 +45,26 @@ export function OfapiVendorReconcile({ ofapi }: { ofapi: OfapiStatus }) {
 
   return (
     <DisclosureCard title="Сверка с поставщиком">
-      <div className="card-body space-y-4">
+      <div className="ui-card__body space-y-4">
         <p className="text-ink-2">
           Запрос отчёта бесплатный. Суммы поставщика и Hub показаны отдельно; неизвестная область ключа не означает всю команду.
         </p>
         <fieldset disabled={blocked !== null || pending} className="tx-filters">
-          <label className="tx-field">
-            <span className="field-label">С</span>
-            <input aria-label="Сверка с даты" className="input w-auto" type="date" value={from} max={yesterday} onChange={(event) => setFrom(event.target.value)} />
-          </label>
-          <label className="tx-field">
-            <span className="field-label">По</span>
-            <input aria-label="Сверка по дату" className="input w-auto" type="date" value={to} max={yesterday} onChange={(event) => setTo(event.target.value)} />
-          </label>
-          <button type="button" className="btn" disabled={invalidWindow} onClick={() => void run()}>
-            {pending ? "Сверяем…" : "Сверить закрытые дни, бесплатно"}
-          </button>
-          {blocked && <span className="ofc-note pb-2">{blocked}</span>}
+          <Field label="С">
+            {(control) => (
+              <TextInput {...control} className="w-auto" aria-label="Сверка с даты" type="date" value={from} max={yesterday} onChange={(event) => setFrom(event.target.value)} />
+            )}
+          </Field>
+          <Field label="По">
+            {(control) => (
+              <TextInput {...control} className="w-auto" aria-label="Сверка по дату" type="date" value={to} max={yesterday} onChange={(event) => setTo(event.target.value)} />
+            )}
+          </Field>
+          <Button disabled={invalidWindow} onClick={() => void run()}>{pending ? "Сверяем…" : "Сверить закрытые дни, бесплатно"}</Button>
+          {blocked && <span className="pb-2 text-13 text-ink-2">{blocked}</span>}
         </fieldset>
-        {blocked === null && invalidWindow && <p className="ai-warn text-14">Выберите от 1 до 366 закрытых дней; начало не может быть позже конца.</p>}
-        {error && <p className="ai-warn text-14" role="alert">{error}</p>}
+        {blocked === null && invalidWindow && <p className="text-14 text-warn-text">Выберите от 1 до 366 закрытых дней; начало не может быть позже конца.</p>}
+        {error && <p className="text-14 text-warn-text" role="alert">{error}</p>}
         {report && (
           <div className="space-y-4">
             <StatGrid>
@@ -77,15 +78,22 @@ export function OfapiVendorReconcile({ ofapi }: { ofapi: OfapiStatus }) {
               Отчёт получен {formatDateTime(report.observedAt)}.
             </p>
             <div className="ai-cut">
-              <table className="data-table data-table-dense" aria-label="Расходы по данным поставщика">
-                <thead><tr><th scope="col">Дата</th><th scope="col">Тип</th><th scope="col" className="num">Кредиты</th><th scope="col" className="num">Запросы</th></tr></thead>
+              <table className="ui-table ui-table--dense" aria-label="Расходы по данным поставщика">
+                <thead>
+                  <tr>
+                    <th scope="col">Дата</th>
+                    <th scope="col">Тип</th>
+                    <th scope="col" className="ui-table__num">Кредиты</th>
+                    <th scope="col" className="ui-table__num">Запросы</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {report.vendor.results.map((row, index) => (
                     <tr key={`${row.day}-${row.creditType}-${index}`}>
                       <td>{row.day ?? "Без даты"}</td>
-                      <td className="muted">{row.creditType ?? "Не указан"}</td>
-                      <td className="num">{fmtCredits(row.credits)}</td>
-                      <td className="num">{fmtCredits(row.requests)}</td>
+                      <td className="ui-table__muted">{row.creditType ?? "Не указан"}</td>
+                      <td className="ui-table__num">{fmtCredits(row.credits)}</td>
+                      <td className="ui-table__num">{fmtCredits(row.requests)}</td>
                     </tr>
                   ))}
                 </tbody>

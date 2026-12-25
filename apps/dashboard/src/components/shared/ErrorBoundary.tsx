@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Button, ErrorState } from "@agency_hub_core/ui";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -26,25 +27,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     console.error("Unhandled error rendering dashboard:", error, info);
   }
 
-  handleReload = () => {
-    window.location.reload();
-  };
-
   render() {
-    if (this.state.hasError) {
-      return (
-        <div role="alert" className="status-panel empty">
-          <h1 className="empty-title">Не удалось открыть экран</h1>
-          <p className="empty-text">Произошла ошибка интерфейса. Загрузите экран заново.</p>
-          <div className="empty-actions">
-            <button type="button" onClick={this.handleReload} className="btn btn-sm">
-              Перезагрузить
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    return this.props.children;
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <ErrorState
+        className="ui-card"
+        title="Не удалось открыть экран"
+        action={<Button size="sm" onClick={() => window.location.reload()}>Перезагрузить</Button>}
+      >
+        Произошла ошибка интерфейса. Загрузите экран заново.
+      </ErrorState>
+    );
   }
 }

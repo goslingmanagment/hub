@@ -5,9 +5,7 @@ import type { AdminAiChatterLimit, AdminAiSpendResponse, AdminChatterUsageRespon
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
 import { useAdminChatterUsage } from "@/api/adminUsage";
 import { AppLink } from "@/components/shared/AppLink";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Badge, Button, Notice, staleDataText, StatusBadge } from "@agency_hub_core/ui";
 import { formatAiUsd, formatCount, formatDateTime, formatDuration } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { AI_LIMIT_STATUS } from "@agency_hub_core/ui/statusWords";
@@ -60,7 +58,7 @@ function PersonDetail({ person, total, usageFailed, retry }: { person: Person; t
       </p>
       {!row ? (
         usageFailed
-          ? <p className="text-ink-2">Подробности не пришли. <button type="button" className="link" onClick={retry}>Повторить</button></p>
+          ? <p className="text-ink-2">Подробности не пришли. <button type="button" className="ui-link" onClick={retry}>Повторить</button></p>
           : <p className="text-ink-2">Подробностей нет: отчёт считает только вызовы чаттеров.</p>
       ) : (
         <>
@@ -134,34 +132,36 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
   const pool = limits.data?.pool;
 
   return (
-    <section className="card" aria-labelledby="ai-people-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="ai-people-title">
+      <div className="ui-card__head">
         <div className="min-w-0">
-          <h2 id="ai-people-title" className="card-title">Люди</h2>
+          <h2 id="ai-people-title" className="ui-card__title">Люди</h2>
           {pool && (
-            <p className="card-description">
+            <p className="ui-card__desc">
               Общий запас сегодня {formatAiUsd(pool.microUsd)}, взято {formatAiUsd(pool.usedMicroUsd)}, осталось {formatAiUsd(pool.remainingMicroUsd)}
             </p>
           )}
         </div>
-        <Link className="link text-14" to="/settings/ai/limits">Изменить лимиты</Link>
+        <Link className="ui-link text-14" to="/settings/ai/limits">Изменить лимиты</Link>
       </div>
       {limits.isError && (
-        <div className="card-body pb-4">
-          <Notice tone="warning" role="status" action={<button type="button" className="btn btn-sm" onClick={() => void limits.refetch()}>Повторить</button>}>{limits.data ? staleDataText(limits.dataUpdatedAt) : "Лимиты не пришли."}</Notice>
+        <div className="ui-card__body pb-4">
+          <Notice tone="warning" role="status" action={<Button size="sm" onClick={() => void limits.refetch()}>Повторить</Button>}>
+            {limits.data ? staleDataText(limits.dataUpdatedAt) : "Лимиты не пришли."}
+          </Notice>
         </div>
       )}
-      <div className="table-wrap">
-        <table className="data-table ai-employee-cost" aria-label="Траты на ИИ по сотрудникам">
+      <div className="ui-table-wrap">
+        <table className="ui-table hub-records" aria-label="Траты на ИИ по сотрудникам">
           <thead>
             <tr>
               <th scope="col">Сотрудник</th>
-              <th scope="col" className="num">Траты</th>
-              <th scope="col" className="num">Вызовов</th>
-              <th scope="col" className="num" title="Всегда сегодня, по Москве">Сегодня / лимит</th>
-              <th scope="col" className="num" title="Смены: от первого действия в расширении до часа без действий">Часы работы</th>
-              <th scope="col" className="num" title="ИИ в сменах на час работы">За час</th>
-              <th scope="col" className="num" title="Доля ответов, которые сгенерировали заново">Перегенерации</th>
+              <th scope="col" className="ui-table__num">Траты</th>
+              <th scope="col" className="ui-table__num">Вызовов</th>
+              <th scope="col" className="ui-table__num" title="Всегда сегодня, по Москве">Сегодня / лимит</th>
+              <th scope="col" className="ui-table__num" title="Смены: от первого действия в расширении до часа без действий">Часы работы</th>
+              <th scope="col" className="ui-table__num" title="ИИ в сменах на час работы">За час</th>
+              <th scope="col" className="ui-table__num" title="Доля ответов, которые сгенерировали заново">Перегенерации</th>
             </tr>
           </thead>
           <tbody>
@@ -188,16 +188,16 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
                         </div>
                       </div>
                     </td>
-                    <td className="num" data-field="Траты">{entry.approximate ? "≈ " : ""}{formatAiUsd(entry.cost)}</td>
-                    <td className="num" data-field="Вызовов">{formatCount(entry.calls)}</td>
-                    <td className="num" data-field="Сегодня / лимит"><TodayCell limit={entry.limit} /></td>
-                    <td className="num" data-field="Часы работы">{entry.shift ? formatDuration(entry.shift.workedMinutes) : "—"}</td>
-                    <td className="num" data-field="За час">{entry.shift?.perWorkedHourMicroUsd != null ? formatAiUsd(entry.shift.perWorkedHourMicroUsd) : "—"}</td>
-                    <td className="num" data-field="Перегенерации">
+                    <td className="ui-table__num" data-field="Траты">{entry.approximate ? "≈ " : ""}{formatAiUsd(entry.cost)}</td>
+                    <td className="ui-table__num" data-field="Вызовов">{formatCount(entry.calls)}</td>
+                    <td className="ui-table__num" data-field="Сегодня / лимит"><TodayCell limit={entry.limit} /></td>
+                    <td className="ui-table__num" data-field="Часы работы">{entry.shift ? formatDuration(entry.shift.workedMinutes) : "—"}</td>
+                    <td className="ui-table__num" data-field="За час">{entry.shift?.perWorkedHourMicroUsd != null ? formatAiUsd(entry.shift.perWorkedHourMicroUsd) : "—"}</td>
+                    <td className="ui-table__num" data-field="Перегенерации">
                       {entry.usage && entry.usage.totalGenerations > 0 ? (
                         <span className="inline-flex items-center justify-end gap-2">
                           {Math.round(entry.usage.regenerateRatePct)} %
-                          {entry.usage.warning && <StatusBadge tone="warning" title="Перегенерировали больше 30 % ответов">много</StatusBadge>}
+                          {entry.usage.warning && <Badge tone="warning" title="Перегенерировали больше 30 % ответов">много</Badge>}
                         </span>
                       ) : "—"}
                     </td>
@@ -214,23 +214,23 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
             })}
             {hub && (
               <tr>
-                <td><span className="ai-hub-name">Сам Hub</span></td>
-                <td className="num" data-field="Траты">{hub.approximateMicroUsd > 0 ? "≈ " : ""}{formatAiUsd(hub.costMicroUsd)}</td>
-                <td className="num" data-field="Вызовов">{formatCount(hub.calls)}</td>
-                <td className="num" colSpan={4} />
+                <td><span className="pl-7 font-medium text-ink-2">Сам Hub</span></td>
+                <td className="ui-table__num" data-field="Траты">{hub.approximateMicroUsd > 0 ? "≈ " : ""}{formatAiUsd(hub.costMicroUsd)}</td>
+                <td className="ui-table__num" data-field="Вызовов">{formatCount(hub.calls)}</td>
+                <td className="ui-table__num" colSpan={4} />
               </tr>
             )}
           </tbody>
         </table>
       </div>
       {usage.isError && (
-        <div className="card-footer justify-start">
+        <div className="ui-card__foot justify-start">
           Перегенерации и подробности по людям не пришли: Hub не ответил.{" "}
-          <button type="button" className="link" onClick={() => void usage.refetch()}>Повторить</button>
+          <button type="button" className="ui-link" onClick={() => void usage.refetch()}>Повторить</button>
         </div>
       )}
       {data.shifts.shifts > 0 && (
-        <div className="card-footer justify-start">
+        <div className="ui-card__foot justify-start">
           Часы и «за час» — смены с {formatDateTime(data.shifts.from)} по {formatDateTime(data.shifts.to)}: {formatCount(data.shifts.shifts)} {ruPlural(data.shifts.shifts, "смена", "смены", "смен")},
           ИИ на смену {data.shifts.perShiftMicroUsd != null ? formatAiUsd(data.shifts.perShiftMicroUsd) : "—"}, на час работы{" "}
           {data.shifts.perWorkedHourMicroUsd != null ? formatAiUsd(data.shifts.perWorkedHourMicroUsd) : "—"}; вне смен {formatAiUsd(data.shifts.outsideShiftsMicroUsd)}.

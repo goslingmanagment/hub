@@ -1,62 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { MonitorSmartphone } from "lucide-react";
+import { ExternalLink, MonitorSmartphone } from "lucide-react";
 import type { PageBrowserLoginStepResponse } from "@agency_hub_core/contracts";
+import { Button, Card, Disclosure, Field, Notice, Spinner, TextInput } from "@agency_hub_core/ui";
 
 import type { PageBrowserLoginStep } from "@/api/pageBrowser";
-import { loginChipOf, wantsCode, wantsEmailCode, type LoginView, type Tone } from "./pageBrowserLoginView.js";
+import type { PageBrowserErrorView } from "./pageBrowserErrors.js";
+import { wantsCode, wantsEmailCode, type LoginView } from "./pageBrowserLoginView.js";
 
 // The parts of the login form of a server browser (Project Browser PR 15),
-// shared by a page's login and a new page's onboarding (PR 16): the chip of
-// the moment, a card, the live screenshot, the site's error, the form of the
-// fields Fansly asks for. What is typed goes through `send` only and is
-// cleared at once.
+// shared by a page's login and a new page's onboarding (PR 16): the live
+// screenshot, what went wrong, the form of the fields Fansly asks for. What
+// is typed goes through `send` only and is cleared at once.
 
-/** A tone as a status badge (a chip in a card's header or a list row). */
-export const TONE_BADGE: Record<Tone, string> = {
-  neutral: "badge badge-off",
-  progress: "badge badge-info",
-  good: "badge badge-success",
-  warning: "badge badge-warning",
-  danger: "badge badge-danger",
-  waiting: "badge badge-accent",
-  off: "badge badge-off",
-};
-
-/** A tone as a notice (an answer under a button). */
-export const TONE_NOTICE: Record<Tone, string> = {
-  neutral: "notice",
-  progress: "notice",
-  good: "notice notice-success",
-  warning: "notice notice-warning",
-  danger: "notice notice-danger",
-  waiting: "notice",
-  off: "notice notice-off",
-};
-
-export function ToneChip({ label, tone, data }: { label: string; tone: Tone; data?: Record<string, string> | undefined }) {
-  return (
-    <span className={TONE_BADGE[tone]} {...data}>
-      {label}
-    </span>
-  );
+interface LoginStep {
+  pending: boolean;
+  send: (step: PageBrowserLoginStep) => Promise<PageBrowserLoginStepResponse>;
 }
 
-export function Chip({ view }: { view: LoginView }) {
-  const chip = loginChipOf(view);
-  return <ToneChip label={chip.label} tone={chip.tone} data={{ "data-login-view": view.kind }} />;
-}
-
-export function Card({ title, children, aside, muted = false }: { title: ReactNode; children: ReactNode; aside?: ReactNode; muted?: boolean | undefined }) {
-  return (
-    <section className={`card login-card ${muted ? "login-card-locked" : ""}`}>
-      <div className="card-header">
-        <h2 className="card-title">{title}</h2>
-        {aside && <div className="login-card-aside">{aside}</div>}
-      </div>
-      <div className="card-body">{children}</div>
-    </section>
-  );
-}
+const UNREACHABLE: PageBrowserLoginStepResponse = { screen: null, refused: null, unreachable: true };
 
 /** The browser as it shows now: a new screenshot each second while the page
  *  is visible, the last one kept on screen meanwhile. */
@@ -77,40 +38,57 @@ export function LiveScreenshot({ urlFor }: { urlFor: (tick: number) => string })
   }, []);
   const url = urlFor(tick);
   return (
-    <div className="login-screen">
-      {shown !== null && <img src={shown} alt="Экран серверного браузера" className="absolute inset-0 h-full w-full object-contain" />}
-      {/* The next screenshot loads unseen and replaces the shown one. */}
-      <img
-        key={url}
-        src={url}
-        alt=""
-        aria-hidden
-        className="hidden"
-        onLoad={() => {
-          setShown(url);
-          setFailed(false);
-          next();
-        }}
-        onError={() => {
-          setFailed(true);
-          next();
-        }}
-      />
-      {shown === null && (
-        <div className="login-screen-empty">
-          <MonitorSmartphone size={28} aria-hidden />
-          {failed ? "Снимка пока нет: браузер ещё не открыл экран входа." : "Загружаем снимок…"}
-        </div>
-      )}
+    <Card title="Экран браузера" actions={<span className="text-14 text-ink-2">обновляется раз в секунду</span>}>
+      <div className="login-screen">
+        {shown !== null && <img src={shown} alt="Экран серверного браузера" />}
+        {/* The next screenshot loads unseen and replaces the shown one. */}
+        <img
+          key={url}
+          src={url}
+          alt=""
+          hidden
+          onLoad={() => {
+            setShown(url);
+            setFailed(false);
+            next();
+          }}
+          onError={() => {
+            setFailed(true);
+            next();
+          }}
+        />
+        {shown === null && (
+          <div className="login-screen-empty">
+            <MonitorSmartphone size={28} aria-hidden />
+            {failed ? "Снимка пока нет: браузер ещё не открыл экран входа." : "Загружаем снимок…"}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+export function LoginProblem({ problem }: { problem: PageBrowserErrorView | string | null }) {
+  if (problem === null) return null;
+  const view = typeof problem === "string" ? { text: problem, detail: null } : problem;
+  return (
+    <div className="login-problem" role="alert">
+      <p>{view.text}</p>
+      {view.detail && <Disclosure summary="Подробнее"><p>{view.detail}</p></Disclosure>}
     </div>
   );
 }
 
-export function SiteError({ text }: { text: string }) {
+/** The browser is at work: what it does, and nothing to press. */
+export function LoginWait({ children }: { children: ReactNode }) {
+  return <p role="status" className="login-text flex gap-2"><Spinner /> {children}</p>;
+}
+
+export function BrowserScreenLink({ href }: { href: string }) {
   return (
-    <div role="alert" className="notice notice-danger">
-      <div className="notice-body">Fansly: {text}</div>
-    </div>
+    <a href={href} target="_blank" rel="noreferrer" className="ui-btn">
+      <ExternalLink size={16} aria-hidden /> Открыть экран браузера
+    </a>
   );
 }
 
@@ -118,19 +96,14 @@ export function SiteError({ text }: { text: string }) {
  *  2FA code, or the one Fansly e-mailed for a login from a new device. Each
  *  step goes through `send` (straight to the API, never a query cache); the
  *  password and the code leave the form at once. */
-export function LoginForm({
-  view,
-  step,
-  onAnswer,
-}: {
+export function LoginForm({ view, step: { pending, send }, onAnswer }: {
   view: Extract<LoginView, { kind: "form" }>;
-  step: { pending: boolean; send: (step: PageBrowserLoginStep) => Promise<PageBrowserLoginStepResponse> };
+  step: LoginStep;
   onAnswer: (answer: PageBrowserLoginStepResponse) => void;
 }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const { pending, send } = step;
   const codeStep = wantsCode(view);
   const emailCode = wantsEmailCode(view);
   const handle = (event: FormEvent) => {
@@ -141,42 +114,80 @@ export function LoginForm({
     // them to the API, and nothing keeps them after it (no query cache).
     setPassword("");
     setCode("");
-    send(next).then(onAnswer, () => onAnswer({ screen: null, refused: null, unreachable: true }));
+    send(next).then(onAnswer, () => onAnswer(UNREACHABLE));
   };
   return (
-    <form onSubmit={handle} className="login-form" aria-busy={pending} autoComplete="off">
-      {view.siteError !== null && <SiteError text={view.siteError} />}
+    <form onSubmit={handle} aria-busy={pending} autoComplete="off">
+      {view.siteError !== null && <Notice tone="danger" role="alert">Fansly: {view.siteError}</Notice>}
       {emailCode && (
         // A login from a new device (owner decision 2026-10-15): Fansly sent
         // a code to the account's e-mail; the browser types it in as a 2FA code.
-        <p className="login-text" data-email-code>
+        <p className="login-text">
           Fansly видит вход с нового устройства и отправил код на почту аккаунта. Найдите письмо от Fansly (проверьте и «Спам») и введите код сюда.
         </p>
       )}
       {codeStep ? (
-        <div>
-          <label htmlFor="pb-code" className="field-label">{emailCode ? "Код из письма" : "Код из приложения (2FA)"}</label>
-          <input id="pb-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} value={code} disabled={pending}
-            onChange={(event) => setCode(event.target.value)} placeholder={emailCode ? "Код из письма Fansly" : "Код из приложения"} className="input tracking-[0.1em]" required maxLength={32} />
-        </div>
+        <Field label={emailCode ? "Код из письма" : "Код из приложения (2FA)"}>
+          {(control) => (
+            <TextInput
+              {...control}
+              className="tracking-[0.1em]"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              spellCheck={false}
+              value={code}
+              disabled={pending}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder={emailCode ? "Код из письма Fansly" : "Код из приложения"}
+              required
+              maxLength={32}
+            />
+          )}
+        </Field>
       ) : (
         <>
-          <div>
-            <label htmlFor="pb-login" className="field-label">Логин или e-mail Fansly</label>
-            <input id="pb-login" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={login} disabled={pending}
-              onChange={(event) => setLogin(event.target.value)} placeholder="имя пользователя или почта" className="input" required maxLength={320} />
-          </div>
-          <div>
-            <label htmlFor="pb-password" className="field-label">Пароль</label>
-            <input id="pb-password" type="password" autoComplete="new-password" value={password} disabled={pending}
-              onChange={(event) => setPassword(event.target.value)} placeholder="Можно вставить из менеджера паролей" className="input" required maxLength={1024} />
-          </div>
+          <Field label="Логин или e-mail Fansly">
+            {(control) => (
+              <TextInput
+                {...control}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={login}
+                disabled={pending}
+                onChange={(event) => setLogin(event.target.value)}
+                placeholder="имя пользователя или почта"
+                required
+                maxLength={320}
+              />
+            )}
+          </Field>
+          <Field label="Пароль">
+            {(control) => (
+              <TextInput
+                {...control}
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                disabled={pending}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Можно вставить из менеджера паролей"
+                required
+                maxLength={1024}
+              />
+            )}
+          </Field>
         </>
       )}
-      <button type="submit" className="btn btn-primary login-wide" disabled={pending || (codeStep ? code.trim() === "" : login.trim() === "" || password === "")}>
+      <Button
+        variant="primary"
+        type="submit"
+        loading={pending}
+        disabled={codeStep ? code.trim() === "" : login.trim() === "" || password === ""}
+      >
         {pending ? "Передаём в браузер…" : codeStep ? "Подтвердить код" : "Войти"}
-      </button>
-      <p className="field-hint">
+      </Button>
+      <p className="ui-field__hint">
         Браузер сам вставит {codeStep ? "код" : "логин и пароль"} в форму Fansly и нажмёт кнопку. Hub {codeStep ? "его" : "их"} не сохраняет.
       </p>
     </form>
@@ -184,15 +195,27 @@ export function LoginForm({
 }
 
 /** The site is on its landing page: opening the modal is its own step. */
-export function OpenLoginDialog({ step, onAnswer }: {
-  step: { pending: boolean; send: (step: PageBrowserLoginStep) => Promise<PageBrowserLoginStepResponse> };
+export function OpenLoginDialog({ step: { pending, send }, onAnswer }: {
+  step: LoginStep;
   onAnswer: (answer: PageBrowserLoginStepResponse) => void;
 }) {
-  return <div className="login-form">
-    <p className="login-text">Fansly открыт, окно входа ещё закрыто. Сначала откройте его, затем появятся поля логина и пароля.</p>
-    <button type="button" className="btn btn-primary login-wide" disabled={step.pending} onClick={() => {
-      if (step.pending) return;
-      void step.send({ kind: "open" }).then(onAnswer, () => onAnswer({ screen: null, refused: null, unreachable: true }));
-    }}>{step.pending ? "Открываем…" : "Открыть окно входа"}</button>
-  </div>;
+  return (
+    <>
+      <p className="login-text">Fansly открыт, окно входа ещё закрыто. Сначала откройте его, затем появятся поля логина и пароля.</p>
+      <Button variant="primary" loading={pending} onClick={() => void send({ kind: "open" }).then(onAnswer, () => onAnswer(UNREACHABLE))}>
+        {pending ? "Открываем…" : "Открыть окно входа"}
+      </Button>
+    </>
+  );
+}
+
+/** A screen the form does not know: the owner passes it in the browser itself. */
+export function UnknownScreen({ screenUrl }: { screenUrl: string }) {
+  return (
+    <>
+      <p className="login-text">Браузер показывает экран, которого форма не знает: капча, проверка Fansly, новое соглашение или изменённая форма. Ничего не нажато.</p>
+      <p className="login-text">Откройте экран браузера и пройдите его сами: пароль экрана Hub подставит сам. Потом вернитесь сюда.</p>
+      <BrowserScreenLink href={screenUrl} />
+    </>
+  );
 }

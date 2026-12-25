@@ -3,15 +3,12 @@ import { Link } from "react-router";
 import { moscowToday } from "@agency_hub_core/look/moscow";
 import { useOfLinkChannels } from "@/api/ofLinks";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { cx, EmptyState, ErrorState, QueryNotice, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatMills } from "@agency_hub_core/look/format";
 import { DayLine } from "./DayLine.js";
-import { PaidWords } from "./PaidWords.js";
-import { coverageLine, SLOT_COUNT, sourcesRange, sourcesView, type RestLine, type SourceView } from "./sourcesView.js";
-import { fansWord, linkPagePath, sourcePagePath, subscribersWord, weekTail, type DaySlot } from "./trafficDays.js";
+import { coverageLine, paidFlags, SLOT_COUNT, sourcesRange, sourcesView, type RestLine, type SourceView } from "./sourcesView.js";
+import { fansWord, linkPagePath, sourcePagePath, subscribersWord, unknownWeek, weekTail, type DaySlot } from "./trafficDays.js";
 
 /**
  * Трафик → Источники: for each source of the OnlyFans pages, which of its
@@ -29,7 +26,7 @@ export function TrafficSourcesPage() {
   const [refreshing, setRefreshing] = useState(false);
 
   if (!recent.data) {
-    return recent.isError ? <NoAnswerPanel retry={recent.refetch} /> : <TableSkeleton rows={8} columns={3} />;
+    return recent.isError ? <ErrorState onRetry={recent.refetch} /> : <TableSkeleton rows={8} columns={3} />;
   }
   const view = sourcesView(recent.data, allTime.data);
   const todayIndex = view.slots.findIndex((slot) => slot.when === "today");
@@ -39,7 +36,7 @@ export function TrafficSourcesPage() {
     && view.stopped.length === 0 && view.unread.length === 0 && view.unbound === null;
 
   return (
-    <div className="ts-screen">
+    <div className="stack">
       <PageHeader
         window={covered ?? undefined}
         fresh={{
@@ -51,8 +48,13 @@ export function TrafficSourcesPage() {
           },
         }}
       />
-      <QueryNotice error={recent.isError || allTime.isError} stale retry={() => Promise.all([recent.refetch(), allTime.refetch()])} at={recent.dataUpdatedAt} />
-      <div className="ts-sheet card" style={sheetStyle}>
+      <QueryNotice
+        error={recent.isError || allTime.isError}
+        stale
+        retry={() => Promise.all([recent.refetch(), allTime.refetch()])}
+        at={recent.dataUpdatedAt}
+      />
+      <div className="ui-card ts-sheet px-4 pt-1 pb-4 sm:px-8 sm:pt-2 sm:pb-6" style={sheetStyle}>
         <div className="ts-grid ts-top">
           <span className="ts-top-label">Новые фаны по дням</span>
           <div className="ts-weeks">
@@ -61,7 +63,7 @@ export function TrafficSourcesPage() {
           </div>
           <span />
         </div>
-        {nothing && <StatusPanel title="Источников пока нет" />}
+        {nothing && <EmptyState title="Источников пока нет" />}
         {view.sources.map((source) => <Source key={source.key} source={source} slots={view.slots} since={view.since} />)}
         <Rest view={view} />
       </div>
@@ -71,26 +73,21 @@ export function TrafficSourcesPage() {
 
 /** «заплачено $900 · принесли $6,760»: both over all time, both this contractor's on this source. */
 function Money({ source }: { source: SourceView }) {
-  const money = source.money;
-  if (money === null) return null;
-  const brought = money.broughtMills;
-  if (money.paid === null && brought === null) return null;
+  const { paid = null, broughtMills: brought = null, partial } = source.money ?? {};
+  if (paid === null && brought === null) return null;
+  const flags = paid && paidFlags(paid);
   return (
     <span className="ts-source-money">
-      {money.paid && <PaidWords paid={money.paid} />}
-      {money.paid && brought !== null && <span className="ts-money-sep"> · </span>}
-      {brought !== null && (
-        <span>
-          принесли <b>{formatMills(brought)}</b>
-          {money.partial && <span className="ts-money-flag"> не по всем ссылкам</span>}
-        </span>
-      )}
+      {paid && (paid.state === "unavailable" ? <span className="text-13">заплачено: журнал не отвечает</span>
+        : <>заплачено <b>{formatMills(paid.mills ?? 0)}</b>{flags && <span className="text-13"> {flags}</span>}</>)}
+      {paid && brought !== null && " · "}
+      {brought !== null && <>принесли <b>{formatMills(brought)}</b>{partial && <span className="text-13"> не по всем ссылкам</span>}</>}
     </span>
   );
 }
 
 function WeekSum({ week, counter }: { week: SourceView["weeks"][number]; counter: boolean }) {
-  if (week.sum === null) return <span className="ts-week-empty">{week.unread > 0 ? "нет чтения" : "—"}</span>;
+  if (week.sum === null) return <span className="text-ink-3">{unknownWeek(week)}</span>;
   const [count, ...word] = (counter ? subscribersWord : fansWord)(week.sum).split(" ");
   return <span><b>{count}</b> {word.join(" ")}{weekTail(week)}</span>;
 }
@@ -116,7 +113,7 @@ function Source({ source, slots, since }: { source: SourceView; slots: readonly 
   return (
     <section className="ts-source" aria-label={source.title}>
       <header className="ts-source-head">
-        <h2 className="ts-source-title"><Link className="ts-source-link" to={sourcePagePath(source.key)}>{source.title}</Link></h2>
+        <h2 className="ts-source-title"><Link className="ui-quiet-link" to={sourcePagePath(source.key)}>{source.title}</Link></h2>
         {source.contractor && <span className="ts-source-contractor">{source.contractor}</span>}
         {source.attention && <span className="ts-source-attention">{source.attention}</span>}
         <Money source={source} />
@@ -159,7 +156,7 @@ function Source({ source, slots, since }: { source: SourceView; slots: readonly 
               <span className="ts-total">{row.total ?? "—"}</span>
             </>
           );
-          const className = `ts-grid ts-row${row.large ? " ts-row-large" : ""}`;
+          const className = cx("ts-grid ts-row", row.large && "ts-row-large");
           return row.link === null
             ? <div key={row.key} className={className}>{body}</div>
             : <Link key={row.key} className={`${className} ts-row-link`} to={linkPagePath(row.link)}>{body}</Link>;
@@ -179,23 +176,19 @@ function RestBlock({ title, lines, attention = false, tail }: { title: string; l
   if (lines.length === 0 && !tail) return null;
   return (
     <section className="ts-rest-block" aria-label={title}>
-      <h3 className={attention ? "ts-rest-title ts-rest-attention" : "ts-rest-title"}>{title}</h3>
-      <ul className="ts-rest-lines">
+      <h3 className={cx("ts-rest-title", attention && "text-warn-text")}>{title}</h3>
+      <ul>
         {lines.map((line) => (
           <li key={line.key} className="ts-rest-line">
-            <span className="ts-rest-name">{line.to ? <Link className="ts-rest-link" to={line.to}>{line.name}</Link> : line.name}</span>
-            <span className="ts-rest-fact">{line.fact}</span>
-            <span className="ts-rest-figures">
+            <span className="ts-rest-name">{line.to ? <Link className="ui-quiet-link" to={line.to}>{line.name}</Link> : line.name}</span>
+            <span>{line.fact}</span>
+            <span className="ts-figures">
               {line.figures.map((figure, index) => <span key={index}>{figure}</span>)}
             </span>
           </li>
         ))}
         {tail && (
-          <li className="ts-rest-line ts-rest-tail">
-            <span className="ts-rest-name" />
-            <span className="ts-rest-fact">{tail}</span>
-            <span />
-          </li>
+          <li className="ts-rest-line"><span /><span>{tail}</span></li>
         )}
       </ul>
     </section>
@@ -205,7 +198,7 @@ function RestBlock({ title, lines, attention = false, tail }: { title: string; l
 function Rest({ view }: { view: ReturnType<typeof sourcesView> }) {
   const rest = view.unbound?.rest ?? 0;
   return (
-    <div className="ts-rest">
+    <>
       <RestBlock title="Молчат" lines={view.silent} attention />
       <RestBlock title="Без ссылки" lines={view.linkless} />
       <RestBlock title="Нет чтений" lines={view.unread} />
@@ -217,6 +210,6 @@ function Rest({ view }: { view: ReturnType<typeof sourcesView> }) {
           tail={rest > 0 ? `${view.unbound.lines.length > 0 ? "ещё " : ""}${rest} без движения` : null}
         />
       )}
-    </div>
+    </>
   );
 }

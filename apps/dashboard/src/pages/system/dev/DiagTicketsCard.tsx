@@ -7,31 +7,24 @@ import {
   type AdminDiagTicketsResponse,
   type DiagPreset,
 } from "@agency_hub_core/contracts";
-import { toast } from "@agency_hub_core/ui";
+import { Button, Card, Checkbox, Confirm, EmptyState, ErrorState, Field, LinkButton, Modal, Notice, Segmented, Select, StatusBadge, TableSkeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { roleLabel } from "@agency_hub_core/ui/account";
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import type { StatusWord } from "@agency_hub_core/ui/statusWords";
+import { useId, useState, type FormEvent } from "react";
 import { useAdminUsers } from "@/api/adminUsers";
 import { useDiagTickets, useIssueDiagTicket, useRevokeDiagTicket } from "@/api/dev";
 import { KernelApiError } from "@/api/sdk";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Field } from "@/components/shared/Field";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { PRESET_WORDS, presetWord, TICKET_ORIGIN_WORDS } from "./connectivityWords.js";
 
 const DEFAULT_DAYS = 7;
 const PRESETS = Object.keys(DIAG_PRESET_SUITES) as DiagPreset[];
 
-function ticketState(ticket: AdminDiagTicket): { label: string; badge: string; live: boolean } {
-  if (ticket.revokedAt !== null) return { label: "Отозван", badge: "badge badge-off", live: false };
-  if (Date.parse(ticket.expiresAt) <= Date.now()) return { label: "Истёк", badge: "badge badge-off", live: false };
-  if (ticket.usedCount >= ticket.maxReports) return { label: "Отчёты кончились", badge: "badge badge-warning", live: true };
-  return { label: "Действует", badge: "badge badge-success", live: true };
+function ticketState(ticket: AdminDiagTicket): StatusWord & { live: boolean } {
+  if (ticket.revokedAt !== null) return { word: "Отозван", tone: "off", live: false };
+  if (Date.parse(ticket.expiresAt) <= Date.now()) return { word: "Истёк", tone: "off", live: false };
+  if (ticket.usedCount >= ticket.maxReports) return { word: "Отчёты кончились", tone: "warning", live: true };
+  return { word: "Действует", tone: "success", live: true };
 }
 
 const subjectName = (ticket: AdminDiagTicket) => ticket.subject.name || ticket.subject.username || "Без имени";
@@ -48,24 +41,20 @@ export function DiagTicketsCard() {
   const closeRevoke = () => { setRevoking(null); revoke.reset(); };
 
   return (
-    <section className="card" aria-labelledby="diag-tickets-title">
-      <div className="card-header">
-        <div className="min-w-0 flex-1 sys-measure">
-          <h2 className="card-title" id="diag-tickets-title">Билеты ChatGoose Doctor</h2>
-          <p className="card-description">
-            Человек открывает ссылку, скачивает программу и проверяет связь. Билет решает, что проверить и от чьего имени придёт отчёт.
-          </p>
-        </div>
-        <button type="button" className="btn btn-primary btn-sm" disabled={!data} onClick={() => setIssuing(true)}>Выдать билет</button>
-      </div>
+    <Card
+      padding="none"
+      title="Билеты ChatGoose Doctor"
+      description="Человек открывает ссылку, скачивает программу и проверяет связь. Билет решает, что проверить и от чьего имени придёт отчёт."
+      actions={<Button variant="primary" size="sm" disabled={!data} onClick={() => setIssuing(true)}>Выдать билет</Button>}
+    >
       {data && !data.doctorEnabled && (
-        <div className="card-body">
-          <Notice tone="off" action={<Link to="/system/dev#config-connectionDoctorEnabled" className="btn btn-sm">Открыть параметр</Link>}>
+        <div className="ui-card__body">
+          <Notice tone="off" action={<LinkButton size="sm" to="/system/dev#config-connectionDoctorEnabled">Открыть параметр</LinkButton>}>
             ChatGoose Doctor выключен: билет выдать можно, но Hub его пока не примет.
           </Notice>
         </div>
       )}
-      <div className="card-body">
+      <div className="ui-card__body">
         <Segmented
           label="Какие билеты показать"
           value={all ? "all" : "live"}
@@ -74,18 +63,18 @@ export function DiagTicketsCard() {
         />
       </div>
       {!data ? (
-        query.isLoading ? <TableSkeleton rows={3} columns={6} /> : <NoAnswerPanel retry={query.refetch} />
+        query.isLoading ? <TableSkeleton rows={3} columns={6} /> : <ErrorState onRetry={query.refetch} />
       ) : data.tickets.length === 0 ? (
-        <StatusPanel title={all ? "Билетов за 7 дней не было" : "Действующих билетов нет"} />
+        <EmptyState title={all ? "Билетов за 7 дней не было" : "Действующих билетов нет"} />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table hub-doctor-tickets">
+        <div className="ui-table-wrap">
+          <table className="ui-table hub-doctor-tickets">
             <thead>
               <tr>
                 <th>Кому</th>
                 <th>Проверки</th>
                 <th>Состояние</th>
-                <th className="num">Отчётов</th>
+                <th className="ui-table__num">Отчётов</th>
                 <th>Действует до</th>
                 <th aria-label="Действия" />
               </tr>
@@ -103,14 +92,14 @@ export function DiagTicketsCard() {
                       {presetWord(ticket.preset)}
                       {ticket.vpnNodes.length > 0 && <span className="cell-second">узлы VPN: {ticket.vpnNodes.join(", ")}</span>}
                     </td>
-                    <td className="status-col"><span className={state.badge}>{state.label}</span></td>
-                    <td className="num"><span className="hub-duration">Отчётов </span>{ticket.usedCount} из {ticket.maxReports}</td>
-                    <td className="muted">
+                    <td className="status-col"><StatusBadge status={state} /></td>
+                    <td className="ui-table__num"><span className="hub-duration">Отчётов </span>{ticket.usedCount} из {ticket.maxReports}</td>
+                    <td className="ui-table__muted">
                       <span className="block md:whitespace-nowrap"><span className="hub-duration">До </span>{formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}</span>
                       <span className="cell-second">выдан {TICKET_ORIGIN_WORDS[ticket.origin]} {formatDateTime(ticket.createdAt, { yearUnlessCurrent: true })}</span>
                     </td>
                     <td className="sys-actions">
-                      {state.live && <button type="button" className="btn btn-sm" onClick={() => setRevoking(ticket)}>Отозвать</button>}
+                      {state.live && <Button size="sm" onClick={() => setRevoking(ticket)}>Отозвать</Button>}
                     </td>
                   </tr>
                 );
@@ -122,7 +111,7 @@ export function DiagTicketsCard() {
 
       {issuing && data && <IssueTicketModal server={data} onClose={() => setIssuing(false)} />}
       {revoking && (
-        <ConfirmModal
+        <Confirm
           title={`Отозвать билет: ${subjectName(revoking)}?`}
           message="Программа с этим билетом больше не сможет прислать отчёт. Уже присланные отчёты останутся."
           confirmLabel="Отозвать"
@@ -137,7 +126,7 @@ export function DiagTicketsCard() {
           onClose={closeRevoke}
         />
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -152,6 +141,7 @@ function issueProblem(error: unknown): string {
 
 /** The form, and after it the link. The link lives in the mutation's result alone and leaves memory with the window. */
 function IssueTicketModal({ server, onClose }: { server: AdminDiagTicketsResponse; onClose: () => void }) {
+  const formId = useId();
   const issue = useIssueDiagTicket();
   const users = useAdminUsers();
   const [kind, setKind] = useState<"user" | "guest">("user");
@@ -185,8 +175,19 @@ function IssueTicketModal({ server, onClose }: { server: AdminDiagTicketsRespons
   }
 
   return (
-    <ModalShell title="Билет ChatGoose Doctor" onClose={() => { if (!issue.isPending) close(); }} size="short">
-      <form className="space-y-4" onSubmit={submit}>
+    <Modal
+      title="Билет ChatGoose Doctor"
+      onClose={() => { if (!issue.isPending) close(); }}
+      actions={(
+        <>
+          <Button disabled={issue.isPending} onClick={close}>Отмена</Button>
+          <Button variant="primary" type="submit" form={formId} disabled={!whoOk || !daysOk || issue.isPending}>
+            {issue.isPending ? "Выдаём…" : "Выдать билет"}
+          </Button>
+        </>
+      )}
+    >
+      <form id={formId} className="space-y-4" onSubmit={submit}>
         <Segmented
           label="Кому билет"
           value={kind}
@@ -195,47 +196,55 @@ function IssueTicketModal({ server, onClose }: { server: AdminDiagTicketsRespons
         />
         {kind === "user" ? (
           <Field label="Логин" error={users.isError ? "Список логинов не пришёл. Закройте окно и попробуйте ещё раз." : undefined}>
-            <select className="select" value={login} onChange={(event) => setLogin(event.target.value)}>
-              <option value="">Выберите</option>
-              {logins.map((user) => <option key={user.id} value={user.username}>{user.username} ({roleLabel(user.role).toLowerCase()})</option>)}
-            </select>
+            {(control) => (
+              <Select {...control} value={login} onChange={(event) => setLogin(event.target.value)}>
+                <option value="">Выберите</option>
+                {logins.map((user) => <option key={user.id} value={user.username}>{user.username} ({roleLabel(user.role).toLowerCase()})</option>)}
+              </Select>
+            )}
           </Field>
         ) : (
           <Field label="Имя гостя" hint="Под этим именем отчёт появится в списке. Гостю узлы VPN не предлагаются.">
-            <input className="input" value={guest} minLength={2} maxLength={80} autoComplete="off" onChange={(event) => setGuest(event.target.value)} />
+            {(control) => <TextInput {...control} value={guest} minLength={2} maxLength={80} autoComplete="off" onChange={(event) => setGuest(event.target.value)} />}
           </Field>
         )}
         <Field label="Что проверить" hint={PRESET_WORDS[preset].why}>
-          <select className="select" value={preset} onChange={(event) => setPreset(event.target.value as DiagPreset)}>
-            {PRESETS.map((one) => <option key={one} value={one}>{PRESET_WORDS[one].label}</option>)}
-          </select>
+          {(control) => (
+            <Select {...control} value={preset} onChange={(event) => setPreset(event.target.value as DiagPreset)}>
+              {PRESETS.map((one) => <option key={one} value={one}>{PRESET_WORDS[one].label}</option>)}
+            </Select>
+          )}
         </Field>
         {offersNodes && (
           <fieldset className="sys-stack-8">
-            <legend className="field-label">Узлы VPN для пробы</legend>
+            <legend className="ui-field__label mb-2">Узлы VPN для пробы</legend>
             {server.vpnNodes.map((node) => (
-              <label key={node} className="fan-check">
-                <input
-                  type="checkbox"
-                  checked={nodes.includes(node)}
-                  onChange={(event) => setNodes(event.target.checked ? [...nodes, node] : nodes.filter((one) => one !== node))}
-                />
-                {node}
-              </label>
+              <Checkbox
+                key={node}
+                label={node}
+                checked={nodes.includes(node)}
+                onChange={(checked) => setNodes(checked ? [...nodes, node] : nodes.filter((one) => one !== node))}
+              />
             ))}
-            {!server.vpnProbeEnabled && <p className="field-hint">Проба VPN сейчас выключена: узлы сохранятся в билете и заработают, когда её включат.</p>}
+            {!server.vpnProbeEnabled && <p className="ui-field__hint">Проба VPN сейчас выключена: узлы сохранятся в билете и заработают, когда её включат.</p>}
           </fieldset>
         )}
         <Field label="Сколько дней действует" error={daysOk ? undefined : `От 1 до ${DIAG_TICKET_DAYS_MAX} дней.`}>
-          <input className="input" type="number" inputMode="numeric" min={1} max={DIAG_TICKET_DAYS_MAX} value={days} onChange={(event) => setDays(event.target.value)} />
+          {(control) => (
+            <TextInput
+              {...control}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={DIAG_TICKET_DAYS_MAX}
+              value={days}
+              onChange={(event) => setDays(event.target.value)}
+            />
+          )}
         </Field>
         {issue.isError && <Notice tone="danger" role="alert">{issueProblem(issue.error)}</Notice>}
-        <div className="dialog-actions">
-          <button type="button" className="btn" disabled={issue.isPending} onClick={close}>Отмена</button>
-          <button type="submit" className="btn btn-primary" disabled={!whoOk || !daysOk || issue.isPending}>{issue.isPending ? "Выдаём…" : "Выдать билет"}</button>
-        </div>
       </form>
-    </ModalShell>
+    </Modal>
   );
 }
 
@@ -249,17 +258,24 @@ function TicketReveal({ ticket, who, onClose }: { ticket: AdminDiagTicketIssueRe
     }
   }
   return (
-    <ModalShell title={`Билет: ${who}`} onClose={onClose} closeLabel="Готово" explicitCloseOnly size="short">
-      <div className="space-y-4">
-        <Notice tone="warning">Ссылка показывается один раз. Скопируйте её сейчас и отправьте человеку: заново её не посмотреть, можно только выдать новый билет.</Notice>
-        <Field label="Ссылка" hint={`Действует до ${formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}. Билет уже внутри ссылки; если программа спросит код, это ${ticket.code}.`}>
-          <input className="input sys-code-cell" readOnly value={ticket.link} onFocus={(event) => event.currentTarget.select()} />
-        </Field>
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Готово</button>
-          <button type="button" className="btn btn-primary" data-autofocus onClick={() => void copy()}>Скопировать ссылку</button>
-        </div>
-      </div>
-    </ModalShell>
+    <Modal
+      title={`Билет: ${who}`}
+      onClose={onClose}
+      explicitCloseOnly
+      actions={(
+        <>
+          <Button onClick={onClose}>Готово</Button>
+          <Button variant="primary" data-autofocus onClick={() => void copy()}>Скопировать ссылку</Button>
+        </>
+      )}
+    >
+      <Notice tone="warning">Ссылка показывается один раз. Скопируйте её сейчас и отправьте человеку: заново её не посмотреть, можно только выдать новый билет.</Notice>
+      <Field
+        label="Ссылка"
+        hint={`Действует до ${formatDateTime(ticket.expiresAt, { yearUnlessCurrent: true })}. Билет уже внутри ссылки; если программа спросит код, это ${ticket.code}.`}
+      >
+        {(control) => <TextInput {...control} className="sys-code-cell" readOnly value={ticket.link} onFocus={(event) => event.currentTarget.select()} />}
+      </Field>
+    </Modal>
   );
 }

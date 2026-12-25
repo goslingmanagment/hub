@@ -2,7 +2,7 @@ import { Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, CircleHelp } from "lucide-react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router";
 import { useAuthMe } from "@/api/auth";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Notice, ScreenPeriodControl, usePeriodMissing } from "@agency_hub_core/ui";
 import { SectionTabs, type SectionTabItem } from "@/components/ui/SectionTabs";
 import { ScreenFrameContext, type ScreenFrame as ScreenFrameValue } from "@/components/ui/screenFrame";
 import {
@@ -24,7 +24,6 @@ import { workboardHere } from "@/lib/navigation";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { PageScopeGate } from "./PageScopeGate.js";
 import { PageFilterChip } from "./PageFilterChip.js";
-import { PeriodControl, PeriodMissingNote } from "@agency_hub_core/ui/console/PeriodControl";
 import { usePageFilter, usePageFilterSync } from "./usePageFilter.js";
 import { ScreenWithHistory, useListCrumb } from "./ListHistory.js";
 
@@ -60,10 +59,8 @@ function Crumbs({ crumbs }: { crumbs: readonly Crumb[] }) {
 
 /** A small words-only row of the screens inside a tab. */
 function SubRow({ sectionTab, role, screen, search }: { sectionTab: SectionTab; role: Role; screen: Screen; search: URLSearchParams }) {
-  const row = tabRow(sectionTab, role);
-  const items: SectionTabItem[] = row.map((item) => ({ to: linkTo(item, search), label: item.label }));
-  const current = row.findIndex((item) => item.id === screen.id);
-  return <SectionTabs sub label={sectionTab.label} items={items} current={current >= 0 ? items[current]?.to : undefined} />;
+  const items = tabRow(sectionTab, role).map((item) => ({ id: item.id, to: linkTo(item, search), label: item.label }));
+  return <SectionTabs sub label={sectionTab.label} items={items} current={items.find((item) => item.id === screen.id)?.to} />;
 }
 
 /**
@@ -183,6 +180,7 @@ export function ScreenFrame() {
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   const [windowSlot, setWindowSlot] = useState<HTMLElement | null>(null);
   const filter = usePageFilter();
+  const periodMissing = usePeriodMissing();
 
   // Changing a filter keeps the current row. A different screen starts at
   // its heading, before its own anchor or return-to-row effect takes over.
@@ -241,7 +239,7 @@ export function ScreenFrame() {
           </div>
           <div className="page-controls">
             <div ref={setActionsSlot} className="page-actions" />
-            {headerPeriodOf(screen) && <PeriodControl />}
+            {headerPeriodOf(screen) && <ScreenPeriodControl />}
             <PageFilterChip />
             {filter.substituted && !filter.rejected && (
               <span className="hub-auto-page" role="status" title="Статистика доступна по одной странице. Выбрана автоматически">
@@ -253,7 +251,7 @@ export function ScreenFrame() {
         <div className="page-meta">
           {deep && <p ref={setSubtitleSlot} className="page-subtitle" />}
           <div className="page-window">
-            <PeriodMissingNote />
+            {periodMissing && <span className="page-window-note">{periodMissing}</span>}
             <span ref={setWindowSlot} />
           </div>
         </div>
@@ -266,4 +264,3 @@ export function ScreenFrame() {
     </ScreenFrameContext.Provider>
   );
 }
-

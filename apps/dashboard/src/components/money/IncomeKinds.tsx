@@ -1,10 +1,10 @@
 import { Link } from "react-router";
 import { formatMills } from "@agency_hub_core/look/format";
 import { SOURCE_LABELS } from "@agency_hub_core/ui/revenueDisplay";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
+import { ChangeCell } from "./ChangeCell";
 
 /** One kind of income of a report, with its previous window when it has one. */
-export interface IncomeKindRow {
+interface IncomeKindRow {
   canonicalType: string;
   currentNetMills: number;
   previousNetMills: number | null;
@@ -51,31 +51,31 @@ export function IncomeKinds({ rows, label, compare, amountLink, total }: {
     return to ? <Link id={id} className="money-link" to={to} title="Открыть операции">{formatMills(value)}</Link> : formatMills(value);
   };
   return (
-    <div className="table-wrap">
-      <table className="data-table hub-income" data-comparison={compare ? "full" : "none"} aria-label={label}>
+    <div className="ui-table-wrap">
+      <table className="ui-table hub-income" data-comparison={compare ? "full" : "none"} aria-label={label}>
         <thead>
           <tr>
             <th scope="col">Вид дохода</th>
-            <th scope="col" className="num">Доход</th>
-            {compare && <th scope="col" className="num"><span className="home-long">Прошлый период</span><span className="home-short">Было</span></th>}
-            {compare && <th scope="col" className="num">Изменение</th>}
+            <th scope="col" className="ui-table__num">Доход</th>
+            {compare && <th scope="col" className="ui-table__num"><span className="home-long">Прошлый период</span><span className="home-short">Было</span></th>}
+            {compare && <th scope="col" className="ui-table__num">Изменение</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.canonicalType}>
               <td>{SOURCE_LABELS[row.canonicalType] ?? row.canonicalType}</td>
-              <td className="num">{amount(row, false)}</td>
-              {compare && <td className="num muted">{amount(row, true)}</td>}
-              {compare && <td className="num"><MoneyDelta mills={row.deltaNetMills} pct={row.deltaPct} bare /></td>}
+              <td className="ui-table__num">{amount(row, false)}</td>
+              {compare && <td className="ui-table__num ui-table__muted">{amount(row, true)}</td>}
+              {compare && <ChangeCell mills={row.deltaNetMills} pct={row.deltaPct} />}
             </tr>
           ))}
           {total && (
             <tr className="row-total">
               <td>{total.label}</td>
-              <td className="num">{amount(total, false)}</td>
-              {compare && <td className="num">{amount(total, true)}</td>}
-              {compare && <td className="num"><MoneyDelta mills={total.deltaNetMills} pct={total.deltaPct} bare /></td>}
+              <td className="ui-table__num">{amount(total, false)}</td>
+              {compare && <td className="ui-table__num">{amount(total, true)}</td>}
+              {compare && <ChangeCell mills={total.deltaNetMills} pct={total.deltaPct} />}
             </tr>
           )}
         </tbody>

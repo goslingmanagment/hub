@@ -1,85 +1,28 @@
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useAdminIncidents, useAdminLogs } from "@/api/dev";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Card, cx, EmptyState, ErrorState, QueryNotice, SearchInput, Segmented, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 import { freshOf, MomentCell, OfapiOffBanner, useOfapi } from "../shared.js";
-import { EventDetailPanel, getEventDisplaySeverity, SeverityBadge, severityLabel } from "./EventDetailPanel.js";
+import { EventDetailPanel, eventCode, eventSeverity, SeverityBadge } from "./EventDetailPanel.js";
 import { useLogPage } from "./useLogPage";
 
 type Mode = "all" | "info" | "warn" | "error" | "problems";
 
-function resolveEventCode(details: Record<string, unknown> | null, fallback: string | null) {
-  return typeof details?.code === "string" ? details.code : fallback;
-}
+/** A problem is a record of the log too: the same fields in both answers. */
+type LogItem = NonNullable<ReturnType<typeof useAdminLogs>["data"]>[number];
 
-interface Row {
-  key: string;
-  emittedAt: string | null;
-  pageLabel: string | null;
-  stream: string | null;
-  severity: string;
-  displaySeverity: string;
-  type: string | null;
-  code: string | null;
-  message: string | null;
-  syncRunId: number | string | null;
-  details: Record<string, unknown> | null;
-}
-
-/** A log item and an incident item make the same row. */
-function toRow(item: {
-  id?: number | string | null;
-  emittedAt: string | null;
-  pageLabel: string | null;
-  stream: string | null;
-  severity: string;
-  eventType: string | null;
-  message: string | null;
-  syncRunId: number | string | null;
-  details: Record<string, unknown> | null;
-}, index: number): Row {
-  const code = resolveEventCode(item.details, item.eventType);
-  return {
-    key: item.id != null ? String(item.id) : String(index),
-    emittedAt: item.emittedAt,
-    pageLabel: item.pageLabel,
-    stream: item.stream,
-    severity: item.severity,
-    displaySeverity: getEventDisplaySeverity({ eventCode: code, severity: item.severity, details: item.details }),
-    type: item.eventType,
-    code,
-    message: item.message,
-    syncRunId: item.syncRunId,
-    details: item.details,
-  };
-}
-
-/** Old data on screen after a failed refresh. */
-function StaleNotice({ query }: { query: { dataUpdatedAt: number; refetch: () => unknown } }) {
-  return (
-    <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-      {staleDataText(query.dataUpdatedAt)}
-    </Notice>
-  );
-}
-
-function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; problems: boolean; off: boolean; needle: string }) {
+function EventsTable({ items, problems = false, off, needle }: { items: readonly LogItem[]; problems?: boolean; off: boolean; needle: string }) {
   const filter = needle.trim().toLowerCase();
-  const items = filter ? rows.filter((row) =>
-    [row.pageLabel, row.stream, row.stream && syncStreamLabel(row.stream), row.type, row.code, row.message, row.syncRunId]
-      .join(" ").toLowerCase().includes(filter)) : rows;
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const page = useLogPage(useLocation().search + "|" + filter, items.length);
+  const found = items.filter((item) =>
+    [item.pageLabel, item.stream, syncStreamLabel(item.stream), item.eventType, eventCode(item), item.message, item.syncRunId]
+      .join(" ").toLowerCase().includes(filter));
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const page = useLogPage(useLocation().search + "|" + filter, found.length);
   return (
-    <div className="table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
-      <table className="data-table hub-records data-table-dense sys-log">
+    <div className="ui-table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
+      <table className="ui-table hub-records ui-table--dense sys-log">
         <thead>
           <tr>
             <th>Время</th>
@@ -91,14 +34,14 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
           </tr>
         </thead>
         <tbody>
-          {items.length === 0 && (
+          {found.length === 0 && (
             <tr><td colSpan={6} className="text-ink-2 md:text-center">{filter ? "Среди последних записей совпадений нет." : "Записей нет."}</td></tr>
           )}
-          {items.slice(page.start, page.end).map((row) => {
-            const isOpen = expanded === row.key;
-            const toggle = () => setExpanded(isOpen ? null : row.key);
+          {found.slice(page.start, page.end).map((item) => {
+            const isOpen = expanded === item.id;
+            const toggle = () => setExpanded(isOpen ? null : item.id);
             return (
-              <Fragment key={row.key}>
+              <Fragment key={item.id}>
                 <tr
                   className="sys-click-row"
                   onClick={toggle}
@@ -111,25 +54,16 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
                     }
                   }}
                 >
-                  <td className="muted"><MomentCell at={row.emittedAt} /></td>
-                  <td className="md:whitespace-nowrap">{row.pageLabel ?? "—"}</td>
-                  <td className="muted">{row.stream ? syncStreamLabel(row.stream) : "—"}</td>
-                  <td className="status-col"><SeverityBadge severity={row.displaySeverity} off={off} /></td>
-                  <td data-cell="wide"><span className="sys-code">{(problems ? row.code : row.type) ?? "—"}</span></td>
-                  <td data-cell="wide" className="muted"><span className="sys-truncate">{row.message ?? "—"}</span></td>
+                  <td className="ui-table__muted"><MomentCell at={item.emittedAt} /></td>
+                  <td className="md:whitespace-nowrap">{item.pageLabel}</td>
+                  <td className="ui-table__muted">{syncStreamLabel(item.stream)}</td>
+                  <td className="status-col"><SeverityBadge severity={eventSeverity(item)} off={off} /></td>
+                  <td data-cell="wide"><span className="sys-code">{problems ? eventCode(item) : item.eventType}</span></td>
+                  <td data-cell="wide" className="ui-table__muted"><span className="sys-truncate">{item.message}</span></td>
                 </tr>
                 {isOpen && (
                   <tr className="sys-detail-row">
-                    <td colSpan={6} className="sys-event-cell">
-                      <EventDetailPanel
-                        message={row.message}
-                        syncRunId={row.syncRunId}
-                        eventCode={row.code}
-                        severity={row.severity}
-                        details={row.details}
-                        off={off}
-                      />
-                    </td>
+                    <td colSpan={6} className="sys-event-cell"><EventDetailPanel event={item} off={off} /></td>
                   </tr>
                 )}
               </Fragment>
@@ -144,86 +78,82 @@ function EventsTable({ rows, problems, off, needle }: { rows: readonly Row[]; pr
 
 function LogMode({ severity, off, needle }: { needle: string; severity: string | null; off: boolean }) {
   const query = useAdminLogs({ ...(severity ? { severity } : {}), limit: 100 });
-  const rows: Row[] = (query.data ?? []).map(toRow);
+  const { data } = query;
   return (
     <>
       <PageHeader fresh={freshOf(query, [], off)} />
-      {query.isError && query.data && <StaleNotice query={query} />}
-      <section className="card" aria-label="События">
-        {query.isLoading && !query.data ? <TableSkeleton rows={8} columns={6} /> : !query.data ? <NoAnswerPanel retry={query.refetch} /> : <EventsTable needle={needle} rows={rows} problems={false} off={off} />}
-      </section>
+      <QueryNotice error={query.isError && data !== undefined} stale retry={query.refetch} at={query.dataUpdatedAt} />
+      <Card padding="none" aria-label="События">
+        {data ? <EventsTable items={data} off={off} needle={needle} />
+          : query.isLoading ? <TableSkeleton rows={8} columns={6} />
+          : <ErrorState onRetry={query.refetch} />}
+      </Card>
     </>
   );
 }
 
 function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: string | null; onCode: (code: string | null) => void; off: boolean }) {
   const query = useAdminIncidents({ ...(code ? { code } : {}), limit: 100 });
-  const data = query.data;
-  const summary = (data?.summary ?? []).reduce<Array<{ code: string | null; severity: string; count: number }>>((acc, item) => {
-    const displaySeverity = getEventDisplaySeverity({ eventCode: item.code, severity: item.severity ?? "info", details: null });
-    const existing = acc.find((entry) => entry.code === item.code && entry.severity === displaySeverity);
-    if (existing) existing.count += item.count;
-    else acc.push({ code: item.code, severity: displaySeverity, count: item.count });
-    return acc;
-  }, []);
-  const rows: Row[] = (data?.items ?? []).map(toRow);
+  const { data } = query;
   return (
     <>
       <PageHeader fresh={freshOf(query, [], off)} />
-      {query.isError && data && <StaleNotice query={query} />}
-      {query.isLoading && !data ? (
-        <div className="card"><TableSkeleton rows={8} columns={6} /></div>
-      ) : !data ? (
-        <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
+      <QueryNotice error={query.isError && data !== undefined} stale retry={query.refetch} at={query.dataUpdatedAt} />
+      {!data ? (
+        <Card padding="none">
+          {query.isLoading ? <TableSkeleton rows={8} columns={6} /> : <ErrorState onRetry={query.refetch} />}
+        </Card>
       ) : (
         <>
-          {(!off || code || summary.length > 0) && <section className="card" aria-labelledby="codes-heading">
-            <div className="card-header">
-              <h2 id="codes-heading" className="card-title">Коды за 7 дней</h2>
-              {code && (
-                <span className="sys-row-between">
+          {(!off || code || data.summary.length > 0) && (
+            <Card
+              padding="none"
+              title="Коды за 7 дней"
+              actions={code ? (
+                <>
                   <span className="text-ink-2">Показан код: <span className="sys-code">{code}</span></span>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCode(null)}>Показать все</button>
-                </span>
+                  <Button variant="ghost" size="sm" onClick={() => onCode(null)}>Показать все</Button>
+                </>
+              ) : undefined}
+            >
+              {data.summary.length === 0 ? (
+                <EmptyState title="За 7 дней кодов нет">Ниже — последние записи журнала.</EmptyState>
+              ) : (
+                <div className="ui-table-wrap">
+                  <table className="ui-table hub-records ui-table--dense">
+                    <thead>
+                      <tr>
+                        <th>Код</th>
+                        <th>Важность</th>
+                        <th className="ui-table__num">Сколько</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.summary.map((entry) => {
+                        const active = entry.code !== null && entry.code === code;
+                        return (
+                          <tr
+                            key={`${entry.code ?? "none"}:${entry.severity}`}
+                            className={cx(entry.code !== null && "sys-click-row", active && "ui-table__row--selected")}
+                            onClick={() => {
+                              if (entry.code !== null) onCode(active ? null : entry.code);
+                            }}
+                          >
+                            <td>{entry.code === null ? <span className="text-ink-2">Без кода</span> : <button type="button" className="sys-code ui-link" aria-pressed={active}>{entry.code}</button>}</td>
+                            <td className="status-col"><SeverityBadge severity={entry.severity} off={off} /></td>
+                            <td data-field="Сколько" className="ui-table__num">{entry.count}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
-            </div>
-            {summary.length === 0 ? (
-              <StatusPanel title="За 7 дней кодов нет" description="Ниже — последние записи журнала." />
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table hub-records data-table-dense">
-                  <thead>
-                    <tr>
-                      <th>Код</th>
-                      <th>Важность</th>
-                      <th className="num">Сколько</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.map((entry) => {
-                      const active = entry.code !== null && entry.code === code;
-                      return (
-                        <tr
-                          key={`${entry.code ?? "none"}:${entry.severity}`}
-                          className={`${entry.code === null ? "" : "sys-click-row"}${active ? " is-selected" : ""}`}
-                          onClick={() => {
-                            if (entry.code !== null) onCode(active ? null : entry.code);
-                          }}
-                        >
-                          <td>{entry.code === null ? <span className="text-ink-2">Без кода</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
-                          <td className="status-col">{off ? <span className="badge badge-off">{severityLabel(entry.severity)}</span> : <SeverityBadge severity={entry.severity} />}</td>
-                          <td data-field="Сколько" className="num">{entry.count}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>}
-          <section className="card" aria-label="Записи">
-            <EventsTable needle={needle} rows={rows} problems off={off} />
-          </section>
+            </Card>
+          )}
+          <Card padding="none" aria-label="Записи">
+            <EventsTable items={data.items} problems off={off} needle={needle} />
+          </Card>
         </>
       )}
     </>
@@ -244,13 +174,9 @@ export function LogPage() {
   const mode: Mode = problems ? "problems" : severity ?? "all";
   const code = search.get("code");
 
-  function choose(next: Mode) {
+  function show(change: (query: URLSearchParams) => void) {
     const query = new URLSearchParams(search);
-    query.delete("problems");
-    query.delete("severity");
-    query.delete("code");
-    if (next === "problems") query.set("problems", "1");
-    else if (next !== "all") query.set("severity", next);
+    change(query);
     void navigate({ search: query.toString(), hash: "log" }, { state: location.state });
   }
 
@@ -261,7 +187,11 @@ export function LogPage() {
         <Segmented
           label="Какие записи"
           value={mode}
-          onChange={choose}
+          onChange={(next: Mode) => show((query) => {
+            for (const name of ["problems", "severity", "code"]) query.delete(name);
+            if (next === "problems") query.set("problems", "1");
+            else if (next !== "all") query.set("severity", next);
+          })}
           options={[
             { value: "all", label: "Все" },
             { value: "info", label: "Инфо" },
@@ -270,19 +200,17 @@ export function LogPage() {
             { value: "problems", label: "Только проблемы" },
           ]}
         />
-        <FindField label="Страница, тип или сообщение" value={needle} onChange={setNeedle} />
+        <SearchInput placeholder="Страница, тип или сообщение" value={needle} onChange={setNeedle} />
       </div>
       {problems ? (
         <ProblemsMode
           needle={needle}
           code={code}
           off={off}
-          onCode={(next) => {
-            const query = new URLSearchParams(search);
+          onCode={(next) => show((query) => {
             if (next === null) query.delete("code");
             else query.set("code", next);
-            void navigate({ search: query.toString(), hash: "log" }, { state: location.state });
-          }}
+          })}
         />
       ) : (
         <LogMode needle={needle} severity={severity} off={off} />

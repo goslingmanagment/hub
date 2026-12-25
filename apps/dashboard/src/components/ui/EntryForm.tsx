@@ -17,15 +17,16 @@ export function EntryBrand({ workboard }: { workboard: boolean }) {
   );
 }
 
-export function PasswordInput(props: Omit<ComponentPropsWithoutRef<"input">, "type">) {
+/** `again`: the field that repeats the password, so its eye is told from the first one's. */
+export function PasswordInput({ again = false, ...props }: Omit<ComponentPropsWithoutRef<"input">, "type" | "className"> & { again?: boolean }) {
   const [shown, setShown] = useState(false);
   const title = shown ? "Скрыть пароль" : "Показать пароль";
   const Icon = shown ? EyeOff : Eye;
   return (
     <div className="entry-password">
-      <input {...props} type={shown ? "text" : "password"} />
+      <input {...props} className="ui-input" type={shown ? "text" : "password"} />
       <button type="button" onClick={() => setShown(!shown)} disabled={props.disabled}
-        aria-controls={props.id} title={title} aria-label={props.id === "join-password-again" ? `${title} в поле повтора` : title}>
+        aria-controls={props.id} title={title} aria-label={again ? `${title} в поле повтора` : title}>
         <Icon size={18} aria-hidden />
       </button>
     </div>

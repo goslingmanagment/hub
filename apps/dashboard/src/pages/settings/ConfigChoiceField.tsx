@@ -1,7 +1,8 @@
 import { useConfigPages } from "@/api/adminConfig";
+import { Button, Checkbox, Select } from "@agency_hub_core/ui";
 import { CONFIG_MODE_CHOICES, configPageScope, selectedConfigPages, serializeConfigPages } from "./configurationChoices.js";
 
-export interface ConfigChoiceProps {
+interface ConfigChoiceProps {
   configKey: string;
   label: string;
   value: string;
@@ -13,41 +14,58 @@ export interface ConfigChoiceProps {
 
 export function ConfigChoiceField(props: ConfigChoiceProps) {
   const choices = CONFIG_MODE_CHOICES[props.configKey];
-  if (choices) return <select className="select min-w-0" aria-label={`${props.label} value`} aria-invalid={props.invalid} value={props.value} disabled={props.disabled} onChange={(event) => props.onChange(event.target.value)}>
-    {!choices.some((entry) => entry.value === props.value) && <option value={props.value}>Текущее: {props.value}</option>}
-    {choices.map((entry) => <option value={entry.value} key={entry.value}>{entry.label}</option>)}
-  </select>;
-  return <ConfigPageChoices {...props} />;
+  if (!choices) return <ConfigPageChoices {...props} />;
+  return (
+    <Select
+      aria-label={`${props.label} value`}
+      aria-invalid={props.invalid}
+      value={props.value}
+      disabled={props.disabled}
+      onChange={(event) => props.onChange(event.target.value)}
+    >
+      {!choices.some((entry) => entry.value === props.value) && <option value={props.value}>Текущее: {props.value}</option>}
+      {choices.map((entry) => <option value={entry.value} key={entry.value}>{entry.label}</option>)}
+    </Select>
+  );
 }
 
-function ConfigPageChoices(props: ConfigChoiceProps) {
+function ConfigPageChoices({ configKey, value, disabled, invalid, isDraft, onChange }: ConfigChoiceProps) {
   const query = useConfigPages();
-  const scope = configPageScope(props.configKey)!;
+  const scope = configPageScope(configKey)!;
   const labels = (query.data ?? []).filter((page) => page.platform === "fansly").map((page) => page.label).sort();
-  const selected = selectedConfigPages(props.value, props.configKey, labels, props.isDraft);
-  const includesFuturePages = scope.empty === "all" && !(props.isDraft && props.value === "")
-    && props.value.split(",").every((entry) => entry.trim() === "");
+  const selected = selectedConfigPages(value, configKey, labels, isDraft);
+  const includesFuturePages = scope.empty === "all" && !(isDraft && value === "")
+    && value.split(",").every((entry) => entry.trim() === "");
   // Unknown/retired labels are retained until the owner deliberately removes them.
   const choices = [...new Set([...labels, ...selected])];
   const unavailable = !query.data || query.isError;
-  return <div className="min-w-0 w-full"><fieldset className="rounded-[var(--ui-radius)] border border-line p-3" disabled={props.disabled || unavailable} aria-invalid={props.invalid}>
-    <legend className="px-1 text-14 font-medium">Выбранные страницы</legend>
-    <div className="max-h-52 space-y-1 overflow-y-auto">
-      {choices.map((label) => <label key={label} className="flex min-h-9 cursor-pointer items-center gap-2 text-14 text-ink">
-        <input type="checkbox" className="size-4 accent-accent" checked={selected.includes(label)} onChange={(event) => props.onChange(serializeConfigPages(props.configKey, event.target.checked ? [...selected, label] : selected.filter((entry) => entry !== label)))} />
-        <span>{label}{query.data && !labels.includes(label) && <span className="text-ink-2"> · нет в текущем каталоге</span>}</span>
-      </label>)}
-    </div>
-    {query.isLoading && <p role="status" className="text-14 text-ink-2">Загружаем страницы…</p>}
-    {query.isError && <p role="alert" className="text-14 text-bad">Не удалось обновить каталог. Ваш выбор не потерян.</p>}
-    {!unavailable && choices.length === 0 && <p className="text-14 text-ink-2">В каталоге нет страниц Fansly.</p>}
-    {!unavailable && !selected.length && <p className="mt-2 text-14 text-ink-2">{scope.none ? "Ни одной страницы: сохранение выключит эту проверку." : "Чтобы отключить функцию, используйте её переключатель. Для сохранения списка выберите хотя бы одну страницу."}</p>}
-    {includesFuturePages && (
-      <p className="mt-2 text-14 text-ink-2">
-        {props.isDraft ? "Этот список разрешает" : "Сейчас разрешены"} все страницы, включая будущие. После выбора сохранится только конкретный список.
-      </p>
-    )}
-  </fieldset>
-    {query.isError && <button type="button" className="btn btn-ghost btn-sm mt-2" disabled={props.disabled || query.isFetching} onClick={() => void query.refetch()}>Обновить каталог страниц</button>}
-  </div>;
+  return (
+    <>
+      <fieldset className="config-pages" disabled={disabled || unavailable} aria-invalid={invalid}>
+        <legend>Выбранные страницы</legend>
+        <div className="config-pages-list">
+          {choices.map((label) => (
+            <Checkbox
+              key={label}
+              checked={selected.includes(label)}
+              onChange={(checked) => onChange(serializeConfigPages(configKey, checked ? [...selected, label] : selected.filter((entry) => entry !== label)))}
+              label={<>{label}{query.data && !labels.includes(label) && <span className="text-ink-2"> · нет в текущем каталоге</span>}</>}
+            />
+          ))}
+        </div>
+        {query.isLoading && <p role="status">Загружаем страницы…</p>}
+        {query.isError && <p role="alert" className="text-bad">Не удалось обновить каталог. Ваш выбор не потерян.</p>}
+        {!unavailable && choices.length === 0 && <p>В каталоге нет страниц Fansly.</p>}
+        {!unavailable && selected.length === 0 && (
+          <p>{scope.none ? "Ни одной страницы: сохранение выключит эту проверку." : "Чтобы отключить функцию, используйте её переключатель. Для сохранения списка выберите хотя бы одну страницу."}</p>
+        )}
+        {includesFuturePages && (
+          <p>{isDraft ? "Этот список разрешает" : "Сейчас разрешены"} все страницы, включая будущие. После выбора сохранится только конкретный список.</p>
+        )}
+      </fieldset>
+      {query.isError && (
+        <Button variant="ghost" size="sm" className="mt-2" disabled={disabled || query.isFetching} onClick={() => void query.refetch()}>Обновить каталог страниц</Button>
+      )}
+    </>
+  );
 }

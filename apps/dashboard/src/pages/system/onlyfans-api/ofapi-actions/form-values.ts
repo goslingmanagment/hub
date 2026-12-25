@@ -22,7 +22,7 @@ function numeric(value: unknown, label: string) {
   return Number(text);
 }
 /** Reject impossible local times instead of silently moving them to another day/hour. */
-export function localActionDateTimeToIso(value: unknown): string {
+function localActionDateTimeToIso(value: unknown): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(value));
   if (!match) throw new Error("Укажите местную дату и время");
   const [year, month, day, hour, minute, second] = match.slice(1).map(part => Number(part ?? 0));
@@ -31,7 +31,7 @@ export function localActionDateTimeToIso(value: unknown): string {
     throw new Error("Эта дата или местное время не существует. Проверьте дату и переход часового пояса.");
   return date.toISOString();
 }
-export function actionFieldValues(fields: OfapiActionField[], values: FormValues): FormValues {
+function actionFieldValues(fields: OfapiActionField[], values: FormValues): FormValues {
   const body: FormValues = {};
   for (const field of fields) {
     const value = values[field.name];

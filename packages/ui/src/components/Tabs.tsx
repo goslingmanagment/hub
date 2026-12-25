@@ -37,7 +37,7 @@ export function Tabs({ items, label, className }: { items: readonly (TabItem | T
           </>
         );
         return "to" in item ? (
-          <NavLink key={index} to={item.to} end={item.end} className="ui-tab" onMouseEnter={item.onAhead} onFocus={item.onAhead}>{words}</NavLink>
+          <NavLink key={index} to={item.to} end={item.end ?? false} className="ui-tab" onMouseEnter={item.onAhead} onFocus={item.onAhead}>{words}</NavLink>
         ) : (
           <button key={index} type="button" aria-pressed={item.current} className="ui-tab" onMouseEnter={item.onAhead} onFocus={item.onAhead} onClick={item.onSelect}>{words}</button>
         );

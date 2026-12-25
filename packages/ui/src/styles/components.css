@@ -1484,6 +1484,7 @@
   .ui-modal__actions {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     padding: 16px 24px 24px;
@@ -1720,6 +1721,10 @@
     text-align: left;
   }
 
+  .ui-state--left .ui-state__action {
+    justify-content: flex-start;
+  }
+
   .ui-state__icon {
     margin-bottom: 4px;
     color: var(--ui-text-3);
@@ -1743,6 +1748,8 @@
 
   .ui-state__action {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     margin-top: 12px;
   }
@@ -2015,7 +2022,7 @@
     width: 18px;
     height: 18px;
     margin: 0;
-    border: 1px solid var(--ui-line-strong);
+    border: 1px solid var(--ui-text-3);
     border-radius: 4px;
     background: var(--ui-surface);
     appearance: none;
@@ -2206,7 +2213,7 @@
   .ui-input.ui-textarea {
     display: block;
     height: auto;
-    min-height: calc(var(--ui-lh-16) * 3 + 18px);
+    min-height: calc(var(--ui-lh-16) * 2 + 18px);
     padding: 8px 12px;
     font-size: var(--ui-fs-16);
     line-height: var(--ui-lh-16);

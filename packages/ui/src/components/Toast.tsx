@@ -19,7 +19,7 @@ export function Toaster() {
       toastOptions={{
         unstyled: true,
         duration: 4000,
-        classNames: { toast: "ui-toast" },
+        classNames: { toast: "ui-toast", actionButton: "ui-btn ui-btn--sm" },
       }}
     />
   );

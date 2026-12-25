@@ -1,17 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { AdminAiPersona } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { useAdminAiPersonas, useAdminUpdateAiPersona } from "@/api/adminAiPersonas";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, EmptyState, ErrorState, KeyValue, LinkButton, Menu, Notice, QueryNotice, Skeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { SectionTabs } from "@/components/ui/SectionTabs";
-import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
 import { isConflict, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
-import { StaleNotice } from "../StaleNotice.js";
 import { ArchivePersonaConfirm } from "./ArchivePersonaConfirm.js";
 import { PersonaDiff } from "./PersonaDiff.js";
 import { PersonaFields, useLeaveGuard } from "./PersonaFields.js";
@@ -41,11 +37,11 @@ export function PersonaPage() {
   const query = useAdminAiPersonas();
   const persona = query.data?.personas.find((candidate) => candidate.key === key);
 
-  if (query.isLoading && !query.data) {
+  if (query.isLoading) {
     return (
       <>
         <PageHeader title="Персона" description={WHY} />
-        <div className="persona-form" aria-hidden="true"><Skeleton width={240} /><Skeleton width={480} className="!h-[480px]" /></div>
+        <div className="space-y-6" aria-hidden="true"><Skeleton width={240} /><Skeleton width={480} height={480} /></div>
       </>
     );
   }
@@ -53,12 +49,7 @@ export function PersonaPage() {
     return (
       <>
         <PageHeader title="Персона" description={WHY} />
-        <StatusPanel
-          tone="error"
-          title="Hub не ответил"
-          description="Персона не пришла. Править её можно, когда Hub ответит."
-          action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}
-        />
+        <div className="stack"><ErrorState onRetry={query.refetch}>Персона не пришла. Править её можно, когда Hub ответит.</ErrorState></div>
       </>
     );
   }
@@ -66,11 +57,11 @@ export function PersonaPage() {
     return (
       <>
         <PageHeader title="Такой персоны нет" description={WHY} />
-        <StatusPanel
-          title="Такой персоны нет"
-          description="Возможно, у неё другое внутреннее имя."
-          action={<Link to="/settings/ai/personas" className="btn btn-sm">К списку персон</Link>}
-        />
+        <div className="stack">
+          <EmptyState title="Такой персоны нет" action={<LinkButton size="sm" to="/settings/ai/personas">К списку персон</LinkButton>}>
+            Возможно, у неё другое внутреннее имя.
+          </EmptyState>
+        </div>
       </>
     );
   }
@@ -147,15 +138,13 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
   const conflictNotice = (newer && dirty) || saveError === "conflict";
   const notices = (
     <>
-      {stale && <StaleNotice at={staleAt} retry={refetch} />}
-      {archived && (
-        <Notice tone="off">Персона в архиве: чаттеры её не выбирают. Вернуть из архива в консоли пока нельзя.</Notice>
-      )}
+      <QueryNotice error={stale} stale at={staleAt} retry={refetch} />
+      {archived && <Notice tone="off">Персона в архиве: чаттеры её не выбирают. Вернуть из архива в консоли пока нельзя.</Notice>}
       {conflictNotice && (
         <Notice
           tone="warning"
           role="alert"
-          action={<button type="button" className="btn btn-sm" onClick={() => void compareWithNewer()}>Сравнить с новой версией</button>}
+          action={<Button size="sm" onClick={() => void compareWithNewer()}>Сравнить с новой версией</Button>}
         >
           Пока вы правили, персону изменили в другом окне. Ваш текст не потерян.
         </Notice>
@@ -180,29 +169,30 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
           window={updatedWindow}
           actions={(
             <>
-              <button type="button" className="btn" disabled={update.isPending} onClick={() => setView("edit")}>Вернуться к правке</button>
-              <button type="button" className="btn btn-primary" disabled={update.isPending || !valid || !dirty || conflictNotice} onClick={() => void save()}>
-                {update.isPending && <Spinner />}
+              <Button disabled={update.isPending} onClick={() => setView("edit")}>Вернуться к правке</Button>
+              <Button
+                variant="primary"
+                loading={update.isPending}
+                disabled={!valid || !dirty || conflictNotice}
+                onClick={() => void save()}
+              >
                 {update.isPending ? "Сохраняем…" : "Сохранить персону"}
-              </button>
+              </Button>
             </>
           )}
         />
         <div className="stack">
           <div className="settings-notices">
             <Notice
-              action={<button type="button" className="btn btn-sm" onClick={copyBefore}>{copied ? "Скопировано" : "Скопировать прежний текст"}</button>}
-              detail="Прежний текст в Hub не хранится."
+              title="Сохранение сразу меняет ответы ИИ у всех чаттеров, которые выбирают эту персону."
+              action={<Button size="sm" onClick={copyBefore}>{copied ? "Скопировано" : "Скопировать прежний текст"}</Button>}
             >
-              Сохранение сразу меняет ответы ИИ у всех чаттеров, которые выбирают эту персону.
+              Прежний текст в Hub не хранится.
             </Notice>
             {notices}
           </div>
           {displayName.trim() !== base.displayName && (
-            <dl className="kv">
-              <dt>Название</dt>
-              <dd>{base.displayName} → {displayName.trim()}</dd>
-            </dl>
+            <KeyValue items={[{ label: "Название", value: `${base.displayName} → ${displayName.trim()}` }]} />
           )}
           {systemBlock === base.systemBlock
             ? <p className="text-ink-2">Инструкция не менялась.</p>
@@ -226,10 +216,9 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
         window={updatedWindow}
         actions={!archived && tab === "instruction" ? (
           <>
-            {!dirty && <span className="settings-header-reason">Изменений нет</span>}
-            <button
-              type="button"
-              className="btn btn-primary"
+            {!dirty && <span className="text-14 text-ink-2">Изменений нет</span>}
+            <Button
+              variant="primary"
               disabled={!dirty}
               onClick={() => {
                 setTouched(true);
@@ -237,14 +226,14 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
               }}
             >
               Показать изменения
-            </button>
-            <RowMenu
+            </Button>
+            <Menu
               label={`Действия с персоной ${base.displayName}`}
               items={[{
                 label: "В архив",
                 danger: true,
                 disabled: dirty,
-                hint: dirty ? "Сначала сохраните или отмените правку" : undefined,
+                note: dirty ? "Сначала сохраните или отмените правку" : undefined,
                 onSelect: () => setArchiving(true),
               }]}
             />

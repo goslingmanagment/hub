@@ -2,17 +2,14 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import type { NotificationsSettingsResponse } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { useDiscoverTelegramChats, type useSendTestMessage, type useUpdateNotificationsSettings } from "@/api/adminNotifications";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { Switch } from "@/components/ui/Switch";
+import { Button, Card, Confirm, Field, Modal, StatusBadge, TextInput } from "@agency_hub_core/ui";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
 import { TELEGRAM_STATUS } from "@agency_hub_core/ui/statusWords";
 import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { chatTypeRu, telegramErrorRu } from "./notificationsView.js";
+import { SwitchRow } from "./SwitchRow.js";
 
 type DiscoveredChat = { id: string; type: string; title: string };
-type Settings = NotificationsSettingsResponse;
 
 const CONNECTION = {
   connected: TELEGRAM_STATUS.connected,
@@ -20,7 +17,8 @@ const CONNECTION = {
   untested: TELEGRAM_STATUS.unchecked,
 } as const;
 
-function ChatIdField({ chatIdRef, defaultValue, onDetect, isDetecting, detectedChats, onPick }: {
+function ChatIdField({ id, chatIdRef, defaultValue, onDetect, isDetecting, detectedChats, onPick }: {
+  id?: string;
   chatIdRef: RefObject<HTMLInputElement | null>;
   defaultValue: string;
   onDetect: () => void;
@@ -30,28 +28,21 @@ function ChatIdField({ chatIdRef, defaultValue, onDetect, isDetecting, detectedC
 }) {
   return (
     <div>
-      <div className="settings-chat-field">
-        <input
-          ref={chatIdRef}
-          aria-label="ID чата"
-          type="text"
-          defaultValue={defaultValue}
-          placeholder="ID чата: 123456789 или -100…"
-          className="input"
-        />
-        <button type="button" onClick={onDetect} disabled={isDetecting} className="btn">
-          {isDetecting ? "Ищем…" : "Найти чат"}
-        </button>
+      <div className="flex gap-2 max-md:flex-wrap">
+        <TextInput ref={chatIdRef} id={id} aria-label="ID чата" defaultValue={defaultValue} placeholder="ID чата: 123456789 или -100…" />
+        <Button loading={isDetecting} onClick={onDetect}>{isDetecting ? "Ищем…" : "Найти чат"}</Button>
       </div>
       {detectedChats && detectedChats.length > 0 && (
-        <div className="settings-chat-list" role="list" aria-label="Найденные чаты">
+        <ul className="settings-chat-list" aria-label="Найденные чаты">
           {detectedChats.map((chat) => (
-            <button key={chat.id} type="button" role="listitem" onClick={() => onPick(chat.id)} className="settings-chat-option">
-              <span className="font-medium">{chat.title}</span>
-              <span className="settings-second">{chatTypeRu(chat.type)}, {chat.id}</span>
-            </button>
+            <li key={chat.id}>
+              <button type="button" className="settings-chat-option" onClick={() => onPick(chat.id)}>
+                <span className="font-medium">{chat.title}</span>
+                <span className="text-14 text-ink-2">{chatTypeRu(chat.type)}, {chat.id}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );
@@ -75,7 +66,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
  * ref, as before. Every write is the form's, never a page's.
  */
 export function TelegramCard({ settings, isError, update, sendTest }: {
-  settings: Settings;
+  settings: NotificationsSettingsResponse;
   /** The settings did not refresh: nothing is written. */
   isError: boolean;
   update: ReturnType<typeof useUpdateNotificationsSettings>;
@@ -106,7 +97,7 @@ export function TelegramCard({ settings, isError, update, sendTest }: {
   }
 
   async function handleSaveCredentials(): Promise<boolean> {
-    if (update.isPending || sendTest.isPending || isError) return false;
+    if (blocked) return false;
     const botToken = botTokenRef.current?.value?.trim() || undefined;
     const chatId = chatIdRef.current?.value?.trim() || undefined;
     // A field is satisfied if it is already stored (the DB or the server's settings)
@@ -134,7 +125,7 @@ export function TelegramCard({ settings, isError, update, sendTest }: {
   }
 
   async function handleClearCredentials() {
-    if (update.isPending || sendTest.isPending || isError) return;
+    if (blocked) return;
     setConfirmError(null);
     try {
       await update.mutateAsync({ botToken: null, chatId: null });
@@ -206,145 +197,128 @@ export function TelegramCard({ settings, isError, update, sendTest }: {
   }
 
   const masterSwitch = (
-    <div className="switch-row settings-switch-row">
-      <div className="switch-text">
-        <span className="font-medium">Оповещения включены</span>
-        <small>Если выключить, автоматические оповещения и отчёт по расписанию не отправляются. Ручные действия работают.</small>
-      </div>
-      <div className="switch-control">
-        {settings.enabled ? "Включены" : "Выключены"}
-        <Switch
-          checked={settings.enabled}
-          label="Оповещения включены"
-          disabled={blocked}
-          onChange={(next) => {
-            if (next) setEnabled(true);
-            else { setConfirmError(null); setConfirm("off"); }
-          }}
-        />
-      </div>
+    <div className="settings-card-switches">
+      <SwitchRow
+        title="Оповещения включены"
+        hint="Если выключить, автоматические оповещения и отчёт по расписанию не отправляются. Ручные действия работают."
+        checked={settings.enabled}
+        disabled={blocked}
+        onChange={(next) => {
+          if (next) setEnabled(true);
+          else { setConfirmError(null); setConfirm("off"); }
+        }}
+      />
     </div>
   );
-
-  const chatLine = settings.chatId ? `чат ${settings.chatId}` : "чат не задан";
+  const chatField = (id?: string) => (
+    <ChatIdField
+      id={id}
+      chatIdRef={chatIdRef}
+      defaultValue={settings.chatId ?? ""}
+      onDetect={handleDetectChats}
+      isDetecting={discoverChats.isPending}
+      detectedChats={detectedChats}
+      onPick={handlePickChat}
+    />
+  );
+  const botFound = botUsername ? `Бот найден: @${botUsername}` : undefined;
 
   return (
     <>
       {!settings.configured ? (
-        <section className="card" aria-labelledby="telegram-connect-title">
-          <div className="card-header">
-            <div className="min-w-0">
-              <h2 id="telegram-connect-title" className="card-title">Подключите Telegram</h2>
-              <p className="card-description">Hub будет присылать в чат оповещения о сбоях и ежедневный отчёт.</p>
-            </div>
-          </div>
-          <ol className="card-body settings-steps">
+        <Card title="Подключите Telegram" description="Hub будет присылать в чат оповещения о сбоях и ежедневный отчёт." padding="none">
+          <ol className="settings-steps">
             <Step number={1} title="Создайте бота у @BotFather в Telegram и вставьте его токен">
-              <input ref={botTokenRef} aria-label="Токен бота" type="password" placeholder="7123456789:AAH…" className="input" />
-              {botUsername && <p className="field-hint">Бот найден: @{botUsername}</p>}
+              <TextInput ref={botTokenRef} aria-label="Токен бота" type="password" placeholder="7123456789:AAH…" />
+              {botFound && <p className="ui-field__hint">{botFound}</p>}
               {settings.botTokenSet && (
-                <p className="field-hint">
+                <p className="ui-field__hint">
                   Токен уже задан{settings.botTokenSource === "env" ? " (в настройках сервера)" : ""}: оставьте поле пустым, чтобы его не менять.
                 </p>
               )}
             </Step>
-            <Step number={2} title="Напишите боту любое сообщение и нажмите «Найти чат»">
-              <ChatIdField
-                chatIdRef={chatIdRef}
-                defaultValue={settings.chatId ?? ""}
-                onDetect={handleDetectChats}
-                isDetecting={discoverChats.isPending}
-                detectedChats={detectedChats}
-                onPick={handlePickChat}
-              />
-            </Step>
+            <Step number={2} title="Напишите боту любое сообщение и нажмите «Найти чат»">{chatField()}</Step>
             <Step number={3} title="Сохраните: Hub отправит проверочное сообщение">
-              <button type="button" onClick={() => void handleSaveCredentials()} disabled={blocked} className="btn btn-primary">
+              <Button variant="primary" loading={busy} disabled={isError} onClick={() => void handleSaveCredentials()}>
                 {update.isPending ? "Сохраняем…" : sendTest.isPending ? "Проверяем…" : "Сохранить и проверить"}
-              </button>
+              </Button>
             </Step>
           </ol>
-          <div className="settings-card-switches">{masterSwitch}</div>
-        </section>
+          {masterSwitch}
+        </Card>
       ) : (
-        <section className="card" aria-labelledby="telegram-title">
-          <div className="card-header">
-            <div className="min-w-0">
-              <div className="settings-title-line">
-                <h2 id="telegram-title" className="card-title">Telegram</h2>
-                <StatusBadge status={CONNECTION[settings.connectionStatus as keyof typeof CONNECTION] ?? TELEGRAM_STATUS.unchecked} />
-              </div>
-              <p className="card-description">
-                {settings.chatId ? <>Чат {settings.chatId}{settings.chatIdSource === "env" && " (задан в настройках сервера)"}</> : "Чат не задан"}
-                {settings.lastMessageAt && <>. Последнее сообщение {formatMomentAgo(settings.lastMessageAt)}</>}
-              </p>
-              {settings.connectionStatus === "untested" && (
-                <p className="card-description">Отправьте проверочное сообщение, чтобы убедиться, что оно доходит.</p>
-              )}
+        <Card
+          title={(
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              Telegram
+              <StatusBadge status={CONNECTION[settings.connectionStatus as keyof typeof CONNECTION] ?? TELEGRAM_STATUS.unchecked} />
+            </span>
+          )}
+          description={(
+            <>
+              {settings.chatId ? <>Чат {settings.chatId}{settings.chatIdSource === "env" && " (задан в настройках сервера)"}</> : "Чат не задан"}
+              {settings.lastMessageAt && <>. Последнее сообщение {formatMomentAgo(settings.lastMessageAt)}</>}
+              {settings.connectionStatus === "untested" && <span className="block">Отправьте проверочное сообщение, чтобы убедиться, что оно доходит.</span>}
               {settings.lastMessageError && (
-                <p className="settings-error-line" title={settings.lastMessageError}>{telegramErrorRu(settings.lastMessageError)}</p>
+                <span className="mt-1 block text-14 text-bad-text" title={settings.lastMessageError}>{telegramErrorRu(settings.lastMessageError)}</span>
               )}
-            </div>
-            <div className="settings-actions">
-              <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>Изменить данные</button>
-              <button type="button" className="btn btn-sm" disabled={blocked} onClick={() => setConfirm("test")}>
+            </>
+          )}
+          actions={(
+            <>
+              <Button size="sm" onClick={() => setEditing(true)}>Изменить данные</Button>
+              <Button size="sm" loading={sendTest.isPending} disabled={blocked} onClick={() => setConfirm("test")}>
                 {sendTest.isPending ? "Отправляем…" : "Отправить проверку"}
-              </button>
-            </div>
-          </div>
-          <div className="settings-card-switches">{masterSwitch}</div>
-        </section>
+              </Button>
+            </>
+          )}
+          padding="none"
+        >
+          {masterSwitch}
+        </Card>
       )}
 
       {editing && (
-        <ModalShell title="Данные Telegram" onClose={() => { if (!busy) setEditing(false); }} explicitCloseOnly size="short">
-          <div className="space-y-4">
-            <label className="block">
-              <span className="field-label">Токен бота</span>
-              <input ref={botTokenRef} aria-label="Токен бота" type="password" placeholder="Новый токен (пусто: оставить текущий)" className="input" />
-              {botUsername && <p className="field-hint">Бот найден: @{botUsername}</p>}
-            </label>
-            <div>
-              <span className="field-label">ID чата</span>
-              <ChatIdField
-                chatIdRef={chatIdRef}
-                defaultValue={settings.chatId ?? ""}
-                onDetect={handleDetectChats}
-                isDetecting={discoverChats.isPending}
-                detectedChats={detectedChats}
-                onPick={handlePickChat}
-              />
-            </div>
-            <p className="settings-second">После сохранения Hub отправит проверочное сообщение в этот чат.</p>
-          </div>
-          <div className="dialog-actions">
-            <button
-              type="button"
-              className="btn btn-danger-outline mr-auto"
-              disabled={blocked}
-              onClick={() => { setEditing(false); setConfirmError(null); setConfirm("clear"); }}
-            >
-              Удалить сохранённые данные
-            </button>
-            <button type="button" onClick={() => setEditing(false)} disabled={busy} className="btn">Отмена</button>
-            <button
-              type="button"
-              onClick={() => void handleSaveCredentials().then((saved) => { if (saved) setEditing(false); })}
-              disabled={blocked}
-              className="btn btn-primary"
-            >
-              {update.isPending ? "Сохраняем…" : "Сохранить и проверить"}
-            </button>
-          </div>
-        </ModalShell>
+        <Modal
+          title="Данные Telegram"
+          onClose={() => { if (!busy) setEditing(false); }}
+          explicitCloseOnly
+          actions={(
+            <>
+              <Button
+                variant="danger-outline"
+                className="mr-auto"
+                disabled={blocked}
+                onClick={() => { setEditing(false); setConfirmError(null); setConfirm("clear"); }}
+              >
+                Удалить сохранённые данные
+              </Button>
+              <Button disabled={busy} onClick={() => setEditing(false)}>Отмена</Button>
+              <Button
+                variant="primary"
+                loading={update.isPending}
+                disabled={blocked}
+                onClick={() => void handleSaveCredentials().then((saved) => { if (saved) setEditing(false); })}
+              >
+                {update.isPending ? "Сохраняем…" : "Сохранить и проверить"}
+              </Button>
+            </>
+          )}
+        >
+          <Field label="Токен бота" hint={botFound}>
+            {(control) => <TextInput {...control} ref={botTokenRef} type="password" placeholder="Новый токен (пусто: оставить текущий)" />}
+          </Field>
+          <Field label="ID чата">{({ id }) => chatField(id)}</Field>
+          <p className="text-14 text-ink-2">После сохранения Hub отправит проверочное сообщение в этот чат.</p>
+        </Modal>
       )}
 
       {confirm === "test" && (
-        <ConfirmModal
+        <Confirm
           title="Отправить проверочное сообщение?"
           message="Hub отправит короткое сообщение в Telegram."
           facts={[
-            { label: "Куда", value: chatLine },
+            { label: "Куда", value: settings.chatId ? `чат ${settings.chatId}` : "чат не задан" },
             { label: "Отменить", value: "Нельзя: сообщение останется в чате" },
           ]}
           confirmLabel="Отправить проверку"
@@ -356,28 +330,27 @@ export function TelegramCard({ settings, isError, update, sendTest }: {
         />
       )}
       {confirm === "clear" && (
-        <ConfirmModal
+        <Confirm
           title="Удалить сохранённые токен бота и ID чата?"
           message="Если они заданы в настройках сервера, снова начнут действовать те. Чтобы остановить автоматические сообщения, выключите «Оповещения включены»."
           facts={[{ label: "Отменить", value: "Нельзя: токен придётся вставить заново" }]}
           confirmLabel="Удалить данные"
           pendingLabel="Удаляем…"
-          initialFocus="cancel"
-          error={confirmError ?? undefined}
+          error={confirmError}
           isPending={update.isPending}
           onConfirm={() => void handleClearCredentials()}
           onClose={() => setConfirm(null)}
         />
       )}
       {confirm === "off" && (
-        <ConfirmModal
+        <Confirm
           title="Выключить оповещения?"
           message="Перестанут приходить сообщения о сбоях и отчёт по расписанию. Сбои останутся на экране «Сбои»."
           facts={[{ label: "Отменить", value: "Можно: включите обратно" }]}
           confirmLabel="Выключить оповещения"
           pendingLabel="Выключаем…"
           tone="primary"
-          error={confirmError ?? undefined}
+          error={confirmError}
           isPending={update.isPending}
           onConfirm={() => setEnabled(false)}
           onClose={() => setConfirm(null)}

@@ -5,17 +5,11 @@ import type { AdminAiPersona } from "@agency_hub_core/contracts";
 import { pathSegment } from "@agency_hub_core/ui/path";
 import { useAdminAiPersonaOpeners, useAdminAiPersonas } from "@/api/adminAiPersonas";
 import { useListState } from "@/components/layout/ListHistory";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
+import { Bar, EmptyState, ErrorState, LinkButton, Menu, QueryNotice, SearchInput, Segmented, Skeleton, TableSkeleton } from "@agency_hub_core/ui";
 import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
-import { StaleNotice } from "../StaleNotice.js";
 import { ArchivePersonaConfirm } from "./ArchivePersonaConfirm.js";
 
 export function personaRoute(key: string, tab?: "openers"): string {
@@ -25,15 +19,15 @@ export function personaRoute(key: string, tab?: "openers"): string {
 /** «7 из 8 включены»: the persona's own openers read, the same cache as its page. */
 function OpenersCell({ persona }: { persona: AdminAiPersona }) {
   const { data, isLoading, isError } = useAdminAiPersonaOpeners(persona.key);
-  if (isLoading && !data) return <Skeleton width={110} />;
-  if (isError && !data) return <span className="muted">Hub не ответил</span>;
+  if (isLoading) return <Skeleton width={110} />;
+  if (isError && !data) return <span className="ui-table__muted">Hub не ответил</span>;
   const openers = data?.openers ?? [];
   const to = personaRoute(persona.key, "openers");
-  if (openers.length === 0) return <Link to={to} className="settings-link is-quiet">Текстов нет: Hi пишет сам</Link>;
+  if (openers.length === 0) return <Link to={to} className="settings-link text-ink-2">Текстов нет: Hi пишет сам</Link>;
   const enabled = openers.filter((opener) => opener.enabled).length;
   return (
-    <Link to={to} className="settings-link persona-opener-count">
-      <span className="hub-meter" aria-hidden><i style={{ width: `${100 * enabled / openers.length}%` }} /></span>
+    <Link to={to} className="settings-link inline-flex items-center gap-3">
+      <Bar tone="accent" className="h-1.5 w-[clamp(50px,7vw,128px)]" value={enabled} max={openers.length} />
       {enabled} из {openers.length} включено
     </Link>
   );
@@ -60,24 +54,19 @@ export function PersonasPage() {
 
   const header = (
     <PageHeader
-      actions={<Link to="/settings/ai/new-persona" className="btn btn-primary"><Plus size={16} aria-hidden="true" /> Новая персона</Link>}
+      actions={<LinkButton variant="primary" icon={Plus} to="/settings/ai/new-persona">Новая персона</LinkButton>}
       fresh={query.dataUpdatedAt ? { at: query.dataUpdatedAt, onRefresh: () => void query.refetch(), refreshing: query.isFetching } : undefined}
     />
   );
 
   if (query.isLoading && !query.data) {
-    return <>{header}<div className="card"><TableSkeleton rows={4} columns={3} /></div></>;
+    return <>{header}<div className="ui-card"><TableSkeleton rows={4} columns={3} /></div></>;
   }
   if (!query.data) {
     return (
       <>
         {header}
-        <StatusPanel
-          tone="error"
-          title="Hub не ответил"
-          description="Список персон не пришёл. Это не значит, что их нет."
-          action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}
-        />
+        <div className="stack"><ErrorState onRetry={query.refetch}>Список персон не пришёл. Это не значит, что их нет.</ErrorState></div>
       </>
     );
   }
@@ -85,11 +74,11 @@ export function PersonasPage() {
     return (
       <>
         {header}
-        <StatusPanel
-          title="Персон пока нет"
-          description="Добавьте первую: её смогут выбрать чаттеры в своих приложениях."
-          action={<Link to="/settings/ai/new-persona" className="btn btn-primary btn-sm">Новая персона</Link>}
-        />
+        <div className="stack">
+          <EmptyState title="Персон пока нет" action={<LinkButton variant="primary" size="sm" to="/settings/ai/new-persona">Новая персона</LinkButton>}>
+            Добавьте первую: её смогут выбрать чаттеры в своих приложениях.
+          </EmptyState>
+        </div>
       </>
     );
   }
@@ -99,24 +88,22 @@ export function PersonasPage() {
     return (
       <tr key={persona.key}>
         <td>
-          <Link to={personaRoute(persona.key)} className="hub-person settings-link">
+          <Link to={personaRoute(persona.key)} className="settings-link hub-person">
             <Initials name={persona.displayName} />
             <span>{persona.displayName}<small className="hub-meta">{persona.key} · версия {persona.version}</small></span>
           </Link>
         </td>
-        <td>{isActive ? <OpenersCell persona={persona} /> : <span className="muted">—</span>}</td>
-        <td className="muted">{formatMomentAgo(persona.updatedAt)}</td>
+        <td>{isActive ? <OpenersCell persona={persona} /> : <span className="ui-table__muted">—</span>}</td>
+        <td className="ui-table__muted">{formatMomentAgo(persona.updatedAt)}</td>
         <td>
           <div className="settings-actions">
-            <RowMenu
+            <Menu
               label={`Действия с персоной ${persona.displayName}`}
-              items={isActive
-                ? [
-                  { label: "Изменить", onSelect: () => navigate(personaRoute(persona.key)) },
-                  { label: "Первые сообщения", onSelect: () => navigate(personaRoute(persona.key, "openers")) },
-                  { label: "В архив", danger: true, onSelect: () => setArchiving(persona) },
-                ]
-                : [{ label: "Посмотреть", onSelect: () => navigate(personaRoute(persona.key)) }]}
+              items={isActive ? [
+                { label: "Изменить", onSelect: () => navigate(personaRoute(persona.key)) },
+                { label: "Первые сообщения", onSelect: () => navigate(personaRoute(persona.key, "openers")) },
+                { label: "В архив", danger: true, onSelect: () => setArchiving(persona) },
+              ] : [{ label: "Посмотреть", onSelect: () => navigate(personaRoute(persona.key)) }]}
             />
           </div>
         </td>
@@ -128,22 +115,26 @@ export function PersonasPage() {
     <>
       {header}
       <div className="stack">
-        {query.isError && <StaleNotice at={query.dataUpdatedAt} retry={() => query.refetch()} />}
-        <div className="card hub-personas">
-          <div className="card-header hub-filters">
+        <QueryNotice error={query.isError} stale at={query.dataUpdatedAt} retry={query.refetch} />
+        <div className="ui-card">
+          <div className="ui-card__head hub-filters">
             <Segmented label="Статус персоны" value={group} onChange={setCut} options={[
               { value: "active", label: "Активные", count: active.length },
               { value: "archive", label: "Архив", count: archived.length },
             ]} />
-            <FindField label="Название или внутреннее имя" value={search} onChange={setSearch} />
+            <SearchInput placeholder="Название или внутреннее имя" value={search} onChange={setSearch} />
           </div>
           {shown.length === 0 ? (
-            <SearchFallback title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
-              count={matches.length} label={group === "active" ? "Открыть архив" : "Показать активных"}
-              widen={() => setCut(group === "active" ? "archive" : "active")} reset={() => { setSearch(""); setCut(null); }} />
+            <SearchFallback
+              title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
+              count={matches.length}
+              label={group === "active" ? "Открыть архив" : "Показать активных"}
+              widen={() => setCut(group === "active" ? "archive" : "active")}
+              reset={() => { setSearch(""); setCut(null); }}
+            />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="ui-table-wrap">
+              <table className="ui-table hub-personas">
                 <thead>
                   <tr>
                     <th>Персона</th>

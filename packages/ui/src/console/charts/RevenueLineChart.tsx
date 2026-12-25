@@ -29,9 +29,9 @@ export interface RevenueLinePoint {
   incomplete?: boolean | undefined;
 }
 
-const COLOR = "var(--color-chart-blue)";
-const COMPARE = "var(--color-chart-compare)";
-const GOAL = "var(--color-chart-green)";
+const COLOR = "var(--ui-series-1)";
+const COMPARE = "var(--ui-series-compare)";
+const GOAL = "var(--ui-series-green)";
 
 /** A daily target. Keep its label on the value axis, clear of the data lines. */
 export interface RevenueGoal {
@@ -106,8 +106,8 @@ export function RevenueLineChart({
         cx={cx}
         cy={cy}
         r={last ? 4 : 3}
-        fill={point.incomplete ? "var(--color-card)" : COLOR}
-        stroke={point.incomplete ? COLOR : "var(--color-card)"}
+        fill={point.incomplete ? "var(--ui-surface)" : COLOR}
+        stroke={point.incomplete ? COLOR : "var(--ui-surface)"}
         strokeWidth={point.incomplete ? 2 : 1.5}
       />
     );
@@ -135,7 +135,7 @@ export function RevenueLineChart({
                 <text className={className} x={x} y={y} dy={4} textAnchor="end" {...yAxisProps.tick}>{formatPrice(Number(payload.value))}</text>
               ) : yAxisProps.tick}
           />
-          {values.some((value) => value < 0) ? <ReferenceLine y={0} stroke="var(--color-border-strong)" /> : null}
+          {values.some((value) => value < 0) ? <ReferenceLine y={0} stroke="var(--ui-line-strong)" /> : null}
           {goal ? (
             <ReferenceLine
               y={goal.mills}

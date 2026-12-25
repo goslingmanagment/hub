@@ -27,7 +27,7 @@ import {
 // buttons move, what stops them by the engine's own hold evaluator, the work
 // in quarantine); this file only words them.
 
-export type EngineBlockKey = SyncBlockStatus["block"];
+type EngineBlockKey = SyncBlockStatus["block"];
 export type EngineBlockInfo = NonNullable<SyncBlockStatus["engine"]>;
 /** A block of a page the Fansly Sync Engine owns. */
 export type EngineBlock = SyncBlockStatus & { engine: EngineBlockInfo };
@@ -168,7 +168,7 @@ export function engineAttentionLines(block: EngineBlock): string[] {
 
 // ── the buttons ──────────────────────────────────────────────────────────────
 
-export interface EngineBlockButtons {
+interface EngineBlockButtons {
   /** "Sync now": the block's polls due now — only while live, and only for a
    *  block with a poll the owner has not paused. */
   trigger: boolean;
@@ -217,7 +217,7 @@ export type EngineLeverAction = AdminSyncBlockResponse["action"];
 /** What a lever's toast says, and how: `success` — it did what the button
  *  says; `warning` — it did, and nothing will be sent anyway; `message` —
  *  there was nothing to do. */
-export interface EngineLeverNotice {
+interface EngineLeverNotice {
   kind: "success" | "warning" | "message";
   text: string;
 }

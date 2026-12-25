@@ -2,9 +2,9 @@ import { toast } from "sonner";
 import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
 import { useAdminDeleteModel, useAdminDeletePage } from "@/api/adminPages";
 import { useDeletePageBrowserDraft } from "@/api/pageBrowserDrafts";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { UNKNOWN_OUTCOME, isUnknownOutcome } from "@agency_hub_core/ui/settingsFeedback";
-import { platformWord as platformName } from "@agency_hub_core/look/words";
+import { Confirm } from "@agency_hub_core/ui";
+import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
+import { platformWord } from "@agency_hub_core/look/words";
 
 /** A write's refusal in the window's words; no answer means the outcome is unknown. */
 function writeError(error: unknown, known: string): string | undefined {
@@ -16,27 +16,25 @@ function writeError(error: unknown, known: string): string | undefined {
 export function DeleteModelConfirm({ model, onClose }: { model: ModelListItem; onClose: () => void }) {
   const deleteModel = useAdminDeleteModel(model.slug);
 
-  async function handleConfirm() {
-    try {
-      await deleteModel.mutateAsync();
-      toast.success("Модель удалена");
-      onClose();
-    } catch {
-      // The error stays in the window: one place, one button left.
-    }
+  function handleConfirm() {
+    deleteModel.mutate(undefined, {
+      onSuccess: () => {
+        toast.success("Модель удалена");
+        onClose();
+      },
+    });
   }
 
   return (
-    <ConfirmModal
+    <Confirm
       title={`Удалить модель «${model.name}»?`}
       message="Модель исчезнет из списка."
       facts={[{ label: "Отменить", value: "Нельзя" }]}
       confirmLabel="Удалить модель"
       pendingLabel="Удаляем…"
-      initialFocus="cancel"
       error={writeError(deleteModel.error, "Не удалось удалить модель. Модель осталась в списке.")}
       isPending={deleteModel.isPending}
-      onConfirm={() => void handleConfirm()}
+      onConfirm={handleConfirm}
       onClose={onClose}
     />
   );
@@ -46,37 +44,35 @@ export function DeleteModelConfirm({ model, onClose }: { model: ModelListItem; o
 export function DeletePageConfirm({ page, workers, onClose }: { page: AssignedPage; workers: readonly string[] | null; onClose: () => void }) {
   const deletePage = useAdminDeletePage(page.label);
 
-  async function handleConfirm() {
-    try {
-      await deletePage.mutateAsync();
-      toast.success(`${page.label} отключена, история сохранена`);
-      onClose();
-    } catch {
-      // The error stays in the window.
-    }
+  function handleConfirm() {
+    deletePage.mutate(undefined, {
+      onSuccess: () => {
+        toast.success(`${page.label} отключена, история сохранена`);
+        onClose();
+      },
+    });
   }
 
   return (
-    <ConfirmModal
+    <Confirm
       title={`Отключить страницу ${page.label}?`}
       message="Страница пропадёт из активных, сбор данных остановится. Собранная история сохранится."
       facts={[
-        { label: "Откуда", value: `${page.label}, ${platformName(page.platform)}, модель ${page.modelName}` },
+        { label: "Откуда", value: `${page.label}, ${platformWord(page.platform)}, модель ${page.modelName}` },
         { label: "Кто работает", value: workers === null ? "Не удалось проверить" : workers.length === 0 ? "Никто" : workers.join(", ") },
         { label: "Отменить", value: "Нельзя: включить страницу обратно из консоли пока нельзя" },
       ]}
       confirmLabel={`Отключить ${page.label}`}
       pendingLabel="Отключаем…"
-      initialFocus="cancel"
       error={writeError(deletePage.error, "Не удалось отключить страницу. Она осталась активной.")}
       isPending={deletePage.isPending}
-      onConfirm={() => void handleConfirm()}
+      onConfirm={handleConfirm}
       onClose={onClose}
     />
   );
 }
 
-/** «Удалить черновик» (added: it used to go without a question and without an error). */
+/** «Удалить черновик»: the checked proxy goes with it. */
 export function DeleteDraftConfirm({ name, onClose }: { name: string; onClose: () => void }) {
   const remove = useDeletePageBrowserDraft();
 
@@ -86,18 +82,16 @@ export function DeleteDraftConfirm({ name, onClose }: { name: string; onClose: (
         toast.success(`Черновик ${name} удалён`);
         onClose();
       },
-
     });
   }
 
   return (
-    <ConfirmModal
+    <Confirm
       title={`Удалить черновик ${name}?`}
       message="Проверенный прокси и окружение из черновика будут стёрты."
       facts={[{ label: "Отменить", value: "Нельзя: подключение придётся начать заново" }]}
       confirmLabel="Удалить черновик"
       pendingLabel="Удаляем…"
-      initialFocus="cancel"
       error={writeError(remove.error, `Не удалось удалить черновик ${name}.`)}
       isPending={remove.isPending}
       onConfirm={handleConfirm}

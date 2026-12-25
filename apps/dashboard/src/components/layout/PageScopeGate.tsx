@@ -1,14 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import { FindField } from "@/components/ui/FindField";
-import { Initials } from "@/components/ui/Initials";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useAuthMe } from "@/api/auth";
 import { useOverview } from "@/api/overview";
 import { useOfapiStatus } from "@/api/waiting";
-import { PLATFORM_WORD, PlatformBadge } from "@agency_hub_core/ui/console/PlatformBadge";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { PLATFORM_WORDS } from "@agency_hub_core/look/words";
+import { Initials } from "@/components/ui/Initials";
+import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { Button, EmptyState, ErrorState, LinkButton, SearchInput, TableSkeleton } from "@agency_hub_core/ui";
 import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/statusWords";
 import { useDashboardShell } from "./DashboardShellContext.js";
 import { usePageFilter } from "./usePageFilter.js";
@@ -43,27 +42,27 @@ function PagePicker() {
   const [search, setSearch] = useState("");
   const offered = pages.filter((page) => !filter.screen?.platforms || filter.screen.platforms.includes(page.platform));
 
-  if (offered.length === 0) return <StatusPanel title="Нет подходящих страниц" description={filter.screen?.platformsNote} />;
+  if (offered.length === 0) return <EmptyState title="Нет подходящих страниц">{filter.screen?.platformsNote}</EmptyState>;
   if (overview.isLoading) return <TableSkeleton rows={Math.min(offered.length, 8)} columns={5} />;
 
   const shown = offered.filter((page) => [page.label, page.modelName, page.username, page.platform].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const numbers = new Map((overview.data?.pages ?? []).map((page) => [page.label, page]));
   const frozen = (page: { platform: string }) => page.platform === "onlyfans" && ofapi === "off";
   return (
-    <section className="card" aria-labelledby="page-picker-title">
-      <div className="card-header">
-        <h2 id="page-picker-title" className="card-title">Выберите страницу <span className="hub-count">{shown.length}</span></h2>
-        <FindField label="Страница, модель или площадка" value={search} onChange={setSearch} />
+    <section className="ui-card" aria-labelledby="page-picker-title">
+      <div className="ui-card__head">
+        <h2 id="page-picker-title" className="ui-card__title">Выберите страницу <span className="hub-count">{shown.length}</span></h2>
+        <SearchInput placeholder="Страница, модель или площадка" value={search} onChange={setSearch} />
       </div>
-      <div className="table-wrap">
-        <table className="data-table">
+      <div className="ui-table-wrap">
+        <table className="ui-table">
           <thead>
             <tr>
               <th scope="col">Страница</th>
               <th scope="col">Площадка</th>
-              <th scope="col" className="num">Платные</th>
-              <th scope="col" className="num">Бесплатные</th>
-              <th scope="col" className="num">Фолловеры</th>
+              <th scope="col" className="ui-table__num">Платные</th>
+              <th scope="col" className="ui-table__num">Бесплатные</th>
+              <th scope="col" className="ui-table__num">Фолловеры</th>
               <th scope="col"><span className="sr-only">Выбрать</span></th>
             </tr>
           </thead>
@@ -83,10 +82,10 @@ function PagePicker() {
                     <PlatformBadge platform={page.platform} />
                     {frozen(page) && <span className="hub-meta">{OFAPI_FROZEN_NOTE}</span>}
                   </td>
-                  <td className="num">{count(row?.paidSubscriberCount)}</td>
-                  <td className="num">{freeSubscriptions(row)}</td>
-                  <td className="num">{page.platform === "fansly" ? count(row?.followerCount) : "—"}</td>
-                  <td className="muted"><ChevronRight size={16} aria-hidden /></td>
+                  <td className="ui-table__num">{count(row?.paidSubscriberCount)}</td>
+                  <td className="ui-table__num">{freeSubscriptions(row)}</td>
+                  <td className="ui-table__num">{page.platform === "fansly" ? count(row?.followerCount) : "—"}</td>
+                  <td className="ui-table__muted"><ChevronRight size={16} aria-hidden /></td>
                 </tr>
               );
             })}
@@ -107,13 +106,14 @@ function OutOfScopePanel() {
   if (screen.id.startsWith("stats")) {
     const fansly = pages.filter((page) => page.platform === "fansly");
     return (
-      <StatusPanel
+      <EmptyState
         title="Статистику Hub собирает только для Fansly"
-        description={`${item.label} — страница ${PLATFORM_WORD[item.platform]}.${fansly.length === 0 ? " Страниц Fansly нет." : ""}`}
         action={fansly.map((page) => (
-          <button key={page.label} type="button" className="btn btn-sm" onClick={() => filter.select(page.label)}>{page.label}</button>
+          <Button size="sm" key={page.label} onClick={() => filter.select(page.label)}>{page.label}</Button>
         ))}
-      />
+      >
+        {`${item.label} — страница ${PLATFORM_WORDS[item.platform]}.${fansly.length === 0 ? " Страниц Fansly нет." : ""}`}
+      </EmptyState>
     );
   }
   // A screen may say its own thing about Telegram (Публикации); elsewhere Hub just
@@ -123,11 +123,9 @@ function OutOfScopePanel() {
     ? screen.telegramNote?.title ?? "Hub не собирает данные Telegram"
     : screen.platformsNote ?? `У страницы ${item.label} нет таких данных`;
   return (
-    <StatusPanel
-      title={title}
-      {...(telegram && screen.telegramNote ? { description: screen.telegramNote.text } : {})}
-      action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Все страницы</button>}
-    />
+    <EmptyState title={title} action={<Button size="sm" onClick={() => filter.select(null)}>Все страницы</Button>}>
+      {telegram ? screen.telegramNote?.text : undefined}
+    </EmptyState>
   );
 }
 
@@ -148,16 +146,14 @@ export function PageScopeGate({ children }: { children: ReactNode }) {
   if (filter.mode === "one" && filter.page === null) {
     if (pageCatalogState === "loading") return <TableSkeleton rows={6} columns={5} />;
     // No answer is not «no pages».
-    if (pageCatalogState === "error") return <NoAnswerPanel retry={retryPageCatalog} />;
+    if (pageCatalogState === "error") return <ErrorState onRetry={retryPageCatalog} />;
     if (filter.onePageWay === "picker") return <PagePicker />;
     // «Статистика» is about to get its page from the sync, unless there is none.
     const hasOne = pages.some((page) => !filter.screen?.platforms || filter.screen.platforms.includes(page.platform));
     return hasOne ? null : (
-      <StatusPanel
-        title="Нет страниц Fansly"
-        description="Статистика собирается только для страниц Fansly."
-        action={<Link className="btn btn-sm" to="/settings/pages">Модели и страницы</Link>}
-      />
+      <EmptyState title="Нет страниц Fansly" action={<LinkButton size="sm" to="/settings/pages">Модели и страницы</LinkButton>}>
+        Статистика собирается только для страниц Fansly.
+      </EmptyState>
     );
   }
   return <>{children}</>;

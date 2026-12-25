@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -10,17 +10,10 @@ import { useOfapiStatus } from "@/api/waiting";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { usePageFilter } from "@/components/layout/usePageFilter";
 import { useScreenPeriod } from "@agency_hub_core/ui/useScreenPeriod";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Button, Checkbox, Disclosure, EmptyState, ErrorState, Field, LinkButton, Modal, Pagination, QueryNotice, Segmented, Select, SkeletonRows, StatusBadge, TextInput } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Initials } from "@/components/ui/Initials";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { ChainMoney } from "@/components/shared/ChainMoney";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { SkeletonRows } from "@agency_hub_core/ui/console/TableSkeleton";
 import { formatCount, formatDateTime, formatMills, formatWindowRange } from "@agency_hub_core/look/format";
 import { buildFanProfileNavigation, buildPageRoute } from "@/lib/navigation";
 import { safeBackTo } from "@/lib/overviewNavigation";
@@ -56,30 +49,41 @@ function DateRangeDialog({ query, onApply, onClose }: {
   const [from, setFrom] = useState(query?.from ? toBusinessDate(new Date(query.from)) : today);
   const [to, setTo] = useState(query?.to ? toBusinessDate(new Date(Date.parse(query.to) - 1)) : today);
   const invalid = !isValidBusinessDateString(from) || !isValidBusinessDateString(to) || from > to || to > today;
+  const formId = useId();
   return (
-    <ModalShell title="Период операций" onClose={onClose} size="confirm">
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        if (!invalid) onApply(inclusiveTransactionWindow(from, to));
-      }}>
-        <div className="tx-range">
-          <label><span className="field-label">С</span>
-            <input className="input" type="date" required max={today} value={from} onChange={(event) => setFrom(event.target.value)} />
-          </label>
-          <label><span className="field-label">По</span>
-            <input className="input" type="date" required max={today} min={from} value={to} onChange={(event) => setTo(event.target.value)} />
-          </label>
+    <Modal
+      title="Период операций"
+      size="confirm"
+      onClose={onClose}
+      actions={(
+        <>
+          <Button onClick={onClose}>Отмена</Button>
+          <Button variant="primary" type="submit" form={formId} disabled={invalid}>Показать операции</Button>
+        </>
+      )}
+    >
+      <form
+        id={formId}
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!invalid) onApply(inclusiveTransactionWindow(from, to));
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="С">
+            {(control) => <TextInput {...control} type="date" required max={today} value={from} onChange={(event) => setFrom(event.target.value)} />}
+          </Field>
+          <Field label="По">
+            {(control) => <TextInput {...control} type="date" required max={today} min={from} value={to} onChange={(event) => setTo(event.target.value)} />}
+          </Field>
         </div>
-        <p className="card-description mt-3" aria-live="polite">
+        <p className="ui-field__hint" aria-live="polite">
           {from && to && from > to ? "Начало должно быть не позже конца периода."
             : to > today ? "Последний доступный день — сегодня." : "Оба дня входят в период. Время московское."}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose}>Отмена</button>
-          <button type="submit" className="btn btn-primary" disabled={invalid}>Показать операции</button>
-        </div>
       </form>
-    </ModalShell>
+    </Modal>
   );
 }
 
@@ -93,7 +97,7 @@ function FanCell({ item, backTo }: { item: CrossPageTransactionItem; backTo: str
   return (
     <Link className="hub-person tx-fan" to={navigation.to} state={navigation.state}>
       <Initials name={name} />
-      <span>{name}{fan.displayName && handle && <small className="tx-sub">{handle}</small>}</span>
+      <span>{name}{fan.displayName && handle && <small className="hub-meta">{handle}</small>}</span>
     </Link>
   );
 }
@@ -112,15 +116,18 @@ function SortHeader({ label, column, query, onSort, num = false }: {
   num?: boolean;
 }) {
   const active = query.sortBy === column;
+  const Arrow = active && query.sortDir === "asc" ? ArrowUp : ArrowDown;
+  const arrow = <Arrow size={14} aria-hidden className="ui-table__sort-icon" />;
   return (
     <th
       scope="col"
-      className={`${num ? "num " : ""}${active ? "is-sorted" : ""}`.trim() || undefined}
+      className={num ? "ui-table__num" : undefined}
       aria-sort={active ? (query.sortDir === "asc" ? "ascending" : "descending") : "none"}
     >
-      <button type="button" className="tx-sort" data-active={active} onClick={() => onSort(column)}>
+      <button type="button" className="ui-table__sort" onClick={() => onSort(column)}>
+        {num && arrow}
         {label}
-        {active && (query.sortDir === "asc" ? <ArrowUp size={16} aria-hidden="true" /> : <ArrowDown size={16} aria-hidden="true" />)}
+        {!num && arrow}
       </button>
     </th>
   );
@@ -193,19 +200,17 @@ export function TransactionsPage() {
   );
   const backHome = back && new URL(back, "http://hub").pathname === "/";
   const backLink = back && (
-    <Link className="btn btn-ghost btn-sm" to={back} state={backHome ? { restoreOverview: true } : null}>
+    <LinkButton variant="ghost" size="sm" to={back} state={backHome ? { restoreOverview: true } : null}>
       {backHome ? "На Главную" : "Назад"}
-    </Link>
+    </LinkButton>
   );
 
   let body;
   if (!params) {
     body = (
-      <StatusPanel
-        title="Некорректная ссылка на операции"
-        description="В ссылке нет периода или он задан неверно."
-        action={<Link to="/" className="btn btn-sm">К доходу</Link>}
-      />
+      <EmptyState title="Некорректная ссылка на операции" action={<LinkButton size="sm" to="/">К доходу</LinkButton>}>
+        В ссылке нет периода или он задан неверно.
+      </EmptyState>
     );
   } else {
     const noSum = query.isLoading ? "…" : "—";
@@ -213,7 +218,7 @@ export function TransactionsPage() {
     const filtered = Boolean(params.type || params.state);
     body = (
       <>
-        <section className="card tx-overview" aria-label="Итого и фильтры">
+        <section className="ui-card tx-overview" aria-label="Итого и фильтры">
           <div className="tx-totals" aria-live="polite" aria-busy={query.isLoading}>
             <div>
               <span>После комиссии</span>
@@ -223,58 +228,58 @@ export function TransactionsPage() {
               <span>Операций</span>
               <strong>{data ? formatCount(data.total) : noSum}</strong>
             </div>
-            <label className="tx-reportable">
-              <input type="checkbox" checked={params.reportableOnly} onChange={() => update(params.reportableOnly
-                ? { reportableOnly: "false" }
-                : { reportableOnly: "true", ...(params.type === "payout_reversal" ? { type: null } : {}) })} />
-              Только входящие в доход
-            </label>
+            <Checkbox
+              className="text-14 text-ink-2 md:ml-auto"
+              label="Только входящие в доход"
+              checked={params.reportableOnly}
+              onChange={(reportableOnly) => update({
+                reportableOnly: String(reportableOnly),
+                ...(reportableOnly && params.type === "payout_reversal" ? { type: null } : {}),
+              })}
+            />
           </div>
           <div className="tx-filters">
-            <label className="tx-field">
-              <span className="sr-only">Вид дохода</span>
-              <select className="select" value={params.type ?? ""} onChange={(event) => update({ type: event.target.value })}>
-                <option value="">Все виды дохода</option>
-                {types.map((type) => <option key={type} value={type}>{SOURCE_LABELS[type] ?? type}</option>)}
-              </select>
-            </label>
-            <div className="tx-field">
-              <span className="sr-only">Статус</span>
-              <Segmented<"" | (typeof STATES)[number]>
-                label="Статус"
-                value={params.state ?? ""}
-                onChange={(value) => update({ state: value })}
-                options={[{ value: "", label: "Все" }, ...STATES.map((state) => ({ value: state, label: STATE_WORD[state] }))]}
-              />
-            </div>
+            <Select aria-label="Вид дохода" value={params.type ?? ""} onChange={(event) => update({ type: event.target.value })}>
+              <option value="">Все виды дохода</option>
+              {types.map((type) => <option key={type} value={type}>{SOURCE_LABELS[type] ?? type}</option>)}
+            </Select>
+            <Segmented<"" | (typeof STATES)[number]>
+              label="Статус"
+              value={params.state ?? ""}
+              onChange={(value) => update({ state: value })}
+              options={[{ value: "", label: "Все" }, ...STATES.map((state) => ({ value: state, label: STATE_WORD[state] }))]}
+            />
             {filtered && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => update({ type: null, state: null })}>Сбросить фильтры</button>
+              <Button variant="ghost" size="sm" className="md:self-center" onClick={() => update({ type: null, state: null })}>Сбросить фильтры</Button>
             )}
           </div>
         </section>
         {data && <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />}
         {!data && query.isError ? (
-          <NoAnswerPanel retry={query.refetch} />
+          <ErrorState onRetry={query.refetch} />
         ) : !data && query.data ? (
-          <StatusPanel title="Сервер не подтвердил выбранные фильтры" description="По такому ответу сумму не сверить, поэтому список скрыт." />
+          <EmptyState title="Сервер не подтвердил выбранные фильтры">По такому ответу сумму не сверить, поэтому список скрыт.</EmptyState>
         ) : data?.items.length === 0 ? (
           data.total > 0 ? (
-            <StatusPanel title="На этой странице списка записей нет" action={<button type="button" className="btn btn-sm" onClick={() => update({ offset: null })}>К первой странице</button>} />
+            <EmptyState
+              title="На этой странице списка записей нет"
+              action={<Button size="sm" onClick={() => update({ offset: null })}>К первой странице</Button>}
+            />
           ) : !filtered && params.pageLabel ? (
-            <StatusPanel
+            <EmptyState
               title={`На ${params.pageLabel} за ${exact ? "эти дни" : PERIOD_LABELS[period].toLowerCase()} операций нет`}
-              action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Показать все страницы</button>}
+              action={<Button size="sm" onClick={() => filter.select(null)}>Показать все страницы</Button>}
             />
           ) : (
-            <StatusPanel
+            <EmptyState
               title="С этими фильтрами операций нет"
-              action={filtered ? <button type="button" className="btn btn-sm" onClick={() => update({ type: null, state: null })}>Сбросить фильтры</button> : undefined}
+              action={filtered ? <Button size="sm" onClick={() => update({ type: null, state: null })}>Сбросить фильтры</Button> : undefined}
             />
           )
         ) : (
-          <section ref={table} className="card scroll-mt-4" aria-busy={!data} tabIndex={-1}>
-            <div className="table-wrap">
-              <table className="data-table data-table-sticky data-table-page tx-table" aria-label="Операции">
+          <section ref={table} className="ui-card scroll-mt-4" aria-busy={!data} tabIndex={-1}>
+            <div className="ui-table-wrap">
+              <table className="ui-table tx-table" aria-label="Операции">
                 <thead>
                   <tr>
                     <SortHeader label="Время" column="occurredAt" query={params} onSort={sort} />
@@ -295,7 +300,7 @@ export function TransactionsPage() {
                       {showPage && <td><Link className="money-link" to={buildPageRoute(item.pageLabel)}>{item.pageLabel}</Link></td>}
                       <td>{SOURCE_LABELS[item.canonicalType] ?? item.canonicalType}</td>
                       <td className="status-col"><StateCell state={item.transactionState} /></td>
-                      <td className={`num${item.netAmountMills < 0 ? " delta-down" : ""}`} title={`До комиссии: ${formatMills(item.amountMills)}`}>
+                      <td className="ui-table__num" title={`До комиссии: ${formatMills(item.amountMills)}`}>
                         {item.netAmountMills > 0
                           ? <ChainMoney pageLabel={item.pageLabel} transactionRef={item.transactionId}>{formatMills(item.netAmountMills)}</ChainMoney>
                           : formatMills(item.netAmountMills)}
@@ -306,11 +311,13 @@ export function TransactionsPage() {
               </table>
             </div>
             {data && (
-              <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
-                update({ offset: String(offset) });
-                table.current?.scrollIntoView({ block: "start" });
-                table.current?.focus({ preventScroll: true });
-              }} />
+              <div className="ui-card__foot">
+                <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
+                  update({ offset: String(offset) });
+                  table.current?.scrollIntoView({ block: "start" });
+                  table.current?.focus({ preventScroll: true });
+                }} />
+              </div>
             )}
           </section>
         )}

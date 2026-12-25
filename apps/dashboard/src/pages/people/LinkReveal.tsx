@@ -5,8 +5,7 @@ import { buildJoinLink, currentOrigin, telegramMessage, type LinkKind } from "@a
 import { PeopleMessageSend } from "./MessageSend";
 
 /**
- * The one and only place a fresh link is ever visible (the console's
- * LinkRevealModal.tsx). The secret comes from the creating mutation's result:
+ * The one and only place a fresh link is ever visible. The secret comes from the creating mutation's result:
  * never a query cache, a log or a URL path (the person's browser carries it in
  * the `#`). Only «Готово» closes the window — a stray click would lose the only
  * copy — and closing resets the mutation, so the secret leaves memory with it.
@@ -47,10 +46,9 @@ export function LinkReveal({ link, onClose }: { link: RevealedLink; onClose: () 
       title={link.kind === "password_reset" ? `Ссылка для нового пароля: ${link.username}` : `Приглашение для ${link.username}`}
       onClose={onClose}
       explicitCloseOnly
-      size="form"
       actions={<Button data-autofocus onClick={onClose}>Готово</Button>}
     >
-      <div className="access-reveal">
+      <div className="flex flex-col gap-6">
         <Notice tone="warning">
           Ссылка показывается один раз. Скопируйте её сейчас и отправьте человеку в Telegram: заново её не посмотреть, можно только создать новую.
         </Notice>
@@ -59,7 +57,7 @@ export function LinkReveal({ link, onClose }: { link: RevealedLink; onClose: () 
           <Field label="Сообщение для Telegram">
             {(control) => <Textarea {...control} readOnly rows={6} value={message} onFocus={(event) => event.currentTarget.select()} />}
           </Field>
-          <div className="access-reveal__row">
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <Button variant="primary" icon={Copy} onClick={() => void copy(message, "message")}>
               {copied === "message" ? "Скопировано" : "Скопировать сообщение"}
             </Button>
@@ -71,7 +69,7 @@ export function LinkReveal({ link, onClose }: { link: RevealedLink; onClose: () 
 
         <div className="ui-field">
           <span className="ui-field__label">Только ссылка</span>
-          <div className="access-reveal__link">
+          <div className="flex flex-wrap gap-2">
             <code className="access-code">{joinLink}</code>
             <Button icon={Copy} onClick={() => void copy(joinLink, "link")}>{copied === "link" ? "Скопировано" : "Скопировать"}</Button>
           </div>

@@ -4,12 +4,6 @@ import { buildFansRoute, resolveDashboardPeriod } from "./navigation.js";
 import type { SubscriberFilter } from "@agency_hub_core/ui/fanLinks";
 export { safeBackTo } from "@agency_hub_core/ui/fanLinks";
 
-export const PERIOD_LABELS: Record<PeriodOption, string> = {
-  today: "Сегодня",
-  "7d": "7 дней",
-  "30d": "30 дней",
-  all: "Всё время",
-};
 export type PageSort = "source" | "decline" | "growth";
 export interface OverviewState {
   period: PeriodOption;
@@ -41,7 +35,6 @@ export function overviewSearch(state: OverviewState) {
   if (state.sort !== "source") params.set("sort", state.sort);
   return params;
 }
-
 
 export function buildRevenueTransactionsRoute(input: {
   pageLabel: string;

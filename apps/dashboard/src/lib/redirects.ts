@@ -11,7 +11,7 @@ import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 import { decodedPath, pathSegment } from "@agency_hub_core/ui/path";
 import { teamPeopleInHub, teamToWorkboard } from "./workboard.js";
 
-export type RouteParams = Readonly<Record<string, string | undefined>>;
+type RouteParams = Readonly<Record<string, string | undefined>>;
 
 export interface LegacyRule {
   /** A path pattern of the new address, or a function of the old one's params and
@@ -33,7 +33,7 @@ export interface LegacyRule {
   anchor?: string;
 }
 
-export interface LegacyTarget {
+interface LegacyTarget {
   pathname: string;
   search: string;
   hash: string;

@@ -2,6 +2,7 @@ import { Navigate, useLocation } from "react-router";
 import { useAuthMe } from "@/api/auth";
 import { KernelApiError } from "@/api/sdk";
 import { ACCOUNT_SCREEN, buildLoginRoute, cabinetRedirect, workboardHere } from "@/lib/navigation";
+import { Button } from "@agency_hub_core/ui";
 import { LeaveForWorkboard } from "@/routes/ToWorkboard";
 
 // `/account`, the old cabinet. «Аккаунт и устройства» is Workboard's screen
@@ -31,17 +32,12 @@ export function ChatterLayout() {
   if (isError || !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg p-6">
-        <div role="alert" className="card card-body max-w-[448px]">
-          <h1 className="card-title">Не удалось проверить вход</h1>
+        <div role="alert" className="ui-card ui-card__body max-w-[448px]">
+          <h1 className="ui-card__title">Не удалось проверить вход</h1>
           <p className="mt-2 text-14 text-ink-2">Повтори, когда связь восстановится.</p>
-          <button
-            type="button"
-            disabled={isFetching}
-            onClick={() => void refetch()}
-            className="btn btn-primary mt-4"
-          >
+          <Button variant="primary" className="mt-4" disabled={isFetching} onClick={() => void refetch()}>
             {isFetching ? "Проверяем…" : "Повторить"}
-          </button>
+          </Button>
         </div>
       </div>
     );

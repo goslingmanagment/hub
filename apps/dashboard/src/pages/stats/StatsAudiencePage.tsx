@@ -1,3 +1,4 @@
+import { Disclosure, Segmented } from "@agency_hub_core/ui";
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 
@@ -9,14 +10,12 @@ import {
   MediaShownPanel,
   TagsPanel,
   TrackingLinksPanel,
-  audienceSources,
-  type SourcePick,
 } from "@/components/creator-stats/AudiencePanels";
+import { audienceSources, type SourcePick } from "@/components/creator-stats/audience-model";
 import { AUDIENCE_CADENCE, expectedWindow, freshness, sourceLabel } from "@/components/creator-stats/creator-stats-model";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 
-import { CardSkeleton, HowCounted, QueryGate, StatsHeader, StatsNotices } from "./StatsScreen.js";
+import { CardSkeleton, QueryGate, StatsHeader, StatsNotices } from "./StatsScreen.js";
 import { useStatsPage } from "./useStatsPage.js";
 
 function sourceFrom(raw: string | null): SourcePick {
@@ -42,7 +41,7 @@ export function StatsAudiencePage() {
   }, [setSearch]);
 
   return (
-    <div className="stats-screen">
+    <div className="stack">
       <StatsHeader
         window={window}
         updatedAt={reads.updatedAt}
@@ -53,7 +52,7 @@ export function StatsAudiencePage() {
       <QueryGate
         query={audience}
         pageLabel={pageLabel}
-        skeleton={<div className="stats-stack"><CardSkeleton wide /><CardSkeleton wide /></div>}
+        skeleton={<div className="stack"><CardSkeleton /><CardSkeleton /></div>}
       >
         {(data) => {
           const sources = audienceSources(data);
@@ -61,18 +60,16 @@ export function StatsAudiencePage() {
           // A list's place is the page's, period's and source's: another one starts at its first page.
           const listKey = `${pageLabel}-${days}-${shown}`;
           return (
-            <div className="stats-stack">
+            <div className="stack">
               {sources.length > 1 && (
-                <div className="table-toolbar stats-source-bar">
-                  <div className="stats-source-pick">
-                    <span className="stats-source-label" id="stats-source-label">Источник просмотров</span>
-                    <Segmented
-                      label="Источник просмотров"
-                      value={String(shown)}
-                      onChange={(value) => pick(value === "all" ? "all" : Number(value))}
-                      options={[{ value: "all", label: "Все" }, ...sources.map((value) => ({ value: String(value), label: sourceLabel(value) }))]}
-                    />
-                  </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-medium text-ink-2">Источник просмотров</span>
+                  <Segmented
+                    label="Источник просмотров"
+                    value={String(shown)}
+                    onChange={(value) => pick(value === "all" ? "all" : Number(value))}
+                    options={[{ value: "all", label: "Все" }, ...sources.map((value) => ({ value: String(value), label: sourceLabel(value) }))]}
+                  />
                 </div>
               )}
               <div className="stats-geography">
@@ -80,7 +77,7 @@ export function StatsAudiencePage() {
                 <ActiveHoursPanel key={`hours-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} />
               </div>
               <TagsPanel key={`tags-${pageLabel}-${shown}`} data={data} source={shown} pageLabel={pageLabel} onPick={pick} />
-              <div className="stats-grid">
+              <div className="stack xl:grid-cols-2">
                 <BenchmarksPanel data={data} source={shown} pageLabel={pageLabel} />
                 <MediaShownPanel data={data} source={shown} pageLabel={pageLabel} />
               </div>
@@ -90,7 +87,7 @@ export function StatsAudiencePage() {
           );
         }}
       </QueryGate>
-      <HowCounted>
+      <Disclosure>
         <p>Просмотры здесь — видео и фото вместе, как на «Главном».</p>
         <p>«Ссылки» — трекинг-ссылки страницы за выбранный период, по дням Fansly (UTC). For You, Рекомендации и Поиск — встроенные ссылки Fansly: Hub узнаёт их по внутреннему номеру, а не по названию. Их переходы Fansly считает визитами, у своих ссылок — кликами; это разные единицы, поэтому в «Итого» они не складываются. «Подписки / фолловы» — сколько подписок пришло на каждый фоллоу за период, бывает больше 100 %: подписаться можно и без фоллоу. Доход — до комиссии: после комиссии Fansly по ссылкам не отдаёт. Фильтр «Откуда пришли» на ссылки не действует. Все ссылки по отдельности — в «Трафик → Продвижение».</p>
         <p>Страны — просмотры за выбранный период. Fansly отдаёт их окнами: если часть дней ещё не собрана, в описании написано, за сколько дней. Визиты профиля у Fansly общие для страницы, а не для источника: они показаны только под «Все», каждое окно учтено один раз. «Страна не определена» — Fansly не смог определить страну.</p>
@@ -100,7 +97,7 @@ export function StatsAudiencePage() {
         <p>«На всём Fansly» — цифры тега по всей площадке, а не только этой страницы, за последний собранный день. Это число самого тега: по источникам оно не складывается. Большой тег с малым числом просмотров страницы и малый тег с большим — разные возможности. «Без названия» — Fansly не прислал имя тега, Hub его не выдумывает.</p>
         <p>«Сколько разных медиа показывали» — Fansly отдаёт один замер в сутки (на 03:00 по Москве): точки по дням, без выдуманных нулей между ними.</p>
         <p>Все часы — по Москве. «До конца» — сколько просмотров дошло до конца видео.</p>
-      </HowCounted>
+      </Disclosure>
     </div>
   );
 }

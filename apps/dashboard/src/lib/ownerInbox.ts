@@ -40,7 +40,7 @@ export function scheduledAt(matter: Matter): number | undefined {
   return Number.isFinite(time) ? time : undefined;
 }
 
-export function inboxSection(matter: Matter, now: number): InboxSection {
+function inboxSection(matter: Matter, now: number): InboxSection {
   const { kind, evidence } = matter;
   if (!matter.mine) return "team";
   if (waitingGroupOf(kind) === "info") return "notice";

@@ -1,10 +1,10 @@
-import { addDays, weekdayIndex, type MoscowDay } from "@agency_hub_core/look/moscow";
-import { formatMills } from "@agency_hub_core/look/format";
+import { addDays, mondayOf, weekdayIndex, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 
-// The day language shared by «Источники» and the page of one link: the slots
-// of a day grid, the words of a date, what one day of a link brought, the hint
-// over a day. Pure.
+// The day language shared by «Источники» and the pages of one source and one
+// link: the slots of a day grid, the words of a date, what one day of a link
+// brought, the hint over a day, the sums of weeks. Pure.
 
 export interface DaySlot {
   date: MoscowDay;
@@ -103,13 +103,17 @@ export interface WeekFigure {
   running: boolean;
 }
 
-/** The week's figure from its slots' values and which of them were not read (null values of days that existed). */
-export function weekFigure(slots: readonly DaySlot[], values: ReadonlyArray<number | null>, unread: ReadonlyArray<boolean>): WeekFigure {
-  return {
-    sum: sumKnown(values.filter((_, index) => slots[index]!.when !== "future")),
-    unread: slots.filter((slot, index) => slot.when === "past" && unread[index] === true).length,
-    running: slots.some((slot) => slot.when === "today"),
-  };
+/** The figure of each week of a grid, from its slots' values and which of them were not read (null values of days that existed). */
+export function weekFigures(slots: readonly DaySlot[], values: ReadonlyArray<number | null>, unread: readonly boolean[]): WeekFigure[] {
+  const days = slots.map(({ when }, index) => ({ when, value: values[index] ?? null, unread: unread[index] }));
+  return Array.from({ length: days.length / 7 }, (_, index) => {
+    const week = days.slice(index * 7, index * 7 + 7);
+    return {
+      sum: sumKnown(week.map((day) => (day.when === "future" ? null : day.value))),
+      unread: week.filter((day) => day.when === "past" && day.unread).length,
+      running: week.some((day) => day.when === "today"),
+    };
+  });
 }
 
 /** What follows a week's sum: «, идёт», «, 2 дня без чтения»; a week with no known day says «нет чтения» alone. */
@@ -118,15 +122,56 @@ export function weekTail(week: WeekFigure): string {
   return `${week.running ? ", идёт" : ""}${week.unread > 0 ? `, ${daysWord(week.unread)} без чтения` : ""}`;
 }
 
-/** «2 дня без чтения»; null when every finished day was read. */
-export function unreadWords(week: WeekFigure): string | null {
-  return week.unread > 0 ? `${daysWord(week.unread)} без чтения` : null;
+/** A week no day of which is known; «—»: nothing was due. */
+export const unknownWeek = (week: WeekFigure) => (week.unread > 0 ? "нет чтения" : "—");
+
+/** What the line of eight weeks of a source or a link may show. */
+export type DayMetric = "fans" | "clicks" | "money";
+export const DAY_METRICS: ReadonlyArray<{ value: DayMetric; label: string; title: string }> = [
+  { value: "fans", label: "Фаны", title: "Новые фаны по дням" },
+  { value: "clicks", label: "Клики", title: "Клики по дням" },
+  { value: "money", label: "Доход", title: "Доход по дням" },
+];
+export const CHART_WEEKS = 8;
+
+/** Eight Moscow weeks ending with the current one: Monday seven weeks back to today. */
+export function chartRange(today: MoscowDay): { from: MoscowDay; to: MoscowDay } {
+  return { from: addDays(mondayOf(today), -7 * (CHART_WEEKS - 1)), to: today };
 }
 
-/** The whole week sum in words: «12 фанов, 2 дня без чтения», «нет чтения», «—» (nothing was due). */
-export function weekText(week: WeekFigure, word: (count: number) => string): string {
-  if (week.sum === null) return week.unread > 0 ? "нет чтения" : "—";
-  return `${word(week.sum)}${weekTail(week)}`;
+export interface ChartView {
+  slots: DaySlot[];
+  values: Array<number | null>;
+  /** The hover hint of each slot; null for a day to come. */
+  hints: Array<string | null>;
+  /** The top of the scale. */
+  max: number;
+  weeks: Array<{
+    /** «3–9 нояб.». */
+    label: string;
+    /** «12 фанов», «40 кликов», «$120.00»; «нет чтения» when no day of it is known. */
+    text: string;
+    /** «2 дня без чтения» under the week's dates; null when every finished day was read. */
+    note: string | null;
+    running: boolean;
+  }>;
+}
+
+export function chartView(days: Pick<ChartView, "slots" | "values" | "hints"> & { unread: readonly boolean[] }, metric: DayMetric, countWord = fansWord): ChartView {
+  const { slots, values, hints, unread } = days;
+  const word = metric === "fans" ? countWord : metric === "clicks" ? clicksWord : formatMills;
+  return {
+    slots,
+    values,
+    hints,
+    max: Math.max(metric === "money" ? 1000 : 2, ...values.map((value) => value ?? 0)),
+    weeks: weekFigures(slots, values, unread).map((week, index) => ({
+      label: formatDayRange(slots[index * 7]!.date, slots[index * 7 + 6]!.date),
+      text: week.sum === null ? unknownWeek(week) : word(week.sum),
+      note: week.sum !== null && week.unread > 0 ? `${daysWord(week.unread)} без чтения` : null,
+      running: week.running,
+    })),
+  };
 }
 
 export interface LinkTarget {

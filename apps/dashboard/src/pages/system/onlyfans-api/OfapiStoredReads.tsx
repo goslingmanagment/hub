@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAdminOfapiStoredReads } from "@/api/adminOfapiStoredReads";
+import { Button, Disclosure, Notice, Select } from "@agency_hub_core/ui";
 import { formatDateTime, formatMills } from "@agency_hub_core/look/format";
 const label: Record<string, string> = {
   ofapi_read_user_lists: "Пользовательские списки",
@@ -29,37 +30,20 @@ function Instant({ raw }: { raw: unknown }) {
   return <span title={raw}>{formatDateTime(raw, { yearUnlessCurrent: true })}</span>;
 }
 function spend(input: unknown) {
-  if (
-    typeof input !== "string" ||
-    !/^-?\d+$/.test(input) ||
-    !Number.isSafeInteger(Number(input))
-  )
-    return "—";
+  if (typeof input !== "string" || !/^-?\d+$/.test(input) || !Number.isSafeInteger(Number(input))) return "—";
   return formatMills(Number(input));
 }
 /** Bounded DB-first inspection for any stored read, with explicit list/member semantics.
  *  The card around it (title, description) belongs to the screen. */
-export function OfapiStoredReads({
-  pages,
-}: {
-  pages: { id: number; label: string }[];
-}) {
-  const [selectedPage, setSelectedPage] = useState<number | null>(null),
-    [operation, setOperation] = useState(""),
-    [snapshotId, setSnapshotId] = useState<string | null>(null);
-  const pageId = selectedPage ?? pages[0]?.id,
-    query = useAdminOfapiStoredReads(pageId, operation);
-  const snapshot =
-    query.data?.snapshots.find((row) => row.id === snapshotId) ??
-    query.data?.snapshots[0];
-  const listPreview = [
-    "ofapi_read_user_list",
-    "ofapi_read_user_lists",
-  ].includes(snapshot?.operation ?? "");
-  const members = [
-    "ofapi_read_user_list_users",
-    "ofapi_read_user_list_pinned_users",
-  ].includes(snapshot?.operation ?? "");
+export function OfapiStoredReads({ pages }: { pages: { id: number; label: string }[] }) {
+  const [selectedPage, setSelectedPage] = useState<number | null>(null);
+  const [operation, setOperation] = useState("");
+  const [snapshotId, setSnapshotId] = useState<string | null>(null);
+  const pageId = selectedPage ?? pages[0]?.id;
+  const query = useAdminOfapiStoredReads(pageId, operation);
+  const snapshot = query.data?.snapshots.find((row) => row.id === snapshotId) ?? query.data?.snapshots[0];
+  const listPreview = ["ofapi_read_user_list", "ofapi_read_user_lists"].includes(snapshot?.operation ?? "");
+  const members = ["ofapi_read_user_list_users", "ofapi_read_user_list_pinned_users"].includes(snapshot?.operation ?? "");
   return (
     <div className="space-y-4 text-14">
       <p className="text-ink-2">
@@ -67,9 +51,9 @@ export function OfapiStoredReads({
         запускаются.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <select
+        <Select
+          className="w-auto min-w-[200px]"
           aria-label="Страница сохранённых данных"
-          className="select w-auto min-w-[200px]"
           value={pageId ?? ""}
           disabled={pages.length === 0}
           onChange={(event) => {
@@ -83,35 +67,23 @@ export function OfapiStoredReads({
               {page.label}
             </option>
           ))}
-        </select>
-        <select
-          aria-label="Набор сохранённых данных"
-          className="select w-auto min-w-[200px]"
-          value={operation}
-          onChange={(event) => {
-            setOperation(event.target.value);
-            setSnapshotId(null);
-          }}
-        >
+        </Select>
+        <Select className="w-auto min-w-[200px]" aria-label="Набор сохранённых данных" value={operation} onChange={(event) => {
+          setOperation(event.target.value);
+          setSnapshotId(null);
+        }}>
           <option value="">Все наборы · последние 25 ответов</option>
           {query.data?.catalog.map((item) => (
             <option key={item.operation} value={item.operation}>
               {label[item.operation] ?? item.id}
             </option>
           ))}
-        </select>
-        <button
-          type="button"
-          className="btn"
-          disabled={pageId === undefined || query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          Обновить
-        </button>
+        </Select>
+        <Button disabled={pageId === undefined || query.isFetching} onClick={() => void query.refetch()}>Обновить</Button>
       </div>
       {pages.length === 0 && <p className="text-ink-2">Добавьте страницу OnlyFans, чтобы просматривать её сохранённые ответы.</p>}
       {query.isError && (
-        <p role="alert" className="notice notice-warning">Не удалось обновить данные. Повторите чтение; ниже остаётся предыдущий снимок, если он был загружен.</p>
+        <Notice tone="warning" role="alert">Не удалось обновить данные. Повторите чтение; ниже остаётся предыдущий снимок, если он был загружен.</Notice>
       )}
       {query.isLoading && <p className="text-ink-2">Читаем сохранённые данные…</p>}
       {query.data && !query.data.snapshots.length && (
@@ -120,9 +92,9 @@ export function OfapiStoredReads({
         </p>
       )}
       {!!query.data?.snapshots.length && (
-        <select
+        <Select
+          className="max-w-full"
           aria-label="Сохранённый ответ"
-          className="select max-w-full"
           value={snapshot?.id ?? ""}
           onChange={(event) => setSnapshotId(event.target.value)}
         >
@@ -131,7 +103,7 @@ export function OfapiStoredReads({
               {label[row.operation] ?? row.operation} · {formatDateTime(row.observedAt, { yearUnlessCurrent: true })} · {row.items.length} строк
             </option>
           ))}
-        </select>
+        </Select>
       )}
       {snapshot && (
         <>
@@ -160,9 +132,8 @@ export function OfapiStoredReads({
               Старая страница остаётся историей; отсутствие фана в частичном ответе не удаляет его из списка.
             </p>
           )}
-          <details className="help">
-            <summary>Подробнее</summary>
-            <div className="help-body max-w-none text-13">
+          <Disclosure summary="Подробнее">
+            <div className="sys-stack-8 text-13 text-ink-2">
               <p>
                 OnlyFansAPI · источник #{snapshot.observationId} · возраст {snapshot.ageSeconds} с · полнота{" "}
                 <span className="font-mono">{snapshot.coverage.state}</span>
@@ -175,9 +146,9 @@ export function OfapiStoredReads({
                   .join(" · ") || "без параметров"}
               </p>
             </div>
-          </details>
-          <div className="table-wrap">
-            <table className="data-table">
+          </Disclosure>
+          <div className="ui-table-wrap">
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>ID / имя</th>
@@ -194,14 +165,7 @@ export function OfapiStoredReads({
                     <tr key={`${value(row.nativeId)}:${index}`}>
                       <td className="align-top">
                         <span className="font-mono text-13">{value(row.nativeId)}</span>
-                        <span className="block">
-                          {value(
-                            row.listName ??
-                              row.name ??
-                              row.username ??
-                              row.text,
-                          )}
-                        </span>
+                        <span className="block">{value(row.listName ?? row.name ?? row.username ?? row.text)}</span>
                       </td>
                       <td className="align-top">
                         {value(row.listId)}
@@ -212,31 +176,13 @@ export function OfapiStoredReads({
                             : ""}
                       </td>
                       <td className="align-top md:max-w-[448px]">
-                        {typeof row.text === "string" && (
-                          <p className="whitespace-pre-wrap">
-                            {row.text.slice(0, 500)}
-                          </p>
-                        )}
-                        {Array.isArray(row.replies) &&
-                          row.replies.length > 0 && (
-                            <p>Вложенных ответов: {row.replies.length}</p>
-                          )}
-                        {Array.isArray(row.media) && row.media.length > 0 && (
-                          <p>Медиа: {row.media.length}</p>
-                        )}
-                        {Array.isArray(row.metrics) &&
-                          row.metrics.slice(0, 8).map((rawMetric, index) => {
-                            const metric = record(rawMetric);
-                            return (
-                              <p key={index}>
-                                {value(metric.path)}:{" "}
-                                {metric.valueMills !== null &&
-                                metric.valueMills !== undefined
-                                  ? spend(metric.valueMills)
-                                  : value(metric.value)}
-                              </p>
-                            );
-                          })}
+                        {typeof row.text === "string" && <p className="whitespace-pre-wrap">{row.text.slice(0, 500)}</p>}
+                        {Array.isArray(row.replies) && row.replies.length > 0 && <p>Вложенных ответов: {row.replies.length}</p>}
+                        {Array.isArray(row.media) && row.media.length > 0 && <p>Медиа: {row.media.length}</p>}
+                        {Array.isArray(row.metrics) && row.metrics.slice(0, 8).map((rawMetric, index) => {
+                          const metric = record(rawMetric);
+                          return <p key={index}>{value(metric.path)}: {metric.valueMills == null ? value(metric.value) : spend(metric.valueMills)}</p>;
+                        })}
                       </td>
                       <td className="align-top"><Labeled raw={row.contactability} labels={contactabilityLabels} /></td>
                       <td className="align-top">

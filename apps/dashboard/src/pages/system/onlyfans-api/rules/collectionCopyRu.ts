@@ -2,14 +2,14 @@
 // GET catalog; anything the server returns that has no entry falls back to
 // the server's own label so a new category never renders blank.
 
-export interface CategoryCopy {
+interface CategoryCopy {
   /** Row title. */
   label: string;
   /** One line: what the data is for. */
   why: string;
 }
 
-export const CATEGORY_COPY_RU: Record<string, CategoryCopy> = {
+const CATEGORY_COPY_RU: Record<string, CategoryCopy> = {
   core_messages: {
     label: "Сообщения",
     why: "Чат в десктопе, сообщения без ответа, история переписки",
@@ -91,13 +91,13 @@ export function noScheduledReadsNote(id: string) {
   };
 }
 
-export const CONSUMER_LABELS_RU: Record<string, string> = {
+const CONSUMER_LABELS_RU: Record<string, string> = {
   chatters: "Чаттеры",
   dashboard: "Дашборд",
   "Agent Read": "AI-агенты",
 };
 
-export const MODE_LABELS_RU: Record<string, string> = {
+const MODE_LABELS_RU: Record<string, string> = {
   off: "Выключено",
   on_demand: "По запросу",
   scheduled: "Расписание",
@@ -109,14 +109,14 @@ export const MODE_DESCRIPTIONS_RU: Record<string, string> = {
   scheduled: "Фоновый обход с интервалом и лимитом. Повторное включение продолжает с места остановки, пропущенное не догружается само.",
 };
 
-export const SOURCE_LABELS_RU: Record<string, string> = {
+const SOURCE_LABELS_RU: Record<string, string> = {
   page: "настройка страницы",
   default: "общая настройка",
   legacy_baseline: "прежняя конфигурация",
   default_off: "выключено по умолчанию",
 };
 
-export const JOB_STATE_LABELS_RU: Record<string, string> = {
+const JOB_STATE_LABELS_RU: Record<string, string> = {
   queued: "в очереди",
   running: "выполняется",
   paused: "пауза",
@@ -135,7 +135,7 @@ export const JOB_STATE_FILTER_OPTIONS_RU: ReadonlyArray<{ value: "" | "unfinishe
   { value: "completed", label: "Завершённые" },
 ];
 
-export const PREREQUISITE_LABELS_RU: Record<string, string> = {
+const PREREQUISITE_LABELS_RU: Record<string, string> = {
   "active OFAPI page binding": "страница подключена к OnlyFans API",
   "owned source and explicit upload approval": "свой файл и отдельное подтверждение загрузки",
   "explicit bounded file selection": "явный ограниченный список файлов",
@@ -146,7 +146,7 @@ export const PRICE_UNIT_LABELS_RU: Record<string, string> = {
   calls_and_bytes: "за запрос и объём файлов",
 };
 
-export const WEBHOOK_STATE_LABELS_RU: Record<string, string> = {
+const WEBHOOK_STATE_LABELS_RU: Record<string, string> = {
   stable: "работает",
   create_prepared: "создание подготовлено",
   create_dispatching: "создаётся у OnlyFans API",
@@ -191,7 +191,7 @@ export function webhookStateLabel(state: string | null) {
 }
 
 /** What a prepared webhook registration is about to do (server `operation`). */
-export const WEBHOOK_OPERATION_LABELS_RU: Record<string, string> = {
+const WEBHOOK_OPERATION_LABELS_RU: Record<string, string> = {
   create: "создание",
   update: "обновление",
 };

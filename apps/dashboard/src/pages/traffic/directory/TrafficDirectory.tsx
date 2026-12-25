@@ -3,8 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowUpRight } from "lucide-react";
 import { rememberTraffic } from "@/lib/trafficNavigation";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { ErrorState, LinkButton, Notice, TableSkeleton } from "@agency_hub_core/ui";
 import { SectionTabs } from "@/components/ui/SectionTabs";
 import { named } from "@/routes/screens/shared";
 import { ModelDirectory } from "./ModelDirectory";
@@ -88,13 +87,12 @@ export function TrafficDirectory() {
       {all ? <Suspense fallback={<TableSkeleton rows={8} columns={3} />}><TrafficSourcesPage /></Suspense> : (
         <div className="tc-shell" ref={container}>
           {pageCatalogState === "loading" ? <TableSkeleton rows={5} columns={3} />
-            : pageCatalogState === "error" ? <NoAnswerPanel retry={retryPageCatalog} />
-            : !models.length ? <div className="card"><Empty title="Нет доступных страниц" /></div>
+            : pageCatalogState === "error" ? <ErrorState onRetry={retryPageCatalog} />
+            : !models.length ? <div className="ui-card"><Empty title="Нет доступных страниц" /></div>
             : <>
-              {scope && !selected && <div className="tr-message">
-                <span>Для этой страницы нет статистики трафика. Выберите другую страницу.</span>
-                <Link to={directoryHref(params)}>Закрыть</Link>
-              </div>}
+              {scope && !selected && <Notice className="mb-3" action={<LinkButton size="sm" to={directoryHref(params)}>Закрыть</LinkButton>}>
+                Для этой страницы нет статистики трафика. Выберите другую страницу.
+              </Notice>}
               <ModelDirectory models={models} selected={selected} params={params} update={update}>
                 {report}
               </ModelDirectory>

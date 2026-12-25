@@ -1,8 +1,6 @@
 /**
- * The words and number formats of the Analytics page, in one place.
- *
- * Every map below is PRESENTATION ONLY: it names a value the server sends and
- * never decides anything. An unknown value falls back to the value itself
+ * The words of a page's capture: its planes, their states and what proves them.
+ * An unknown value falls back to the value itself
  * (underscores read as spaces), so a new status or plane is shown, not hidden.
  */
 

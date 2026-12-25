@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { ChevronDown, X } from "lucide-react";
+import { IconButton } from "@agency_hub_core/ui";
 import { DayTrend } from "./PartnerTrend";
 import { Amount, type ReportProps } from "./MetricStrip";
 import { readAt } from "./pageMetrics";
@@ -46,8 +47,7 @@ export function Trend({ field, data, params, update, point }: ReportProps) {
               {rows.map((entry) => <option value={entry.key} key={entry.key}>{entry.title}</option>)}
             </select>
           </label>
-          {chosen && <button type="button" aria-label="Показать все источники на графике"
-            onClick={() => update({ focus: null })}><X size={15} /></button>}
+          {chosen && <IconButton size="sm" icon={X} label="Показать все источники на графике" onClick={() => update({ focus: null })} />}
         </div>
         <span className="tf-chart-value" aria-live="polite" aria-atomic="true">
           <span className="sr-only">{chosen?.title ?? "Все источники"} · </span>

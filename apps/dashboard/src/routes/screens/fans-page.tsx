@@ -4,12 +4,11 @@
  * products package M (apps/workboard/src/screens/fans).
  */
 import type { ReactNode } from "react";
-import { Link, Route, useParams } from "react-router";
+import { Route, useParams } from "react-router";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { ScreenFallback } from "@/components/layout/ScreenFrame";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { pathSegment } from "@agency_hub_core/ui/path";
-import { Tabs } from "@agency_hub_core/ui";
+import { EmptyState, ErrorState, LinkButton, Tabs } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute, decodeRouteSegment } from "@/lib/navigation";
 import { named, Owner } from "./shared.js";
@@ -46,15 +45,17 @@ function FanslyPage({ children }: { children: ReactNode }) {
   const { findPageByLabel, pageCatalogState, retryPageCatalog } = useDashboardShell();
   const page = findPageByLabel(decodeRouteSegment(pageLabel));
   if (pageCatalogState === "loading") return <ScreenFallback />;
-  if (pageCatalogState === "error") return <NoAnswerPanel retry={retryPageCatalog} />;
-  if (!page) return <StatusPanel title="Такой страницы нет" description="Её нет среди доступных вам." action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
-  if (page.platform !== "fansly") return <StatusPanel title="Этот экран есть только у страниц Fansly" action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
+  if (pageCatalogState === "error") return <ErrorState onRetry={retryPageCatalog} />;
+  if (!page) return <EmptyState title="Такой страницы нет" action={<LinkButton size="sm" to="/settings/pages">Модели и страницы</LinkButton>}>
+    Её нет среди доступных вам.
+  </EmptyState>;
+  if (page.platform !== "fansly") return <EmptyState title="Этот экран есть только у страниц Fansly" action={<LinkButton size="sm" to="/settings/pages">Модели и страницы</LinkButton>} />;
   return (
     <>
       <PageHeader title={`${page.label} · Fansly`} actions={(
         <>
-          <Link className="btn" to={buildPageRoute(page.label)}>Обзор страницы</Link>
-          <Link className="btn" to={buildPageCollectionRoute(page.label)}>Сбор данных</Link>
+          <LinkButton to={buildPageRoute(page.label)}>Обзор страницы</LinkButton>
+          <LinkButton to={buildPageCollectionRoute(page.label)}>Сбор данных</LinkButton>
         </>
       )} />
       <Tabs label="Настройки страницы" className="hub-account-nav" items={[

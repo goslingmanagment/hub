@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 
-export type ConnectStepState = "done" | "current" | "locked";
+type ConnectStepState = "done" | "current" | "locked";
 
 const STEPS = ["Прокси", "Браузер на сервере", "Выходной IP", "Вход", "Страница"] as const;
 

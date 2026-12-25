@@ -2,7 +2,7 @@ import type { ConfigItem, ConfigViewResponse } from "@agency_hub_core/contracts"
 import { FEATURE_STATUS, type StatusWord } from "@agency_hub_core/ui/statusWords";
 import type { HubFeature } from "./featureCatalog.js";
 
-export type FeatureState = { kind: "on" | "off" | "limited" | "unknown" | "pending" | "unavailable"; label: string; detail: string };
+type FeatureState = { kind: "on" | "off" | "limited" | "unknown" | "pending" | "unavailable"; label: string; detail: string };
 
 /** This is configuration readiness, never usage, success or business impact. */
 export function featureState(feature: HubFeature, data: ConfigViewResponse): FeatureState {
@@ -53,7 +53,7 @@ function reportedValue(item: ConfigItem, expectedRoles: string[]): string | numb
  *  with the catalog's advice — then the advice speaks and the state becomes the
  *  second line. Never a claim about usage or business effect. The words are the
  *  dictionary's (`FEATURE_STATUS`). */
-export interface FeatureStatus { word: StatusWord; note: string | null }
+interface FeatureStatus { word: StatusWord; note: string | null }
 
 /** The advice in short, at the head of the opened row. */
 export const FEATURE_ADVICE_SHORT: Record<HubFeature["advice"], string> = {

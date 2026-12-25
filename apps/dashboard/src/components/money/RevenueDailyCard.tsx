@@ -3,17 +3,14 @@ import { Link } from "react-router";
 import { addDays, moscowDayStart } from "@agency_hub_core/look/moscow";
 import { dailyPace, dailyPoints, monthlyPoints } from "@/lib/revenueSeries";
 import { useRevenueChart, useRevenueChartComparison } from "@/api/overview";
+import { Delta, QueryNotice, Segmented, Skeleton } from "@agency_hub_core/ui";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { RevenueLineChart, dayChange, type RevenueGoal, type RevenueLinePoint } from "@agency_hub_core/ui/console/charts/RevenueLineChart";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { formatBusinessDateMonth, formatBusinessDateShort, formatMills, formatWindowRange, monthEnd } from "@agency_hub_core/look/format";
-import { PERIOD_LABELS } from "@/lib/overviewNavigation";
 import type { PeriodOption } from "@agency_hub_core/ui/periodStore";
+import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 import { businessDayOf, mainRevenueWindow, revenueComparisonRange, type RevenueWindow } from "@/lib/revenueWindow";
 
 const historyMonth = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -133,7 +130,7 @@ export function RevenueDailyCard({
   const deltaPct = comparison?.deltaPct;
   const heading = (
     <div className="revenue-title">
-      <h2 className="card-title" title={primary ? "Доход всех страниц после комиссии площадок" : undefined}>{title}</h2>
+      <h2 className="ui-card__title" title={primary ? "Доход всех страниц после комиссии площадок" : undefined}>{title}</h2>
       {scopeNote && <span>{scopeNote}</span>}
     </div>
   );
@@ -145,15 +142,15 @@ export function RevenueDailyCard({
   );
   const summary = compared && comparison && pace.delta != null ? (
     <div className="trend-summary">
-      Изменение среднего <MoneyDelta mills={pace.delta} pct={pace.pct} />
+      Изменение среднего <Delta mills={pace.delta} pct={pace.pct} />
     </div>
   ) : null;
 
   const change = (
     <>
-      <MoneyDelta mills={delta} pct={deltaPct} />
+      <Delta mills={delta} pct={deltaPct} />
       {comparison?.netEarningsMills === 0 && delta != null && delta > 0 && deltaPct == null && (
-        <span className="delta-pct"> (рост с нуля)</span>
+        <span className="ui-delta__pct"> (рост с нуля)</span>
       )}
     </>
   );
@@ -174,7 +171,7 @@ export function RevenueDailyCard({
   );
 
   const chart = (
-    <section ref={card} className="card revenue-card" data-primary={primary} aria-label={title}>
+    <section ref={card} className="ui-card revenue-card" data-primary={primary} aria-label={title}>
       {compared ? (
         <>
           <div className="revenue-chart-head">
@@ -212,16 +209,16 @@ export function RevenueDailyCard({
           {todayBody}
           <div className="revenue-today-foot">
             <span>Сегодняшний день ещё идёт</span>
-            {onShowWeek && <button type="button" className="link" onClick={onShowWeek}>Динамика за неделю</button>}
+            {onShowWeek && <button type="button" className="ui-link" onClick={onShowWeek}>Динамика за неделю</button>}
           </div>
         </div>
       ) : (
         <>
-          <QueryNotice error={daily.isError} stale={Boolean(daily.data)} retry={daily.refetch} at={daily.dataUpdatedAt} />
+          <QueryNotice error={daily.isError} stale={Boolean(daily.data)} retry={daily.refetch} at={daily.dataUpdatedAt} className="mb-3" />
           {!ready || daily.isLoading ? (
-            <div role="status" className="trend-loading"><span className="sr-only">Загружаем график…</span><Skeleton width="100%" className="h-full" /></div>
+            <div role="status" className="trend-loading"><span className="sr-only">Загружаем график…</span><Skeleton height="100%" /></div>
           ) : series && points.length === 0 ? (
-            <p className="empty-text py-8 text-center">За этот период операций нет.</p>
+            <p className="py-9 text-center text-14 text-ink-2">За этот период операций нет.</p>
           ) : series ? (
             <div aria-busy={daily.isFetching || previous.isFetching} className={daily.isPlaceholderData ? "is-refreshing" : undefined}>
               <div className="trend-plot">
@@ -240,7 +237,7 @@ export function RevenueDailyCard({
               </div>
               {compared && previous.isError && (
                 <p className="mt-2 text-13 text-ink-2">
-                  Не удалось обновить график за прошлый период. <button type="button" className="link" onClick={() => void previous.refetch()}>Повторить</button>
+                  Не удалось обновить график за прошлый период. <button type="button" className="ui-link" onClick={() => void previous.refetch()}>Повторить</button>
                 </p>
               )}
               <div className="revenue-foot">

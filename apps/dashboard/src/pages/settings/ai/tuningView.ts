@@ -25,7 +25,7 @@ export function tuningFeatureName(feature: AiSettingsFeature): string {
   return featureLabel(feature);
 }
 
-export const EFFORT_WORDS: Readonly<Record<(typeof AI_SETTINGS_EFFORTS)[number], string>> = {
+const EFFORT_WORDS: Readonly<Record<(typeof AI_SETTINGS_EFFORTS)[number], string>> = {
   off: "Без размышлений",
   low: "Низкое",
   medium: "Среднее",
@@ -84,7 +84,7 @@ export function valueWord(kind: TuningKind, value: string | number): string {
   return String(value);
 }
 
-export interface TuningKey {
+interface TuningKey {
   item: ConfigItem | undefined;
   /** The parsed object, or null when it does not parse or is missing. */
   values: Partial<Record<AiSettingsFeature, string | number>> | null;

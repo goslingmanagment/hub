@@ -1,17 +1,16 @@
 import { FileQuestion, LockKeyhole } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import { Link } from "react-router";
 import { useAuthMe } from "@/api/auth";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { LinkButton, TableSkeleton } from "@agency_hub_core/ui";
 
 function Unavailable({ forbidden = false }: { forbidden?: boolean }) {
   const Icon = forbidden ? LockKeyhole : FileQuestion;
   return (
-    <section className="card hub-unavailable">
+    <section className="ui-card hub-unavailable">
       <span className="hub-glyph"><Icon size={24} aria-hidden /></span>
-      <h1 className="page-title">{forbidden ? "Нет доступа" : "Такой страницы нет"}</h1>
+      <h1>{forbidden ? "Нет доступа" : "Такой страницы нет"}</h1>
       <p>{forbidden ? "Этот экран доступен только владельцу." : "Возможно, ссылка устарела или в ней опечатка."}</p>
-      <Link to="/" className="btn btn-primary">На главную</Link>
+      <LinkButton variant="primary" to="/">На главную</LinkButton>
     </section>
   );
 }

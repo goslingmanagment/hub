@@ -1,0 +1,57 @@
+/* One legend and one tooltip for every chart. */
+@layer components {
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ui-text-2);
+  }
+  .chart-legend-item { display: inline-flex; align-items: center; gap: 8px; }
+  .chart-legend-total { font-weight: 500; color: var(--ui-text); font-variant-numeric: tabular-nums; }
+  .chart-legend-swatch {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    border-radius: 3px;
+  }
+  .chart-tooltip {
+    min-width: 196px;
+    max-width: 320px;
+    padding: 8px 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    background: var(--ui-raised);
+    box-shadow: var(--ui-shadow-float);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ui-text-2);
+  }
+  .chart-tooltip-label {
+    margin-bottom: 4px;
+    font-weight: 500;
+    color: var(--ui-text);
+  }
+  .chart-tooltip-row {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .chart-tooltip-key { width: 12px; height: 2px; border-radius: 1px; }
+  .chart-tooltip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chart-tooltip-value {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--ui-text);
+  }
+  .chart-tooltip-total {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--ui-line-soft);
+  }
+  .chart-tooltip-note { margin-top: 4px; color: var(--ui-text-3); }
+}

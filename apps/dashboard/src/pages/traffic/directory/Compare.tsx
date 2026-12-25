@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Search as SearchIcon, X } from "lucide-react";
+import { Button, IconButton } from "@agency_hub_core/ui";
 import { addDays } from "@agency_hub_core/look/moscow";
 import { dayMonth } from "../trafficDays";
 import { Search } from "./Period";
@@ -143,10 +144,9 @@ export function Compare(props: ReportProps) {
         {search || query ? <div className="tf-search" ref={input}
           onKeyDown={(event) => { if (event.key === "Escape") closeSearch(); }}>
           <Search initial={query} label={title} onChange={(q) => update({ q, open: null })} />
-          {!query && <button type="button" className="tf-find" aria-label="Закрыть поиск"
-            onClick={closeSearch}><X size={15} /></button>}
-        </div> : <button type="button" className="tf-find" aria-label="Поиск по источникам"
-          onClick={() => setSearch(true)}><SearchIcon size={16} aria-hidden /><span>Поиск</span></button>}
+          {!query && <IconButton size="sm" icon={X} label="Закрыть поиск" onClick={closeSearch} />}
+        </div> : <Button variant="ghost" size="sm" icon={SearchIcon} aria-label="Поиск по источникам"
+          onClick={() => setSearch(true)}><span>Поиск</span></Button>}
       </div>
       {!list.length ? <Empty title="Источников не найдено" reset={reset} /> : <>
         <div className="tf-grid tf-columns">

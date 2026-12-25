@@ -4,21 +4,18 @@ import { Link, useLocation } from "react-router";
 import { sumMills } from "@agency_hub_core/shared";
 
 import type { MoneyRevenueMixResponse, RevenueDailyResponse } from "@agency_hub_core/contracts";
+import { Button, EmptyState, ErrorState, Pagination, Skeleton, SkeletonText } from "@agency_hub_core/ui";
 import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatCount, formatDateTime, formatMills, formatSignedMills } from "@agency_hub_core/look/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
 
 import { safeOffset } from "./audience-model.js";
 import { modeText, periodBars, useWindowDays } from "./CreatorStatsPanels.js";
-import { CheckWord, RefundLine } from "./StatsCheck.js";
-import { Parts, StatsCard, StatsEmpty } from "./StatsCard.js";
+import { CheckWord, EarningsFigures, RefundLine, SalesLine } from "./StatsCheck.js";
+import { StatsCard } from "./StatsCard.js";
 import {
   OTHER_KEY,
   REFUND_KEY,
@@ -33,7 +30,6 @@ import {
   coveredFrom,
   formatMonth,
   formatStatsDayYear,
-  headline,
   revenueTypeColor,
   revenueTypeLabel,
   seriesTotal,
@@ -51,11 +47,6 @@ function hubRoute(pageLabel: string, from: string | null, to: string | null, bac
   return buildRevenueTransactionsRoute({ pageLabel, from, to, backTo });
 }
 
-/** «продажи $1,200.00 · возвраты −$20.00», each part whole on its line. */
-function SalesLine({ sales, refunds }: { sales: bigint | number; refunds: bigint | number }) {
-  return <Parts parts={[`продажи ${formatMills(sales)}`, `возвраты −${formatMills(refunds)}`]} />;
-}
-
 /**
  * The four tiles of «Доход Fansly», and the refunds' line under them. Fansly's
  * income is after refunds; the check is of sales. A tile whose query did not
@@ -64,9 +55,6 @@ function SalesLine({ sales, refunds }: { sales: bigint | number; refunds: bigint
 export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; view: StatsCheckView; pageLabel: string }) {
   const location = useLocation();
   const { money, hub, check, refunds, range } = view;
-  const previous = headline(stats).earnings?.previous ?? null;
-  const delta = money !== null && previous !== null && range?.clippedFrom === null ? sumMills([money.earnings, -previous]) : null;
-  const pct = delta !== null && previous ? (Number(delta) / Math.abs(previous)) * 100 : null;
   const window = hub.data?.platformWindows[0];
   const backTo = `${location.pathname}${location.search}`;
   const reversals = hub.data?.reversals;
@@ -75,22 +63,17 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
   return (
     <div className="stats-money-block">
       <div className="stat-grid stats-strip">
-        <div className="stat">
-          <p className="stat-label">Доход Fansly</p>
-          <p className="stat-value">{money === null ? "—" : formatMills(money.earnings)}</p>
-          <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
-          {money !== null && money.refundedNet > 0n && <p className="stat-meta stats-meta-quiet"><SalesLine sales={money.salesNet} refunds={money.refundedNet} /></p>}
-        </div>
+        <div className="stat"><EarningsFigures stats={stats} view={view} /></div>
         {hub.data && !hub.isError ? (
           <Link className="stat" to={hubRoute(pageLabel, window?.from ?? null, window?.to ?? null, backTo)}>
             <p className="stat-label">По операциям Hub <ArrowUpRight size={14} className="inline" aria-hidden /></p>
             <p className="stat-value">{formatMills(hub.data.totalNetMills)}</p>
             <div className="stat-meta"><CheckWord check={check} /></div>
             {reversals && hubRefunds && (
-              <p className="stat-meta stats-meta-quiet"><SalesLine sales={reversals.salesNetMills} refunds={-reversals.reversalNetMills} /></p>
+              <p className="stat-meta"><SalesLine sales={reversals.salesNetMills} refunds={-reversals.reversalNetMills} /></p>
             )}
             {range?.clippedFrom && (
-              <p className="stat-meta stats-meta-quiet">
+              <p className="stat-meta">
                 сверка с {formatStatsDayYear(range.clippedFrom)}: раньше Hub доход Fansly не собирал
               </p>
             )}
@@ -103,7 +86,7 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
                 <p className="stat-value">—</p>
                 <p className="stat-meta">
                   Hub не ответил{" "}
-                  <button type="button" className="link" onClick={() => void hub.refetch()}>Повторить</button>
+                  <button type="button" className="ui-link" onClick={() => void hub.refetch()}>Повторить</button>
                 </p>
               </>
             ) : range === null ? (
@@ -113,7 +96,7 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
               </>
             ) : (
               <>
-                <p className="stat-value"><Skeleton width={140} className="stats-skeleton-value" /></p>
+                <p className="stat-value"><Skeleton width={140} height={28} /></p>
                 <p className="stat-meta"><Skeleton width={90} /></p>
               </>
             )}
@@ -122,12 +105,12 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
         <div className="stat">
           <p className="stat-label">До комиссии</p>
           <p className="stat-value">{money?.salesGross == null ? "—" : formatMills(money.salesGross)}</p>
-          <p className="stat-meta stats-meta-quiet">{money !== null && money.refunds > 0 ? "продажи, до возвратов" : "по данным Fansly"}</p>
+          <p className="stat-meta">{money !== null && money.refunds > 0 ? "продажи, до возвратов" : "по данным Fansly"}</p>
         </div>
         <div className="stat">
           <p className="stat-label">Покупок</p>
           <p className="stat-value">{money === null || money.rows === 0 ? "—" : formatCount(money.purchases)}</p>
-          <p className="stat-meta stats-meta-quiet">{money !== null && money.refunds > 0 ? `возвратов — ${formatCount(money.refunds)}` : "возвратов нет"}</p>
+          <p className="stat-meta">{money !== null && money.refunds > 0 ? `возвратов — ${formatCount(money.refunds)}` : "возвратов нет"}</p>
         </div>
       </div>
       {refunds !== null && <RefundLine refunds={refunds} pageLabel={pageLabel} />}
@@ -167,19 +150,17 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
 
   return (
     <StatsCard
-      wide
       id="stats-income-days"
       title={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
       description={withRefunds ? "После комиссии, по видам дохода Fansly. Возвраты — вниз." : "После комиссии, по видам дохода Fansly."}
     >
       {stats.revenue.length === 0 ? (
-        <StatsEmpty>На {pageLabel} за {periodText} Fansly дохода не прислал.</StatsEmpty>
+        <EmptyState title={`На ${pageLabel} за ${periodText} Fansly дохода не прислал.`} />
       ) : (
         <>
           <div className="stats-income-detail">
-            <div className="card-body">
+            <div className="ui-card__body">
               <StackedBarChart
-                title=""
                 data={barRows(bars.rows)}
                 xKey="bucketStart"
                 series={legend}
@@ -194,15 +175,15 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                 height={280}
               />
             </div>
-            <div className="table-wrap stats-income-types">
-              <table className="data-table">
+            <div className="ui-table-wrap stats-income-types">
+              <table className="ui-table">
                 <thead>
                   <tr>
                     <th scope="col">Вид дохода</th>
-                    <th scope="col" className="num">Покупок</th>
-                    <th scope="col" className="num">До комиссии</th>
-                    <th scope="col" className="num">После комиссии</th>
-                    {withRefunds && <th scope="col" className="num stats-col-wide">Возвратов</th>}
+                    <th scope="col" className="ui-table__num">Покупок</th>
+                    <th scope="col" className="ui-table__num">До комиссии</th>
+                    <th scope="col" className="ui-table__num">После комиссии</th>
+                    {withRefunds && <th scope="col" className="ui-table__num stats-col-wide">Возвратов</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -214,10 +195,10 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                           {revenueTypeLabel(row.label)}
                         </span>
                       </td>
-                      <td className="num">{formatCount(row.transactions)}</td>
-                      <td className="num muted">{row.gross === null ? "—" : formatMills(row.gross)}</td>
-                      <td className="num">{formatMills(row.net)}</td>
-                      {withRefunds && <td className="num muted stats-col-wide">—</td>}
+                      <td className="ui-table__num">{formatCount(row.transactions)}</td>
+                      <td className="ui-table__num ui-table__muted">{row.gross === null ? "—" : formatMills(row.gross)}</td>
+                      <td className="ui-table__num">{formatMills(row.net)}</td>
+                      {withRefunds && <td className="ui-table__num ui-table__muted stats-col-wide">—</td>}
                     </tr>
                   ))}
                   {withRefunds && money !== null && (
@@ -228,30 +209,30 @@ export function RevenueByDayPanel({ stats, money, pageLabel, periodText }: {
                           Возвраты
                         </span>
                       </td>
-                      <td className="num muted">—</td>
-                      <td className="num muted">{money.refundedGrossKnown && refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
-                      <td className="num">−{formatMills(money.refundedNet)}</td>
-                      <td className="num stats-col-wide">{formatCount(money.refunds)}</td>
+                      <td className="ui-table__num ui-table__muted">—</td>
+                      <td className="ui-table__num ui-table__muted">{money.refundedGrossKnown && refundedGross > 0n ? `−${formatMills(refundedGross)}` : "—"}</td>
+                      <td className="ui-table__num">−{formatMills(money.refundedNet)}</td>
+                      <td className="ui-table__num stats-col-wide">{formatCount(money.refunds)}</td>
                     </tr>
                   )}
                   {money !== null && (
                     <tr className="row-total">
                       <td>Итого</td>
-                      <td className="num">{formatCount(money.purchases)}</td>
-                      <td className="num">
+                      <td className="ui-table__num">{formatCount(money.purchases)}</td>
+                      <td className="ui-table__num">
                         {salesGross !== null && (money.refunds === 0 || money.refundedGrossKnown)
                           ? formatMills(sumMills([salesGross, -refundedGross]))
                           : "—"}
                       </td>
-                      <td className="num">{formatMills(money.earnings)}</td>
-                      {withRefunds && <td className="num stats-col-wide">{money.refunds > 0 ? formatCount(money.refunds) : "—"}</td>}
+                      <td className="ui-table__num">{formatMills(money.earnings)}</td>
+                      {withRefunds && <td className="ui-table__num stats-col-wide">{money.refunds > 0 ? formatCount(money.refunds) : "—"}</td>}
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
           </div>
-          <div className="card-body">
+          <div className="ui-card__body">
             <ChartTable
               caption={`Доход по ${bars.mode.kind === "week" ? "неделям" : "дням"}`}
               rows={bars.rows}
@@ -300,42 +281,41 @@ export function MismatchPanel({ check, pageLabel, today, hubDays }: {
   const page = days.slice(start, start + MISMATCH_PAGE);
   return (
     <StatsCard
-      wide
       id="stats-mismatch"
       title="Где расходится"
       description="Дни, где продажи по данным Fansly и по операциям Hub не совпали. Возвраты не в счёт. Новые сверху."
       footer={days.length > MISMATCH_PAGE ? <Pagination offset={start} limit={MISMATCH_PAGE} total={days.length} onPageChange={setOffset} /> : undefined}
     >
       {check.days === null ? (
-        <div className="empty stats-empty">
-          <p className="empty-text">Не удалось получить разбивку по дням.</p>
-          <div className="empty-actions"><button type="button" className="btn btn-sm" onClick={() => void hubDays.refetch()}>Повторить</button></div>
-        </div>
+        <EmptyState
+          title="Не удалось получить разбивку по дням."
+          action={<Button size="sm" onClick={() => void hubDays.refetch()}>Повторить</Button>}
+        />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
                 <th scope="col">День</th>
-                <th scope="col" className="num">Продажи по Fansly</th>
-                <th scope="col" className="num">Продажи по Hub</th>
-                <th scope="col" className="num">Разница</th>
+                <th scope="col" className="ui-table__num">Продажи по Fansly</th>
+                <th scope="col" className="ui-table__num">Продажи по Hub</th>
+                <th scope="col" className="ui-table__num">Разница</th>
               </tr>
             </thead>
             <tbody>
               {page.map((day) => (
                 <tr key={day.day}>
-                  <td>{formatStatsDayYear(day.day)}{day.day === today && <span className="muted"> · день идёт</span>}</td>
-                  <td className="num">{formatMills(day.fansly)}</td>
-                  <td className="num">
+                  <td>{formatStatsDayYear(day.day)}{day.day === today && <span className="ui-table__muted"> · день идёт</span>}</td>
+                  <td className="ui-table__num">{formatMills(day.fansly)}</td>
+                  <td className="ui-table__num">
                     <Link
-                      className="stats-quiet-link"
+                      className="money-link"
                       to={hubRoute(pageLabel, `${day.day}T00:00:00.000Z`, `${shiftDay(day.day, 1)}T00:00:00.000Z`, backTo)}
                     >
                       {formatMills(day.hub)}
                     </Link>
                   </td>
-                  <td className="num">{formatSignedMills(day.difference)}</td>
+                  <td className="ui-table__num">{formatSignedMills(day.difference)}</td>
                 </tr>
               ))}
             </tbody>
@@ -371,13 +351,12 @@ export function MonthsPanel({ months, pageLabel }: { months: Query<MoneyRevenueM
     || (month.year === now.getUTCFullYear() && month.month === now.getUTCMonth() + 1);
   return (
     <StatsCard
-      wide
       id="stats-months"
       title="Итоги по месяцам"
       description="Из выписок Fansly. Не зависят от выбранного периода."
-      measure={newest ? <span className="stats-card-note">Обновлено {formatDateTime(newest)}</span> : undefined}
+      measure={newest ? <span className="text-ink-3">Обновлено {formatDateTime(newest)}</span> : undefined}
       footer={rollup ? (
-        <div className="card-footer stats-rollup">
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
           <span>{rollupTitle(rollup)}, скользящий итог — не складывается с месяцами:</span>
           <span className="tabular-nums">
             до комиссии {moneyOrDash(rollup.totalGrossMills)}, после комиссии{" "}
@@ -387,27 +366,27 @@ export function MonthsPanel({ months, pageLabel }: { months: Query<MoneyRevenueM
       ) : undefined}
     >
       {months.data === undefined ? (
-        months.isError ? <NoAnswerPanel retry={() => months.refetch()} /> : (
-          <div className="card-body"><Skeleton width="60%" /><div className="mt-3"><Skeleton width="50%" /></div><div className="mt-3"><Skeleton width="55%" /></div></div>
+        months.isError ? <ErrorState onRetry={() => months.refetch()} /> : (
+          <div className="ui-card__body"><SkeletonText /></div>
         )
       ) : real.length === 0 ? (
-        <StatsEmpty>Для {pageLabel} итоги по месяцам ещё не собраны.</StatsEmpty>
+        <EmptyState title={`Для ${pageLabel} итоги по месяцам ещё не собраны.`} />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
                 <th scope="col">Месяц</th>
-                <th scope="col" className="num">До комиссии</th>
-                <th scope="col" className="num">После комиссии</th>
+                <th scope="col" className="ui-table__num">До комиссии</th>
+                <th scope="col" className="ui-table__num">После комиссии</th>
               </tr>
             </thead>
             <tbody>
               {real.map((month) => (
                 <tr key={`${month.year}-${month.month}`}>
-                  <td>{formatMonth(month.year, month.month)}{going(month) && <span className="muted">, месяц идёт</span>}</td>
-                  <td className="num muted">{moneyOrDash(month.totalGrossMills)}</td>
-                  <td className="num">{moneyOrDash(month.totalNetMills)}</td>
+                  <td>{formatMonth(month.year, month.month)}{going(month) && <span className="ui-table__muted">, месяц идёт</span>}</td>
+                  <td className="ui-table__num ui-table__muted">{moneyOrDash(month.totalGrossMills)}</td>
+                  <td className="ui-table__num">{moneyOrDash(month.totalNetMills)}</td>
                 </tr>
               ))}
             </tbody>

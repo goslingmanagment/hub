@@ -1,19 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { platformWord } from "@agency_hub_core/look";
 import { Confirm, toast } from "@agency_hub_core/ui";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useAssignPage, useUnassignPage, type AdminPage } from "./data";
 
 /**
- * Opening and removing a person's pages, the same in the matrix and in a
- * person's panel. Each page is the console's own request (`adminAssignPage`,
- * `adminUnassignPage`, PersonPage.tsx:319-340) with its toasts. Opening one page
- * goes at once, as the console's «Назначить» did. Removing always asks first
- * (spec §6: «Снять» had no question), and so does a whole model: several
- * pages, one request each, in order, stopping at the first refusal — never
- * repeated by itself. A page opened by one press says so in a toast and its
- * cell glows for a moment; taking it back is «Снять» with its question, as
- * every removal (no «Отменить» in the toast: that would remove unasked).
+ * Opening and removing a person's pages, one request each (`adminAssignPage`, `adminUnassignPage`). One page opens at
+ * once and says so in a toast. Removing always asks first, and so does a whole model: its pages go one after another
+ * and stop at the first refusal, never repeated by themselves. The toast has no «Отменить»: it would remove unasked.
  */
 
 interface Person {
@@ -37,15 +31,13 @@ function pagesWord(count: number): string {
   return `${count} ${ruPlural(count, "страницу", "страницы", "страниц")}`;
 }
 
-export interface PageAccess {
+interface PageAccess {
   /** One page of one person: open at once, or ask before removing. */
   toggle: (person: Person, page: AdminPage, has: boolean) => void;
   /** A whole model: open the missing pages, or remove them all when every one is open. Always asks. */
   toggleModel: (person: Person, model: { modelName: string; pages: readonly AdminPage[] }, assigned: ReadonlySet<string>) => void;
   /** A request of this person and page is on its way. */
   busy: (personId: number, pageLabel: string) => boolean;
-  /** This person's page changed a moment ago: its cell glows. */
-  recent: (personId: number, pageLabel: string) => boolean;
   /** The question, when one is open: render it once. */
   dialog: ReactNode;
 }
@@ -57,18 +49,7 @@ export function usePageAccess(onChanged?: () => void): PageAccess {
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [glowing, setGlowing] = useState<ReadonlySet<string>>(new Set());
-  const glowTimer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (glowTimer.current !== null) window.clearTimeout(glowTimer.current);
-  }, []);
   const key = (personId: number, pageLabel: string) => `${personId}\u0000${pageLabel}`;
-
-  function glow(change: Change) {
-    setGlowing(new Set([...change.add, ...change.remove].map((page) => key(change.person.id, page.label))));
-    if (glowTimer.current !== null) window.clearTimeout(glowTimer.current);
-    glowTimer.current = window.setTimeout(() => setGlowing(new Set()), 1600);
-  }
 
   /** The change, one request after another; the first refusal stops the rest. Returns what was not done. */
   async function run(change: Change): Promise<string | null> {
@@ -97,7 +78,6 @@ export function usePageAccess(onChanged?: () => void): PageAccess {
   }
 
   function said(change: Change) {
-    glow(change);
     const one = change.add[0] ?? change.remove[0];
     if (change.add.length + change.remove.length === 1 && one) {
       toast.success(change.add.length === 1 ? `Страница ${one.label} назначена ${change.person.username}` : `Страница ${one.label} снята с ${change.person.username}`);
@@ -117,11 +97,8 @@ export function usePageAccess(onChanged?: () => void): PageAccess {
     }
     const change = { person, add: [page], remove: [] };
     void run(change).then((failed) => {
-      if (failed !== null) {
-        toast.error(failed);
-        return;
-      }
-      said(change);
+      if (failed === null) said(change);
+      else toast.error(failed);
     });
   };
 
@@ -189,7 +166,6 @@ export function usePageAccess(onChanged?: () => void): PageAccess {
     toggle,
     toggleModel,
     busy: (personId, pageLabel) => running.has(key(personId, pageLabel)),
-    recent: (personId, pageLabel) => glowing.has(key(personId, pageLabel)),
     dialog,
   };
 }

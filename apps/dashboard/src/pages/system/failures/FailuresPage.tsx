@@ -1,29 +1,22 @@
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Power } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useNotificationIncidents } from "@/api/adminNotifications";
 import { usePageFilter } from "@/components/layout/usePageFilter";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Badge, Button, Card, Disclosure, EmptyState, ErrorState, LinkButton, Menu, Pagination, QueryNotice, Segmented, Select, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { deliveryWord, FAILURE_KIND_GROUPS, failureKindLabel, failureWords, isOfapiOffFailure } from "@/lib/failures";
 import { buildPageRoute } from "@/lib/navigation";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/rowClick";
 import { FAILURE_CLOSED } from "@agency_hub_core/ui/statusWords";
 import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 import { freshOf, OfapiUnknownNotice, useOfapi, WhenCell } from "../shared.js";
 import { CloseFailureDialog } from "./CloseFailureDialog.js";
-import { FailureDrawer } from "./FailureDrawer.js";
+import { FailureDot, FailureDrawer } from "./FailureDrawer.js";
 
 const LIMIT = 50;
 /** The same open incidents used for last signal times in «Ждут вас». */
@@ -36,15 +29,9 @@ function statusOf(search: URLSearchParams): StatusFilter {
   return value === "resolved" || value === "all" ? value : "open";
 }
 
-function FailureDot({ item, off }: { item: NotificationsIncidentItem; off: boolean }) {
-  if (item.status !== "open") return null;
-  const tone = off ? "status-dot-off" : item.kind === "ofapi_platform_notice" ? "status-dot-warn" : "status-dot-error";
-  return <span className={`status-dot ${tone}`} aria-hidden="true" />;
-}
-
 function DeliveryCell({ item }: { item: NotificationsIncidentItem }) {
   const word = deliveryWord(item);
-  if (word.look === "warning") return <span className="badge badge-bare badge-warning">{word.text}</span>;
+  if (word.look === "warning") return <Badge tone="warning" bare>{word.text}</Badge>;
   return <span className={word.look === "quiet" ? "text-ink-2" : undefined}>{word.text}</span>;
 }
 
@@ -58,8 +45,8 @@ function FailureRows({ items, off, onOpen, onClose, closing }: {
 }) {
   const navigate = useNavigate();
   return (
-    <div className="table-wrap">
-      <table className="data-table sys-failures">
+    <div className="ui-table-wrap">
+      <table className="ui-table sys-failures">
         <thead>
           <tr>
             <th>Сбой</th>
@@ -80,16 +67,15 @@ function FailureRows({ items, off, onOpen, onClose, closing }: {
               <tr
                 key={item.id}
                 className="sys-click-row"
-                data-failure={item.id}
                 onClick={(event) => {
                   if (isPlainRowClick(event)) onOpen(item);
                 }}
               >
                 <td className="sys-failure-cell">
                   <span className="sys-failure-title">
-                    <FailureDot item={item} off={off} />
+                    {open && <FailureDot item={item} off={off} />}
                     <button type="button" className="sys-row-link" onClick={() => onOpen(item)}>{words.title}</button>
-                    {!open && <span className="badge badge-off">{FAILURE_CLOSED.word}</span>}
+                    {!open && <StatusBadge status={FAILURE_CLOSED} />}
                   </span>
                   <span className="cell-second sys-clamp">{second}</span>
                   {item.stream && <span className="cell-second">поток: {syncStreamLabel(item.stream)}</span>}
@@ -109,11 +95,11 @@ function FailureRows({ items, off, onOpen, onClose, closing }: {
                 <td className="sys-actions">
                   <div className="sys-actions-inner">
                     {fix
-                      ? <Link to={fix.to} className="btn btn-sm sys-fix-btn">{fix.label}</Link>
+                      ? <LinkButton size="sm" className="sys-fix-btn" to={fix.to}>{fix.label}</LinkButton>
                       : open && !off && (
-                        <button type="button" className="btn btn-sm" disabled={closing} onClick={() => onClose(item)}>Закрыть сбой</button>
+                        <Button size="sm" disabled={closing} onClick={() => onClose(item)}>Закрыть сбой</Button>
                       )}
-                    <RowMenu
+                    <Menu
                       label={`Ещё: ${words.title}`}
                       items={[
                         { label: "Подробнее", onSelect: () => onOpen(item) },
@@ -186,7 +172,6 @@ export function FailuresPage() {
   if (status === "open" && !kind) {
     for (const item of main) openKinds.set(item.kind, (openKinds.get(item.kind) ?? 0) + 1);
   }
-  const stale = list.isError && list.data !== undefined;
   const open = (item: NotificationsIncidentItem) => change({ failure: String(item.id) });
 
   return (
@@ -195,7 +180,7 @@ export function FailuresPage() {
       <OfapiUnknownNotice ofapi={ofapi} />
 
       <div className="space-y-3 hub-failure-controls">
-        <div className="table-toolbar sys-toolbar hub-filters" ref={filters}>
+        <div className="hub-filters justify-between" ref={filters}>
           <Segmented
             label="Какие сбои"
             value={status}
@@ -206,9 +191,9 @@ export function FailuresPage() {
               { value: "all", label: "Все" },
             ]}
           />
-          <select
+          <Select
+            className="sys-select"
             aria-label="Вид сбоя"
-            className="select sys-select"
             value={kind ?? ""}
             onChange={(event) => refilter({ kind: event.target.value || null })}
           >
@@ -218,7 +203,7 @@ export function FailuresPage() {
                 {group.kinds.map((value) => <option key={value} value={value}>{failureKindLabel(value)}</option>)}
               </optgroup>
             ))}
-          </select>
+          </Select>
         </div>
         {(kind || openKinds.size > 1) && (
           <div className="hub-kind-row">
@@ -239,92 +224,79 @@ export function FailuresPage() {
             {elsewhere && elsewhere.count > 0 && (
               <> В других местах открыто ещё {elsewhere.count}{elsewhere.global > 0 ? `, из них ${elsewhere.global} всей системы` : ""}.</>
             )}{" "}
-            <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
+            <button type="button" className="ui-link" onClick={() => filter.select(null)}>Показать все страницы</button>
           </p>
         )}
       </div>
 
-      {stale && (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void list.refetch()}>Повторить</button>}>
-          {staleDataText(list.dataUpdatedAt)}
-        </Notice>
-      )}
+      <QueryNotice error={list.isError && list.data !== undefined} stale retry={list.refetch} at={list.dataUpdatedAt} />
 
-      {list.isLoading && !list.data ? (
-        <div className="card"><TableSkeleton rows={5} columns={5} /></div>
-      ) : !list.data ? (
-        <div className="card"><NoAnswerPanel retry={list.refetch} /></div>
+      {!list.data ? (
+        <Card padding="none">
+          {list.isLoading ? <TableSkeleton rows={5} columns={5} /> : <ErrorState onRetry={list.refetch} />}
+        </Card>
       ) : main.length === 0 && greyed.length === 0 ? (
-        <div className="card">
+        <Card padding="none">
           {offset > 0 ? (
-            <StatusPanel
+            <EmptyState
               title="На этой странице списка сбоев нет"
-              action={<button type="button" className="btn btn-sm" onClick={() => change({ offset: null })}>К первой странице</button>}
+              action={<Button size="sm" onClick={() => change({ offset: null })}>К первой странице</Button>}
             />
           ) : status === "open" && !kind && pageLabel ? (
-            <StatusPanel
+            <EmptyState
               title={`На ${pageLabel} открытых сбоев нет`}
-              action={<button type="button" className="btn btn-sm" onClick={() => filter.select(null)}>Показать все страницы</button>}
+              action={<Button size="sm" onClick={() => filter.select(null)}>Показать все страницы</Button>}
             />
           ) : status === "open" && !kind ? (
-            <StatusPanel title="Открытых сбоев нет" description="Если что-то сломается, сбой появится здесь и в «Ждут вас»." />
+            <EmptyState title="Открытых сбоев нет">Если что-то сломается, сбой появится здесь и в «Ждут вас».</EmptyState>
           ) : (
-            <StatusPanel
+            <EmptyState
               title="Под эти фильтры сбоев нет"
-              description="Пустой список с фильтром ничего не говорит о системе в целом."
-              action={<button type="button" className="btn btn-sm" onClick={() => refilter({ status: null, kind: null })}>Сбросить фильтры</button>}
-            />
+              action={<Button size="sm" onClick={() => refilter({ status: null, kind: null })}>Сбросить фильтры</Button>}
+            >
+              Пустой список с фильтром ничего не говорит о системе в целом.
+            </EmptyState>
           )}
-        </div>
+        </Card>
       ) : (
         <>
           {main.length > 0 ? (
-            <section className="card" aria-label="Сбои">
+            <Card
+              padding="none"
+              aria-label="Сбои"
+              footer={status === "open" && list.data.total > OPEN_LIMIT ? `Показаны первые ${OPEN_LIMIT} из ${list.data.total}.`
+                : paginated && greyed.length === 0 ? <Pagination offset={offset} limit={limit} total={list.data.total} onPageChange={changePage} />
+                : undefined}
+            >
               <FailureRows items={main} off={false} onOpen={open} onClose={setClosing} closing={list.isError} />
-              {status === "open" && list.data.total > OPEN_LIMIT && (
-                <p className="card-footer">Показаны первые {OPEN_LIMIT} из {list.data.total}.</p>
-              )}
-              {paginated && greyed.length === 0 && (
-                <Pagination
-                  offset={offset}
-                  limit={limit}
-                  total={list.data.total}
-                  onPageChange={changePage}
-                />
-              )}
-            </section>
+            </Card>
           ) : (
-            <div className="card">
-              <StatusPanel title="Здесь только сбои выключенного OnlyFans API" description="Пока API выключен, действий не требуется." />
-            </div>
+            <Card padding="none">
+              <EmptyState title="Здесь только сбои выключенного OnlyFans API">Пока API выключен, действий не требуется.</EmptyState>
+            </Card>
           )}
           {greyed.length > 0 && (
-            <details className="card sys-off-group" data-failures-off>
-              <summary className="sys-off-summary">
-                <Power size={16} aria-hidden="true" className="sys-off-icon" />
+            <details className="ui-card sys-off-group">
+              <summary>
+                <Power size={16} aria-hidden="true" className="mt-0.5 flex-none text-ink-3" />
                 <span className="min-w-0 flex-1">
-                  <span className="sys-off-title">
+                  <span className="block font-medium">
                     OnlyFans API выключен · {greyed.length} {ruPlural(greyed.length, "сбой", "сбоя", "сбоев")}
                   </span>
                   <span className="cell-second">Пока API выключен, чинить нечего. Эти сбои не считаются в «Ждут вас».</span>
                 </span>
-                <Link to="/system/onlyfans-api" className="link sys-off-link">Что это значит</Link>
+                <Link to="/system/onlyfans-api" className="ui-link flex-none self-center text-14">Что это значит</Link>
               </summary>
               <FailureRows items={greyed} off onOpen={open} onClose={setClosing} closing={list.isError} />
             </details>
           )}
           {paginated && greyed.length > 0 && (
-            <Pagination
-              offset={offset}
-              limit={limit}
-              total={list.data.total}
-              onPageChange={changePage}
-            />
+            <Pagination offset={offset} limit={limit} total={list.data.total} onPageChange={changePage} />
           )}
         </>
       )}
 
-      <Disclosure label="Как это считается">
+      <Disclosure>
         <p>
           Сбой открывается сам, когда Hub замечает проблему, и обычно сам закрывается, когда она прошла. Закрыть вручную нужно те,
           что сами не закрываются. Без страницы — сбои всей системы: при выбранной странице они скрыты. В «Ждут вас» в счётчик входят

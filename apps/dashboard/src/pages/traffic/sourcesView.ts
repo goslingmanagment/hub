@@ -12,7 +12,7 @@ import {
   sourcePagePath,
   subscribersWord,
   sumKnown,
-  weekFigure,
+  weekFigures,
   weekRange,
   type DaySlot,
   type LinkTarget,
@@ -72,6 +72,10 @@ export function paidFigureOf(paid: Term["paid"]): PaidFigure | null {
   return { state: "known", mills: paid.paidMills, shared: paid.shared, otherCurrency: paid.otherCurrency };
 }
 
+/** The quiet words after a sum that was paid; null: it is all of it and only his work here. */
+export const paidFlags = (paid: PaidFigure) =>
+  [paid.shared && "по всем его источникам", paid.otherCurrency && "часть в другой валюте"].filter(Boolean).join(", ") || null;
+
 export interface SourceMoney {
   /** What was paid to the contractor whose term is open; null: nothing to say. */
   paid: PaidFigure | null;
@@ -92,7 +96,8 @@ export interface SourceView {
   money: SourceMoney | null;
   /** Counted by its page's subscriber counter, not by links: the figures are subscribers. */
   counter: boolean;
-  weeks: [WeekFigure, WeekFigure];
+  /** The previous week and this one. */
+  weeks: WeekFigure[];
   rows: SourceRow[];
   /** The scale of the small rows: their largest value, at least 2. */
   smallMax: number;
@@ -217,16 +222,10 @@ export function combinedSeries(series: ReadonlyArray<ReadonlyArray<number | null
 }
 
 /** A slot's money over several links: unknown as soon as one link with a known day does not know it. */
-function combinedMoney(links: readonly LinkDays[]): Array<number | null> {
-  return Array.from({ length: SLOT_COUNT }, (_, position) => {
-    let sum = 0;
-    for (const link of links) {
-      if (link.fans[position] === null) continue;
-      const money = link.money[position];
-      if (money === null || money === undefined) return null;
-      sum += money;
-    }
-    return sum;
+export function combinedMoney(links: readonly LinkDays[], length: number = SLOT_COUNT): Array<number | null> {
+  return Array.from({ length }, (_, position) => {
+    const read = links.filter((link) => link.fans[position] !== null).map((link) => link.money[position] ?? null);
+    return read.includes(null) ? null : sumKnown(read);
   });
 }
 
@@ -399,10 +398,7 @@ export function sourcesView(recent: Channels, allTime: Channels | undefined): So
           attention: quietSinceNote(slots, counter.values, null),
           money: term === null ? null : { paid, broughtMills: null, partial: false },
           counter: true,
-          weeks: [
-            weekFigure(slots.slice(0, 7), counter.values.slice(0, 7), counter.unread.slice(0, 7)),
-            weekFigure(slots.slice(7, 14), counter.values.slice(7, 14), counter.unread.slice(7, 14)),
-          ],
+          weeks: weekFigures(slots, counter.values, counter.unread),
           rows: [{
             key: "counter",
             name: `Подписчики ${counterPage.label}`,
@@ -451,10 +447,7 @@ export function sourcesView(recent: Channels, allTime: Channels | undefined): So
           partial: everTerm?.flags.includes("money_unknown") ?? false,
         },
         counter: false,
-        weeks: [
-          weekFigure(slots.slice(0, 7), combinedFans.slice(0, 7), unreadSlots.slice(0, 7)),
-          weekFigure(slots.slice(7, 14), combinedFans.slice(7, 14), unreadSlots.slice(7, 14)),
-        ],
+        weeks: weekFigures(slots, combinedFans, unreadSlots),
         rows,
         smallMax: Math.max(2, ...small),
         noFans: noFans.length > 0 ? `Фанов нет: ${noFans.join(", ")}` : null,

@@ -1,0 +1,99 @@
+@layer components {
+  /* Connecting a page and logging it in: cards, and a card's body or form is a column of its own */
+  .connect-page, .connect-column, .connect-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+  .connect-page :where(.ui-card__body, form:not(.connect-cards)) { display: flex; flex-direction: column; gap: 12px; }
+  .login-grid, .login-closed, .connect-grid { align-items: start; gap: 24px; }
+  .connect-grid { display: grid; }
+  .login-closed { grid-template-columns: minmax(0, 1fr) minmax(250px, .75fr); max-width: 1020px; }
+  /* One button of a wide card does not stretch over it. */
+  .connect-pending :is(.ui-card__body, form) > .ui-btn--primary { align-self: flex-start; min-width: 180px; }
+
+  .login-text { font-size: 15px; line-height: 22px; color: var(--ui-text-2); }
+  .login-text .ui-spinner { margin-top: 4px; }
+  .login-problem { font-size: 14px; line-height: 20px; color: var(--ui-bad-text); }
+  .login-actions, .connect-save { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .connect-save { gap: 8px; }
+  .login-explanation { padding: var(--hub-pad); line-height: 1.55; color: var(--ui-text-2); }
+  .login-explanation h2 { color: var(--ui-text); }
+  .login-explanation p { margin-block: 12px; max-width: 46ch; }
+  .login-screen {
+    position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius); background: var(--ui-hover-soft);
+  }
+  .login-screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .login-screen-empty {
+    display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; padding: 24px;
+    text-align: center; font-size: 14px; line-height: 20px; color: var(--ui-text-3);
+  }
+
+  .connect-steps {
+    display: flex; align-items: center; gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none;
+    padding: 12px 0 16px;
+  }
+  .connect-step {
+    display: flex; flex: 1 0 auto; align-items: center; gap: 9px; font-size: 13.5px; font-weight: 500;
+    line-height: 22px; white-space: nowrap; color: var(--ui-text-3);
+  }
+  .connect-step:last-child { flex: none; }
+  .connect-step:not(:last-child)::after {
+    content: ""; flex: 1; min-width: 12px; height: 1px; background: var(--ui-line-strong);
+  }
+  .connect-order {
+    display: grid; place-items: center; width: 28px; height: 28px; font-size: 13px; font-weight: 600;
+    background: var(--ui-track); border-radius: 50%;
+  }
+  .connect-step-done { color: var(--ui-text-2); }
+  .connect-step-done .connect-order { color: var(--ui-good); background: var(--ui-good-soft); }
+  .connect-step-current { color: var(--ui-accent); font-weight: 590; }
+  .connect-step-current .connect-order { color: white; background: var(--ui-accent-fill); }
+
+  .step-card .ui-card__title { display: flex; align-items: center; gap: 8px; }
+  .step-card-current { order: -1; border-color: var(--ui-accent-line); }
+  .step-card-current .ui-card__title { color: var(--ui-accent); }
+  .step-card-locked { background: var(--ui-hover-soft); box-shadow: none; }
+  .step-card-locked :is(.ui-card__title, .login-text) { color: var(--ui-text-3); }
+  .step-foot { margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--ui-line-soft); }
+
+  .connect-radios { display: flex; flex-wrap: wrap; gap: 10px 24px; font-size: 15px; line-height: 22px; }
+  .connect-radios label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .connect-radios input { accent-color: var(--ui-accent); }
+  .connect-input { max-width: 320px; }
+  .connect-actions, .connect-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .connect-line { justify-content: space-between; font-size: 15px; color: var(--ui-text-2); }
+  .connect-env { font-size: 14px; line-height: 20px; color: var(--ui-text); overflow-wrap: anywhere; }
+  .connect-parsed {
+    padding: 12px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius);
+    background: var(--ui-hover-soft);
+  }
+  .connect-parsed .ui-kv { grid-template-columns: 96px minmax(0, 1fr); gap: 4px 16px; }
+  .connect-parsed dd { overflow: hidden; text-overflow: ellipsis; font-family: var(--ui-font-mono); }
+  .connect-result .ui-notice__text { display: grid; justify-items: start; gap: 8px; }
+  .connect-result .ui-kv { grid-template-columns: 140px minmax(0, 1fr); gap: 4px 16px; }
+  :is(.connect-parsed, .connect-result) .ui-kv dt { margin-top: 0; }
+  .connect-next {
+    display: grid; gap: 16px; padding-left: 20px; list-style: decimal; font-size: 15px; line-height: 22px;
+    color: var(--ui-text-2);
+  }
+  .connect-next .ui-disclosure { margin-top: 4px; }
+  .connect-cancel > summary:hover { color: var(--ui-bad-text); }
+
+  @media (min-width: 1024px) {
+    .login-grid, .connect-grid { grid-template-columns: minmax(0, 1fr) 400px; }
+    .connect-grid > :first-child { position: sticky; top: calc(var(--bar-height) + 16px); }
+    .connect-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .connect-wide, .step-card-current { grid-column: 1 / -1; }
+  }
+  @media (min-width: 1280px) {
+    .connect-grid { grid-template-columns: minmax(0, 1fr) 440px; }
+  }
+  @media (max-width: 1023px) {
+    :is(.login-grid, .connect-grid) > :first-child { order: 2; }
+  }
+  @media (max-width: 880px) {
+    .login-closed { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .connect-steps { flex-wrap: wrap; gap: 8px 14px; padding: 0; }
+    .connect-step { flex: none; gap: 5px; font-size: 12.5px; }
+    .connect-step:not(:last-child)::after { display: none; }
+    .connect-order { width: 23px; height: 23px; }
+  }
+}

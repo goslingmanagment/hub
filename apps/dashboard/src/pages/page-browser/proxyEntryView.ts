@@ -13,8 +13,7 @@ import {
   readPastedProxy,
   type PastedProxyOrder,
 } from "@agency_hub_core/shared";
-
-import type { Tone } from "./pageBrowserLoginView.js";
+import type { Tone } from "@agency_hub_core/ui";
 
 // What the one proxy field of a page's server browser shows (Project
 // Browser, owner decision 2026-10-15): the pasted text read the way Hub
@@ -23,11 +22,11 @@ import type { Tone } from "./pageBrowserLoginView.js";
 // his words, the environment proposed from the proxy's exit. Pure: the
 // pages render it, tests read it.
 
-export type ProxyPreview =
+type ProxyPreview =
   | { kind: "empty" }
   | { kind: "invalid"; reason: string }
   | { kind: "ambiguous"; options: Array<{ order: PastedProxyOrder; label: string }> }
-  | { kind: "parsed"; masked: PageBrowserMaskedProxy; problem: string | null; httpScheme: boolean };
+  | { kind: "parsed"; masked: PageBrowserMaskedProxy; problem: string | null };
 
 const SCHEMES: Record<PageBrowserMaskedProxy["scheme"], string> = {
   socks5: "SOCKS5",
@@ -37,7 +36,7 @@ const SCHEMES: Record<PageBrowserMaskedProxy["scheme"], string> = {
 };
 
 /** `host:port`, IPv6 in brackets. */
-export function hostPortOf(proxy: Pick<PageBrowserMaskedProxy, "host" | "port">): string {
+function hostPortOf(proxy: Pick<PageBrowserMaskedProxy, "host" | "port">): string {
   return `${proxy.host.includes(":") ? `[${proxy.host}]` : proxy.host}:${proxy.port}`;
 }
 
@@ -62,9 +61,13 @@ export function proxyPreviewOf(text: string, order: PastedProxyOrder | null): Pr
         kind: "parsed",
         masked: maskPastedProxy(read.proxy),
         problem: pageBrowserProxyProblem(read.proxy),
-        httpScheme: read.proxy.scheme === "http" || read.proxy.scheme === "https",
       };
   }
+}
+
+/** The pasted proxy as the API takes it: the text, and the order when the owner had to choose one. */
+export function pastedProxyOf(text: string, order: PastedProxyOrder | null) {
+  return order === null ? { text } : { text, order };
 }
 
 /** The parsed proxy's rows: the password never, only that it is there. */
@@ -113,8 +116,8 @@ const SPOKEN: Record<NonNullable<PageBrowserProxyCheckResponse["spoken"]>, strin
   unknown: "не распознан",
 };
 
-export interface CheckView {
-  tone: Tone;
+interface CheckView {
+  tone: "success" | "warning" | "danger";
   title: string;
   /** Why not, in the owner's words (null: it works). */
   reason: string | null;
@@ -125,7 +128,7 @@ export interface CheckView {
 }
 
 /** A country's name in Russian, by its code. */
-export function countryNameOf(code: string | null, fallback: string | null): string | null {
+function countryNameOf(code: string | null, fallback: string | null): string | null {
   if (code === null) return fallback;
   try {
     return new Intl.DisplayNames(["ru"], { type: "region" }).of(code) ?? fallback ?? code;
@@ -156,7 +159,7 @@ export function checkViewOf(result: PageBrowserProxyCheckResponse): CheckView {
     if (httpScheme) {
       return { tone: "warning", title: "Порт отвечает по SOCKS5", reason: "Вставлена как HTTP-прокси, но этот порт говорит и SOCKS5 — браузеру страницы подойдёт как SOCKS5.", offerSocks5: true, rows };
     }
-    return { tone: "good", title: "Прокси работает", reason: null, offerSocks5: false, rows };
+    return { tone: "success", title: "Прокси работает", reason: null, offerSocks5: false, rows };
   }
   const code = result.problem?.code ?? "no_answer";
   let reason = PROBLEMS[code];
@@ -215,5 +218,5 @@ export function envLine(env: PageBrowserEnvBody): string {
 export function draftChipOf(draft: PageBrowserDraftView): { label: string; tone: Tone } {
   if (draft.page !== null && draft.proxy === null) return { label: "У страницы нет прокси", tone: "danger" };
   if (draft.env === null) return { label: "Нет окружения", tone: "warning" };
-  return { label: "Ждёт создания на сервере", tone: "progress" };
+  return { label: "Ждёт создания на сервере", tone: "info" };
 }

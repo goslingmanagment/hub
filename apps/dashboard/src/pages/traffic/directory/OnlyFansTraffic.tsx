@@ -1,9 +1,7 @@
 import { useMemo } from "react";
 import { moscowDayOf } from "@agency_hub_core/look/moscow";
 import { useOfLinkChannels } from "@/api/ofLinks";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { ErrorState, QueryNotice, TableSkeleton } from "@agency_hub_core/ui";
 import { PageFresh } from "@/components/ui/PageHeader";
 import { buildReport, METRICS, type Metric, type Report } from "./report";
 import { Coverage } from "./Coverage";
@@ -50,7 +48,7 @@ export function OnlyFansTraffic(props: PageProps) {
     <div className="tr-report">
       <Period period={period} floor={floor} />
       {recent.data && <QueryNotice error={recent.isError || (partners && all.isError)} stale retry={refresh} at={recent.dataUpdatedAt} />}
-      {!shared ? recent.isError ? <NoAnswerPanel retry={refresh} /> : <TableSkeleton rows={7} columns={4} />
+      {!shared ? recent.isError ? <ErrorState onRetry={refresh} /> : <TableSkeleton rows={7} columns={4} />
         : partners ? <>
           <div className="tf-partner-head">
             <h2>Подрядчики страницы</h2>

@@ -1,16 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Search } from "lucide-react";
 
+import { Button, EmptyState, Pagination, SearchInput, Segmented, cx } from "@agency_hub_core/ui";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { ShareBar } from "@/components/charts/ShareBar";
-import { Pagination } from "@agency_hub_core/ui/console/Pagination";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatCount, formatMills, formatPercent } from "@agency_hub_core/look/format";
 import { buildPageSectionRoute } from "@/lib/navigation";
 
 import { DayChart } from "./DayChart.js";
-import { ChartBody, StatsCard, StatsEmpty } from "./StatsCard.js";
+import { ChartBody, StatsCard } from "./StatsCard.js";
 import {
   WEEKDAYS,
   WEEKDAY_NAMES,
@@ -45,9 +43,10 @@ import {
   sourceLabel,
 } from "./creator-stats-model.js";
 
-export { audienceSources, type SourcePick } from "./audience-model.js";
-
 const FOR_YOU = 0;
+
+/** A number's cell; `wide`: a phone gives its room to the others. */
+const numClass = (wide: boolean) => (wide ? "ui-table__num stats-col-wide" : "ui-table__num");
 
 const windowNote = "Это окно Fansly: переключатель периода на него не влияет.";
 
@@ -88,49 +87,48 @@ export function TrackingLinksPanel({ data, pageLabel, periodText }: { data: Audi
 
   return (
     <StatsCard
-      wide
       id="stats-links"
       title="Подписки по ссылкам"
       description={`Все источники за ${periodText} по UTC. Fansly показывает доход по ссылкам до комиссии.`}
-      measure={<Link className="link stats-card-link" to={buildPageSectionRoute(pageLabel, "promo")}>Все ссылки</Link>}
+      measure={<Link className="ui-link whitespace-nowrap" to={buildPageSectionRoute(pageLabel, "promo")}>Все ссылки</Link>}
     >
       {links === null ? (
-        <StatsEmpty>У {pageLabel} трекинг-ссылок пока нет.</StatsEmpty>
+        <EmptyState title={`У ${pageLabel} трекинг-ссылок пока нет.`} />
       ) : groups.length === 0 ? (
-        <StatsEmpty>За {periodText} по ссылкам {pageLabel} переходов и подписок пока нет.</StatsEmpty>
+        <EmptyState title={`За ${periodText} по ссылкам ${pageLabel} переходов и подписок пока нет.`} />
       ) : (
-        <div className="table-wrap">
-          <table className="data-table stats-links-table">
+        <div className="ui-table-wrap">
+          <table className="ui-table stats-links-table">
             <thead>
               <tr>
                 <th scope="col">Источник</th>
                 {/* On a phone the units that never add up give their room to follows, subscriptions and money. */}
-                <th scope="col" className="num stats-col-wide">Визиты / клики</th>
-                <th scope="col" className="num">Фолловы</th>
-                <th scope="col" className="num">Подписки</th>
-                <th scope="col" className="num stats-col-wide">Подписки / фолловы</th>
-                <th scope="col" className="num">До комиссии</th>
+                <th scope="col" className="ui-table__num stats-col-wide">Визиты / клики</th>
+                <th scope="col" className="ui-table__num">Фолловы</th>
+                <th scope="col" className="ui-table__num">Подписки</th>
+                <th scope="col" className="ui-table__num stats-col-wide">Подписки / фолловы</th>
+                <th scope="col" className="ui-table__num">До комиссии</th>
               </tr>
             </thead>
             <tbody>
               {groups.map((row) => (
                 <tr key={row.group}>
-                  <td className={row.group === "unknown" ? "muted" : undefined}>{trackingGroupLabel(row)}</td>
-                  <td className="num stats-col-wide"><LinkVisits row={row} /></td>
-                  <td className="num">{count(row.follows)}</td>
-                  <td className="num">{count(row.subscriptions)}</td>
-                  <td className="num stats-col-wide">{followRate(row.subscriptions, row.follows)}</td>
-                  <td className="num">{row.grossMills === null ? "—" : formatMills(row.grossMills)}</td>
+                  <td className={row.group === "unknown" ? "ui-table__muted" : undefined}>{trackingGroupLabel(row)}</td>
+                  <td className="ui-table__num stats-col-wide"><LinkVisits row={row} /></td>
+                  <td className="ui-table__num">{count(row.follows)}</td>
+                  <td className="ui-table__num">{count(row.subscriptions)}</td>
+                  <td className="ui-table__num stats-col-wide">{followRate(row.subscriptions, row.follows)}</td>
+                  <td className="ui-table__num">{row.grossMills === null ? "—" : formatMills(row.grossMills)}</td>
                 </tr>
               ))}
               {groups.length > 1 && (
                 <tr className="row-total">
                   <td>Итого</td>
-                  <td className="num muted stats-col-wide">—</td>
-                  <td className="num">{count(totals.follows)}</td>
-                  <td className="num">{count(totals.subscriptions)}</td>
-                  <td className="num stats-col-wide">{followRate(totals.subscriptions, totals.follows)}</td>
-                  <td className="num">{totals.grossMills === null ? "—" : formatMills(totals.grossMills)}</td>
+                  <td className="ui-table__num ui-table__muted stats-col-wide">—</td>
+                  <td className="ui-table__num">{count(totals.follows)}</td>
+                  <td className="ui-table__num">{count(totals.subscriptions)}</td>
+                  <td className="ui-table__num stats-col-wide">{followRate(totals.subscriptions, totals.follows)}</td>
+                  <td className="ui-table__num">{totals.grossMills === null ? "—" : formatMills(totals.grossMills)}</td>
                 </tr>
               )}
             </tbody>
@@ -159,32 +157,31 @@ export function CountriesPanel({ data, source, pageLabel, periodText }: { data: 
     : `Просмотры из «${sourceLabel(source)}». Визиты профиля доступны для всех источников вместе.`;
   return (
     <StatsCard
-      wide
       id="stats-countries"
       title="География аудитории"
       description={partial ? `${lead} За ${data.countriesCoveredDays} из ${data.window.days} дней: остальные ещё не собраны.` : lead}
       footer={rows.length > COUNTRIES_PAGE ? <Pagination offset={start} limit={COUNTRIES_PAGE} total={rows.length} onPageChange={setOffset} /> : undefined}
     >
-      {rows.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} стран пока нет: сбор аудитории только начался.</StatsEmpty> : (
-        <div className="table-wrap">
-          <table className="data-table">
+      {rows.length === 0 ? <EmptyState title={`На ${pageLabel} за ${periodText} стран пока нет: сбор аудитории только начался.`} /> : (
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
                 <th scope="col">Страна</th>
                 <th scope="col" className="stats-bar-col"><span className="sr-only">Доля полосой</span></th>
-                <th scope="col" className="num">Просмотры</th>
-                <th scope="col" className={all ? "num stats-col-wide" : "num"}>Доля</th>
-                {all && <th scope="col" className="num">Визиты</th>}
+                <th scope="col" className="ui-table__num">Просмотры</th>
+                <th scope="col" className={numClass(all)}>Доля</th>
+                {all && <th scope="col" className="ui-table__num">Визиты</th>}
               </tr>
             </thead>
             <tbody>
               {page.map((row) => (
                 <tr key={`${source}-${row.country}`}>
-                  <td className={row.country.trim() === "" ? "muted" : undefined}>{countryName(row.country)}</td>
+                  <td className={row.country.trim() === "" ? "ui-table__muted" : undefined}>{countryName(row.country)}</td>
                   <td className="stats-bar-col"><ShareBar value={row.views} max={max} color={pickColor(source)} /></td>
-                  <td className="num">{row.views > 0 ? formatCount(row.views) : "—"}</td>
-                  <td className={all ? "num stats-col-wide" : "num"}>{total > 0 && row.views > 0 ? formatPercent((row.views / total) * 100, { precise: true }) : "—"}</td>
-                  {all && <td className="num">{row.profileVisits !== null && row.profileVisits > 0 ? formatCount(row.profileVisits) : "—"}</td>}
+                  <td className="ui-table__num">{row.views > 0 ? formatCount(row.views) : "—"}</td>
+                  <td className={numClass(all)}>{total > 0 && row.views > 0 ? formatPercent((row.views / total) * 100, { precise: true }) : "—"}</td>
+                  {all && <td className="ui-table__num">{row.profileVisits !== null && row.profileVisits > 0 ? formatCount(row.profileVisits) : "—"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -214,13 +211,12 @@ export function ActiveHoursPanel({ data, source, pageLabel }: { data: Audience; 
 
   return (
     <StatsCard
-      wide
       id="stats-hours-grid"
       title="Когда смотрят"
       description={span ? `${span} · По Москве. Период задаёт Fansly.` : "Просмотры по московскому времени."}
     >
-      {cells.length === 0 || max === 0 ? <StatsEmpty>Для {pageLabel} сетка часов ещё не собрана.</StatsEmpty> : (
-        <div className="card-body">
+      {cells.length === 0 || max === 0 ? <EmptyState title={`Для ${pageLabel} сетка часов ещё не собрана.`} /> : (
+        <div className="ui-card__body">
           <div className="stats-heatmap-wrap">
             <table className="stats-heatmap" ref={table} onMouseLeave={() => setHover(null)} aria-label="Просмотры по часам Москвы">
               <thead>
@@ -272,10 +268,10 @@ export function ActiveHoursPanel({ data, source, pageLabel }: { data: Audience; 
               </div>
               {peak.weekday === point.weekday && peak.hour === point.hour
                 ? <span className="stats-peak-flag">Пик просмотров</span>
-                : <button type="button" className="link" onClick={() => { setPicked(null); setHover(null); }}>Показать пик</button>}
+                : <button type="button" className="ui-link" onClick={() => { setPicked(null); setHover(null); }}>Показать пик</button>}
             </div>
           )}
-          <div className="stats-chart-table">
+          <div className="mt-3">
             <ChartTable
               caption="Просмотры по часам и дням недели"
               rows={hours}
@@ -337,7 +333,6 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
 
   return (
     <StatsCard
-      wide
       id="stats-tags"
       title="Теги"
       description={span ? `${sentence(`По каким тегам находили медиа, ${span}`)} ${windowNote}` : "По каким тегам находили медиа."}
@@ -355,65 +350,62 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
       footer={shown.length > TAGS_PAGE ? <Pagination offset={start} limit={TAGS_PAGE} total={shown.length} onPageChange={setOffset} /> : undefined}
     >
       {all.length === 0 ? (
-        <StatsEmpty>На {pageLabel} тегов за это окно пока нет.</StatsEmpty>
+        <EmptyState title={`На ${pageLabel} тегов за это окно пока нет.`} />
       ) : rows.length === 0 ? (
-        <StatsEmpty action={<button type="button" className="btn btn-sm" onClick={() => onPick(FOR_YOU)}>Показать For You</button>}>
-          По этому источнику Fansly тегов не отдаёт.
-        </StatsEmpty>
+        <EmptyState
+          title="По этому источнику Fansly тегов не отдаёт."
+          action={<Button size="sm" onClick={() => onPick(FOR_YOU)}>Показать For You</Button>}
+        />
       ) : (
         <>
           <div className="stats-tags-search">
-            <label className="stats-search">
-              <span className="sr-only">Найти тег</span>
-              <Search size={16} aria-hidden="true" className="stats-search-icon" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setOffset(0);
-                }}
-                placeholder="Найти тег"
-                className="input stats-search-input"
-              />
-            </label>
+            <SearchInput
+              className="max-sm:basis-full"
+              placeholder="Найти тег"
+              value={query}
+              onChange={(value) => {
+                setQuery(value);
+                setOffset(0);
+              }}
+            />
             {query.trim() !== "" && (
-              <span className="stats-search-found">
+              <span className="text-ink-3">
                 {shown.length === 0 ? "ничего не нашлось" : `${formatCount(shown.length)} из ${formatCount(rows.length)}`}
               </span>
             )}
           </div>
           {shown.length === 0 ? (
-            <StatsEmpty action={<button type="button" className="btn btn-sm" onClick={() => setQuery("")}>Сбросить поиск</button>}>
-              Тега «{query.trim()}» среди {formatCount(rows.length)} нет.
-            </StatsEmpty>
+            <EmptyState
+              title={`Тега «${query.trim()}» среди ${formatCount(rows.length)} нет.`}
+              action={<Button size="sm" onClick={() => setQuery("")}>Сбросить поиск</Button>}
+            />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table stats-tags-table">
+            <div className="ui-table-wrap">
+              <table className="ui-table stats-tags-table">
                 <thead>
                   <tr>
                     <th scope="col">Тег</th>
                     <th scope="col" className="stats-bar-col"><span className="sr-only">Доля полосой</span></th>
-                    <th scope="col" className="num">Просмотры</th>
-                    <th scope="col" className={sort === "platform" ? "num stats-col-wide" : "num"}>До конца</th>
-                    <th scope="col" className={liftWide ? "num stats-col-wide" : "num"}>К среднему</th>
+                    <th scope="col" className="ui-table__num">Просмотры</th>
+                    <th scope="col" className={numClass(sort === "platform")}>До конца</th>
+                    <th scope="col" className={numClass(liftWide)}>К среднему</th>
                     {/* The column the tags are ordered by stays on a phone too. */}
-                    <th scope="col" className={sort === "platform" ? "num" : "num stats-col-wide"}>На всём Fansly: просмотры</th>
-                    <th scope="col" className="num stats-col-wide">На всём Fansly: посты</th>
+                    <th scope="col" className={numClass(sort !== "platform")}>На всём Fansly: просмотры</th>
+                    <th scope="col" className="ui-table__num stats-col-wide">На всём Fansly: посты</th>
                   </tr>
                 </thead>
                 <tbody>
                   {page.map((row) => (
                     <tr key={`${source}-${row.tag}`}>
-                      <td>{row.named ? `#${row.tag}` : <span className="muted">Без названия</span>}</td>
+                      <td>{row.named ? `#${row.tag}` : <span className="ui-table__muted">Без названия</span>}</td>
                       <td className="stats-bar-col"><ShareBar value={row.views ?? 0} max={max} color={color} /></td>
-                      <td className="num">{count(row.views)}</td>
-                      <td className={sort === "platform" ? "num stats-col-wide" : "num"}>{count(row.completedViews)}</td>
-                      <td className={liftWide ? "num stats-col-wide" : "num"}>
-                        {row.lift === null ? "—" : <span className={row.lift > 0 ? "delta-up" : row.lift < 0 ? "delta-down" : ""}>{formatLift(row.lift)}</span>}
+                      <td className="ui-table__num">{count(row.views)}</td>
+                      <td className={numClass(sort === "platform")}>{count(row.completedViews)}</td>
+                      <td className={numClass(liftWide)}>
+                        {row.lift === null ? "—" : <span className={row.lift > 0 ? "ui-delta--better" : row.lift < 0 ? "ui-delta--worse" : undefined}>{formatLift(row.lift)}</span>}
                       </td>
-                      <td className={sort === "platform" ? "num muted" : "num muted stats-col-wide"}>{row.named ? count(row.platformViewCount) : "—"}</td>
-                      <td className="num muted stats-col-wide">{row.named ? count(row.platformPostCount) : "—"}</td>
+                      <td className={cx(numClass(sort !== "platform"), "ui-table__muted")}>{row.named ? count(row.platformViewCount) : "—"}</td>
+                      <td className="ui-table__num ui-table__muted stats-col-wide">{row.named ? count(row.platformPostCount) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -428,8 +420,6 @@ export function TagsPanel({ data, source, pageLabel, onPick }: {
 
 // ── benchmarks ───────────────────────────────────────────────────────────────
 
-export { lengthLabel } from "./audience-model.js";
-
 export function BenchmarksPanel({ data, source, pageLabel }: { data: Audience; source: SourcePick; pageLabel: string }) {
   const shownSource = source === "all" ? FOR_YOU : source;
   const rows = (data.benchmarks?.rows ?? []).filter((row) => row.source === shownSource && (row.mediaCount ?? 0) > 0)
@@ -443,26 +433,26 @@ export function BenchmarksPanel({ data, source, pageLabel }: { data: Audience; s
       title="Досмотр по длине видео"
       description={`${lead}${sentence(`Как досматривают видео разной длины${span ? `, ${span}` : ""}`)} ${windowNote}`}
     >
-      {rows.length === 0 ? <StatsEmpty>Сравнения по длине для {pageLabel} ещё нет.</StatsEmpty> : (
-        <div className="table-wrap">
-          <table className="data-table">
+      {rows.length === 0 ? <EmptyState title={`Сравнения по длине для ${pageLabel} ещё нет.`} /> : (
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
                 <th scope="col">Длина</th>
-                <th scope="col" className="num">Видео</th>
-                <th scope="col" className="num">Средний досмотр</th>
+                <th scope="col" className="ui-table__num">Видео</th>
+                <th scope="col" className="ui-table__num">Средний досмотр</th>
                 <th scope="col" className="stats-bar-col-sm"><span className="sr-only">До конца полосой</span></th>
-                <th scope="col" className="num">До конца</th>
+                <th scope="col" className="ui-table__num">До конца</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.lengthBucket}>
                   <td className="whitespace-nowrap">{lengthLabel(row.minMs, row.maxMs)}</td>
-                  <td className="num">{row.mediaCount === null ? "—" : formatCount(row.mediaCount)}</td>
-                  <td className="num">{row.avgWatchPercent === null ? "—" : formatPercent(row.avgWatchPercent)}</td>
+                  <td className="ui-table__num">{row.mediaCount === null ? "—" : formatCount(row.mediaCount)}</td>
+                  <td className="ui-table__num">{row.avgWatchPercent === null ? "—" : formatPercent(row.avgWatchPercent)}</td>
                   <td className="stats-bar-col-sm"><ShareBar value={row.completionRate ?? 0} max={maxCompletion} color={sourceColor(shownSource)} /></td>
-                  <td className="num">{row.completionRate === null ? "—" : formatPercent(row.completionRate * 100)}</td>
+                  <td className="ui-table__num">{row.completionRate === null ? "—" : formatPercent(row.completionRate * 100)}</td>
                 </tr>
               ))}
             </tbody>
@@ -489,7 +479,7 @@ export function MediaShownPanel({ data, source, pageLabel }: { data: Audience; s
         ? "Один замер Fansly в сутки, в 03:00 по Москве: сколько разных медиа он показывал. За выбранный период."
         : "По часам за последние 72 часа: сколько разных медиа Fansly показывал."}
     >
-      {view.rows.length === 0 || series.length === 0 ? <StatsEmpty>Замеров показов для {pageLabel} пока нет.</StatsEmpty> : (
+      {view.rows.length === 0 || series.length === 0 ? <EmptyState title={`Замеров показов для ${pageLabel} пока нет.`} /> : (
         <ChartBody
           chart={<DayChart fromZero hours={!daily} rows={view.rows} series={series} height={240} note={note} />}
           rows={view.rows}

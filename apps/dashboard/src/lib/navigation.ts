@@ -9,7 +9,7 @@ import type { Period, PeriodOption } from "@agency_hub_core/ui/periodStore";
  * computed for today, 7 and 30 days and all time only; a longer spender
  * window shows its last 30 days there, and the period control marks 30 days.
  */
-export function revenuePeriod(period: Period): PeriodOption {
+function revenuePeriod(period: Period): PeriodOption {
   if (period === "90d" || period === "180d" || period === "365d") return "30d";
   return period === "14d" ? "7d" : period;
 }
@@ -25,7 +25,6 @@ export function resolveDashboardPeriod(value: string | null, fallback: Period): 
   return revenuePeriod(askedPeriod(value, fallback));
 }
 
-
 /**
  * A page itself: Главная on that page. The page is a filter (its card left on
  * 12.11); `params` go along (`period`).
@@ -33,7 +32,6 @@ export function resolveDashboardPeriod(value: string | null, fallback: Period): 
 export function buildPageRoute(pageLabel: string, params: Readonly<Record<string, string | null | undefined>> = {}) {
   return withQuery("/", { page: pageLabel, ...params });
 }
-
 
 /**
  * A page's own screen (they were the tabs of its card): its Fansly account and
@@ -46,17 +44,11 @@ export function buildPageSectionRoute(pageLabel: string, section: "account" | "p
   return withQuery(section === "promo" ? "/traffic/promo" : "/content/mass-messages", { page: pageLabel });
 }
 
-
-
-
-
-
 /** A page's collection screen: the page is in the path, so a lever on it cannot
  *  take its target from anywhere else. */
 export function buildPageCollectionRoute(pageLabel: string) {
   return `/system/collection/${pathSegment(pageLabel)}`;
 }
-
 
 export function resolveLoginReturnPath(value: string | null | undefined): string {
   if (!value || !isSafeInAppPath(value)) return "/";
@@ -82,7 +74,7 @@ export function resolveLoginReturnPath(value: string | null | undefined): string
  * load: the console's router has no such route. Only these paths, and only
  * after `resolveLoginReturnPath` has checked they are paths of this host.
  */
-export function isWorkboardPath(path: string): boolean {
+function isWorkboardPath(path: string): boolean {
   const pathname = path.split(/[?#]/)[0] ?? "";
   return pathname === "/workboard" || pathname.startsWith("/workboard/");
 }
@@ -144,7 +136,7 @@ export function hasHub(role: string): boolean {
 export const WORKBOARD_HOME = "/workboard/";
 
 /** «Мои смены» itself: where the cabinet's old tabs lead a chatter. */
-export const CHATTER_SHIFTS = "/workboard/my/shifts";
+const CHATTER_SHIFTS = "/workboard/my/shifts";
 
 /** «Аккаунт и устройства»: Workboard's screen since 12.11 (the console's /account leads there). */
 export const ACCOUNT_SCREEN = "/workboard/account";
@@ -249,7 +241,6 @@ function opensWorkboard(path: string): boolean {
   if (!isSafeInAppPath(path)) return false;
   return isWorkboardPath(new URL(path, "https://hub.invalid").pathname);
 }
-
 
 /** The second part of connecting a page: its browser, by its profile. */
 export function browserProfileRoute(profileId: string): string {

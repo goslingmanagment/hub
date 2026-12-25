@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { ChevronDown } from "lucide-react";
 import { OFAPI_TYPED_EXPORT_PROFILES, type OfapiTypedExportProfile } from "@agency_hub_core/shared";
 import { useAuthMe } from "@/api/auth";
 import { ofapiExportActions, ofapiExportJobsQueryOptions, readOfapiExportJobsForRecovery, useOfapiExportPages, useOfapiExportInventory, useOfapiExportRows, useOfapiExports, useOfapiVisitors } from "@/api/ofapiExports";
-import { Field } from "@/components/shared/Field";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Badge, Button, Checkbox, Disclosure, EmptyState, Field, LinkButton, Notice, Select, TextInput, type Tone } from "@agency_hub_core/ui";
+import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { OFAPI_FROZEN_NOTE, OFAPI_OFF_WORD } from "@agency_hub_core/ui/statusWords";
+import { credits } from "@/lib/ofapiCredits";
+import { OFAPI_FROZEN_NOTE } from "@agency_hub_core/ui/statusWords";
 import { useOfapi } from "../shared.js";
-import { OfapiOffBar } from "./OfapiOffBar.js";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { OfapiOffBadge, OfapiOffBar } from "./OfapiOffBar.js";
 import { formatBusinessDateShort, formatDateTime } from "@agency_hub_core/look/format";
-import { ruPlural } from "@agency_hub_core/look/plural";
 import { isUncertainActionFailure } from "./ofapi-actions/form-values.ts";
 const labels: Record<OfapiTypedExportProfile, string> = { profile_visitors: "Посетители профиля", fans: "Фаны", tracking_links: "Трекинг-ссылки", trial_links: "Пробные ссылки", smart_links: "Смарт-ссылки" };
 const fanTypeLabels: Record<string, string> = { all: "Все", active: "Активные", expired: "Бывшие", latest: "Новые" };
@@ -21,7 +18,6 @@ const fanTypeLabels: Record<string, string> = { all: "Все", active: "Акти
 const ARCHIVE_END = Date.UTC(2026, 10, 1);
 const daysAgo = (days: number, until = Date.now()) => new Date(until - days * 86400000).toISOString().slice(0, 10);
 const metric = (value: number | string | null) => value === null ? "—" : typeof value === "number" ? value.toLocaleString("ru-RU") : /^-?\d+(\.\d+)?$/.test(value) ? Number(value).toLocaleString("ru-RU") : value;
-const credits = (count: number) => `${count} ${ruPlural(count, "кредит", "кредита", "кредитов")}`;
 /** "2026-09-01…" → "01.09.2026": the export window is a run of UTC days. */
 const day = (iso: string) => { const [year, month, date] = iso.slice(0, 10).split("-"); return `${date}.${month}.${year}`; };
 /** A job's state in words; the raw vendor or local value stays in the badge's title. */
@@ -33,11 +29,10 @@ const statusLabels: Record<string, string> = {
   failed: "Ошибка у OnlyFans API", expired: "Истекла", calculating_credits: "Расчёт цены",
   calculating_credits_completed: "Цена рассчитана", calculating_credits_failed: "Цену рассчитать не удалось",
 };
-const statusBadges: Record<string, string> = {
-  indeterminate: "badge badge-warning", blocked: "badge badge-warning", imported: "badge badge-success", complete: "badge badge-success",
-  completed: "badge badge-success", calculating_credits_completed: "badge badge-accent", failed: "badge badge-danger",
-  calculating_credits_failed: "badge badge-danger", rejected: "badge badge-danger", pending: "badge badge-info", in_progress: "badge badge-info",
-  calculating_credits: "badge badge-info", retry_wait: "badge badge-info", queued: "badge badge-info", ready: "badge badge-info", leased: "badge badge-info",
+const statusTones: Record<string, Tone> = {
+  indeterminate: "warning", blocked: "warning", imported: "success", complete: "success", completed: "success",
+  calculating_credits_completed: "accent", failed: "danger", calculating_credits_failed: "danger", rejected: "danger",
+  pending: "info", in_progress: "info", calculating_credits: "info", retry_wait: "info", queued: "info", ready: "info", leased: "info",
 };
 const reasonLabels: Record<string, string> = {
   owner_approval_required: "Цена получена — запустите выгрузку", export_quote_requires_start: "Цена получена — запустите выгрузку",
@@ -50,7 +45,7 @@ const reasonLabels: Record<string, string> = {
   export_cancel_status_reconcile: "Сверяем статус отмены",
 };
 const availabilityLabels: Record<string, string> = { complete: "Полные", partial: "Частичные", missing: "Нет данных", unavailable: "Недоступны", ineligible: "Не применимо" };
-export function exportWindowError(from: string, to: string, today = daysAgo(0)): string | null {
+function exportWindowError(from: string, to: string, today = daysAgo(0)): string | null {
   const valid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!valid(from) || !valid(to)) return "Выберите обе даты.";
   if (from < "2016-11-01" || from > to || to >= today) return "Выберите прошедший период (по UTC) не раньше 01.11.2016, который заканчивается до сегодняшнего дня.";
@@ -61,7 +56,7 @@ type ExportQuoteBody = Parameters<typeof ofapiExportActions.create>[0];
 type UnconfirmedExportQuote = { body: ExportQuoteBody; pageLabel: string };
 interface ExportJobsReadback { pageId: number; dataUpdatedAt: number }
 
-export function exportQuoteReviewSnapshot(
+function exportQuoteReviewSnapshot(
   readback: ExportJobsReadback | null,
   current: ExportJobsReadback & { hasData: boolean; isError: boolean; isFetching: boolean },
   selectedPageId: number,
@@ -74,44 +69,45 @@ export function exportQuoteReviewSnapshot(
   return `${current.pageId}:${current.dataUpdatedAt}`;
 }
 
-export function UnconfirmedExportQuoteNotice({ quote, onReadJobs, onStartNew, reviewSnapshot, busy = false }: {
+function UnconfirmedExportQuoteNotice({ quote, onReadJobs, onStartNew, reviewSnapshot, busy }: {
   quote: UnconfirmedExportQuote;
   onReadJobs: () => void;
   onStartNew: () => void;
   reviewSnapshot: string | null;
-  busy?: boolean;
+  busy: boolean;
 }) {
   const [acknowledgedSnapshot, setAcknowledgedSnapshot] = useState<string | null>(null);
   useEffect(() => { setAcknowledgedSnapshot(null); }, [quote, reviewSnapshot]);
   const reviewed = reviewSnapshot !== null && acknowledgedSnapshot === reviewSnapshot;
-  return <section role="alert" className="notice notice-warning flex-col items-stretch gap-3">
-    <h2 className="font-semibold">Неизвестно, создан ли запрос цены</h2>
-    <p>{quote.pageLabel} · {labels[quote.body.profile]} · {day(quote.body.startDate)} — {day(quote.body.endDate)} · лимит {credits(quote.body.maxCredits ?? 10)}.</p>
-    <p>Сервер мог уже создать этот запрос цены, а повтор создаст отдельную задачу. Прочитайте выгрузки этой страницы и проверьте список, прежде чем готовить новый запрос.</p>
-    <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => {
-      setAcknowledgedSnapshot(null);
-      onReadJobs();
-    }}>Прочитать выгрузки этой страницы</button></div>
-    {reviewSnapshot === null && <p className="text-13">
-      Сначала успешно прочитайте выгрузки исходной страницы, затем проверьте список ниже.
-      Прежний список или незавершённое обновление не подтверждают проверку.
-    </p>}
-    <label className="flex items-start gap-2">
-      <input
-        type="checkbox"
-        className="mt-1"
-        disabled={busy || reviewSnapshot === null}
-        checked={reviewed}
-        onChange={event => setAcknowledgedSnapshot(event.target.checked ? reviewSnapshot : null)}
-      />
-      Я проверил(а) выгрузки и понимаю, что прежний запрос цены может существовать. Хочу подготовить отдельный новый запрос.
-    </label>
-    <div><button type="button" className="btn btn-sm" disabled={busy || !reviewed} onClick={() => {
-      if (!busy && reviewed) onStartNew();
-    }}>Подготовить новый запрос цены</button></div>
-    <p className="text-13">Кнопка вернёт к форме оценки. Запрос цены не запускает выгрузку.</p>
-  </section>;
+  return (
+    <Notice tone="warning" role="alert" title="Неизвестно, создан ли запрос цены">
+      <div className="grid justify-items-start gap-3">
+        <p>{quote.pageLabel} · {labels[quote.body.profile]} · {day(quote.body.startDate)} — {day(quote.body.endDate)} · лимит {credits(quote.body.maxCredits ?? 10)}.</p>
+        <p>Сервер мог уже создать этот запрос цены, а повтор создаст отдельную задачу. Прочитайте выгрузки этой страницы и проверьте список, прежде чем готовить новый запрос.</p>
+        <Button size="sm" disabled={busy} onClick={() => {
+          setAcknowledgedSnapshot(null);
+          onReadJobs();
+        }}>
+          Прочитать выгрузки этой страницы
+        </Button>
+        {reviewSnapshot === null && <p>
+          Сначала успешно прочитайте выгрузки исходной страницы, затем проверьте список ниже.
+          Прежний список или незавершённое обновление не подтверждают проверку.
+        </p>}
+        <Checkbox
+          className="text-14"
+          label="Я проверил(а) выгрузки и понимаю, что прежний запрос цены может существовать. Хочу подготовить отдельный новый запрос."
+          checked={reviewed}
+          disabled={busy || reviewSnapshot === null}
+          onChange={(on) => setAcknowledgedSnapshot(on ? reviewSnapshot : null)}
+        />
+        <Button size="sm" disabled={busy || !reviewed} onClick={onStartNew}>Подготовить новый запрос цены</Button>
+        <p>Кнопка вернёт к форме оценки. Запрос цены не запускает выгрузку.</p>
+      </div>
+    </Notice>
+  );
 }
+
 export function OfapiExportsPage() {
   const queryClient = useQueryClient();
   const auth = useAuthMe(); const owner = auth.data?.user.role === "owner";
@@ -210,21 +206,45 @@ export function OfapiExportsPage() {
   return <div className={`space-y-6 sys-screen${ofapi.status === "off" ? " sys-off-tone" : ""}`}>
     <PageHeader fresh={visitors.dataUpdatedAt || jobs.dataUpdatedAt ? { at: Math.max(visitors.dataUpdatedAt, jobs.dataUpdatedAt), frozen: ofapi.status === "off", refreshing: busy, onRefresh: () => void run(async () => {}, "Данные обновлены.") } : undefined} />
     {owner && <OfapiOffBar ofapi={ofapi} />}
-    <div className="sys-export-row">
-      <label className="w-full sm:w-64"><span className="field-label">Страница</span><select disabled={busy || !pages.data} className="select" value={pageId} onChange={e => { setSelectedPage(Number(e.target.value)); setSelectedJob(""); clearPreview(); }}>{pages.data?.pages.map(page => <option key={page.id} value={page.id}>{page.label}</option>)}</select></label>
-      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">С</span><input disabled={busy} className="input" type="date" value={from} onChange={e => { setDates({ from: e.target.value, to }); clearPreview(); }} /></label>
-      <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">По</span><input disabled={busy} className="input" type="date" max={daysAgo(1)} value={to} onChange={e => { setDates({ from, to: e.target.value }); clearPreview(); }} /></label>
-      <span className="cell-second sys-export-utc">дни по UTC</span>
-      {dates && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDates(null); clearPreview(); }}>
+    <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+      <Field label="Страница" className="w-full sm:w-64">
+        {(control) => (
+          <Select
+            {...control}
+            disabled={busy || !pages.data}
+            value={pageId}
+            onChange={e => { setSelectedPage(Number(e.target.value)); setSelectedJob(""); clearPreview(); }}
+          >
+            {pages.data?.pages.map(page => <option key={page.id} value={page.id}>{page.label}</option>)}
+          </Select>
+        )}
+      </Field>
+      <Field label="С" className="w-[calc(50%-8px)] sm:w-40">
+        {(control) => <TextInput {...control} disabled={busy} type="date" value={from} onChange={e => { setDates({ from: e.target.value, to }); clearPreview(); }} />}
+      </Field>
+      <Field label="По" className="w-[calc(50%-8px)] sm:w-40">
+        {(control) => <TextInput {...control} disabled={busy} type="date" max={daysAgo(1)} value={to} onChange={e => { setDates({ from, to: e.target.value }); clearPreview(); }} />}
+      </Field>
+      <span className="cell-second pb-2">дни по UTC</span>
+      {dates && <Button size="sm" disabled={busy} onClick={() => { setDates(null); clearPreview(); }}>
         {ofapi.status === "off" ? "Неделя до отключения" : "Последние 7 дней"}
-      </button>}
+      </Button>}
     </div>
     {loadError && <Notice tone="danger" role="alert">{loadError}</Notice>}
-    {pages.isError && !pages.data && <button type="button" className="btn" disabled={pages.isFetching} onClick={() => void pages.refetch()}>Повторить загрузку страниц</button>}
+    {pages.isError && !pages.data && <Button disabled={pages.isFetching} onClick={() => void pages.refetch()}>Повторить загрузку страниц</Button>}
     {((jobs.isError && jobs.data) || (visitors.isError && visitors.data)) && <Notice tone="warning">Показаны прежние данные. Нажмите на время обновления, чтобы проверить текущее состояние.</Notice>}
     {notice && <Notice role="status">{notice}</Notice>}
     {pages.isPending && <p role="status" className="text-ink-2">Загружаем страницы…</p>}
-    {pages.data && !pages.isError && pages.data.pages.length === 0 && <div className="card"><StatusPanel title="Нет страниц OnlyFans" description={owner ? "Добавьте или привяжите страницу в правилах сбора." : "Страницы OnlyFans пока не добавлены."} action={owner ? <Link className="btn btn-sm" to="/system/onlyfans-api#collection">Правила сбора</Link> : undefined} /></div>}
+    {pages.data && !pages.isError && pages.data.pages.length === 0 && (
+      <div className="ui-card">
+        <EmptyState
+          title="Нет страниц OnlyFans"
+          action={owner ? <LinkButton size="sm" to="/system/onlyfans-api#collection">Правила сбора</LinkButton> : undefined}
+        >
+          {owner ? "Добавьте или привяжите страницу в правилах сбора." : "Страницы OnlyFans пока не добавлены."}
+        </EmptyState>
+      </div>
+    )}
     {windowError && <Notice tone="danger" role="alert">{windowError}</Notice>}
     {unbound && <Notice tone="warning">Страница не привязана к OnlyFans API: новые выгрузки для неё недоступны.</Notice>}
     {unconfirmedQuote && <UnconfirmedExportQuoteNotice
@@ -245,25 +265,48 @@ export function OfapiExportsPage() {
         setError("");
       }}
     />}
-    <section className="card" aria-labelledby="export-visitors-title">
-      <div className="card-header">
-        <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">Категории могут пересекаться. Прочерк означает, что данных нет.</p></div>
-        <label className="flex items-center gap-2 text-14 text-ink-2"><span>Источник</span><select disabled={busy} className="select w-auto min-h-[32px] py-1" value={source} onChange={e => setSource(e.target.value as typeof source)}><option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option></select></label>
+    <section className="ui-card" aria-labelledby="export-visitors-title">
+      <div className="ui-card__head">
+        <div className="min-w-0"><h2 id="export-visitors-title" className="ui-card__title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="ui-card__desc">Категории могут пересекаться. Прочерк означает, что данных нет.</p></div>
+        <label className="flex items-center gap-2 text-14 text-ink-2"><span>Источник</span><Select className="w-auto" disabled={busy} value={source} onChange={e => setSource(e.target.value as typeof source)}>
+          <option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option>
+        </Select></label>
       </div>
       {!windowError && pageId > 0 && visitors.isPending && <p role="status" className="px-6 py-4 text-ink-2">Загружаем посетителей…</p>}
-      <div className="table-wrap"><table className="data-table hub-records"><thead><tr><th>День</th><th className="num">Всего</th><th className="num">Гости</th><th className="num">Пользователи</th><th className="num">Подписчики</th><th className="num">Длительность</th><th>Полнота</th></tr></thead><tbody>
-        {visitors.data?.days.map(row => <tr key={row.date}><td>{formatBusinessDateShort(row.date)}</td><td data-field="Всего" className="num">{metric(row.totalVisitors)}</td><td data-field="Гости" className="num">{metric(row.guestVisitors)}</td><td data-field="Пользователи" className="num">{metric(row.userVisitors)}</td><td data-field="Подписчики" className="num">{metric(row.subscriberVisitors)}</td><td data-field="Длительность" className="num">{metric(source === "export" ? row.avgViewDuration : row.chartDuration)}</td><td data-field="Полнота" className={row.availability === "complete" ? "" : "muted"} title={`${row.availability} · ${row.source}${row.observationId ? ` · наблюдение ${row.observationId} · ${row.observedAt}` : ""}`}>{availabilityLabels[row.availability] ?? row.availability}</td></tr>)}
+      <div className="ui-table-wrap"><table className="ui-table hub-records"><thead><tr><th>День</th><th className="ui-table__num">Всего</th><th className="ui-table__num">Гости</th><th className="ui-table__num">Пользователи</th><th className="ui-table__num">Подписчики</th><th className="ui-table__num">Длительность</th><th>Полнота</th></tr></thead><tbody>
+        {visitors.data?.days.map(row => <tr key={row.date}><td>{formatBusinessDateShort(row.date)}</td><td data-field="Всего" className="ui-table__num">{metric(row.totalVisitors)}</td><td data-field="Гости" className="ui-table__num">{metric(row.guestVisitors)}</td><td data-field="Пользователи" className="ui-table__num">{metric(row.userVisitors)}</td><td data-field="Подписчики" className="ui-table__num">{metric(row.subscriberVisitors)}</td><td data-field="Длительность" className="ui-table__num">{metric(source === "export" ? row.avgViewDuration : row.chartDuration)}</td><td data-field="Полнота" className={row.availability === "complete" ? "" : "ui-table__muted"} title={`${row.availability} · ${row.source}${row.observationId ? ` · наблюдение ${row.observationId} · ${row.observedAt}` : ""}`}>{availabilityLabels[row.availability] ?? row.availability}</td></tr>)}
       </tbody></table></div>
-      {visitors.data?.note && <div className="border-t border-line-soft px-6 py-3"><details className="help"><summary>Подробнее</summary><div className="help-body"><p>{visitors.data.note}</p><p>Единицы длительности задаёт OnlyFans API.</p></div></details></div>}
+      {visitors.data?.note && (
+        <div className="border-t border-line-soft px-6 py-3">
+          <Disclosure summary="Подробнее">
+            <p>{visitors.data.note}</p>
+            <p>Единицы длительности задаёт OnlyFans API.</p>
+          </Disclosure>
+        </div>
+      )}
     </section>
-    <section className="card" aria-labelledby="export-jobs-title">
-      <div className="card-header">
-        <h2 id="export-jobs-title" className="card-title">Выгрузки</h2>
-        {owner && ofapi.status !== "off" && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-14 text-ink-2"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
+    <section className="ui-card" aria-labelledby="export-jobs-title">
+      <div className="ui-card__head">
+        <h2 id="export-jobs-title" className="ui-card__title">Выгрузки</h2>
+        {owner && ofapi.status !== "off" && Boolean(jobs.data?.jobs.length) && (
+          <label className="flex flex-wrap items-center gap-2 text-14 text-ink-2">
+            <span>Запуск или повтор: не больше</span>
+            <TextInput
+              className="w-20"
+              disabled={writeOff !== null || busy}
+              type="number"
+              min={1}
+              max={50}
+              value={startCredits}
+              onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }}
+            />
+            <span>кредитов</span>
+          </label>
+        )}
       </div>
-      {!validStartCredits && <div className="px-6 pt-4"><p role="alert" className="notice notice-danger">Лимит на запуск — целое число от 1 до 50.</p></div>}
+      {!validStartCredits && <Notice tone="danger" role="alert" className="mx-6 mt-4">Лимит на запуск — целое число от 1 до 50.</Notice>}
       {pageId > 0 && jobs.isPending && <p role="status" className="px-6 py-4 text-14 text-ink-3">Загружаем выгрузки…</p>}
-      {jobs.data && !jobs.isError && !jobs.data.jobs.length && <div className="empty"><p className="empty-title">Выгрузок для этой страницы пока нет</p></div>}
+      {jobs.data && !jobs.isError && !jobs.data.jobs.length && <EmptyState title="Выгрузок для этой страницы пока нет" />}
       {jobs.data && jobs.data.jobs.length > 0 && <ul className="divide-y divide-line-soft">
         {jobs.data.jobs.map(job => {
           const status = job.reason === "indeterminate" ? "indeterminate" : job.controlAction && job.state === "ready" ? "queued" : job.imported ? "imported" : job.vendorStatus ?? job.state;
@@ -279,7 +322,7 @@ export function OfapiExportsPage() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="font-medium text-ink">{job.controlAction ? `${job.controlAction === "cancel" ? "Отмена" : "Повтор"} · ` : ""}{labels[job.profile]}</span>
-                <span className={statusBadges[status] ?? "badge"} title={rawStatus}>{statusLabels[status] ?? status}</span>
+                <Badge tone={statusTones[status]} title={rawStatus}>{statusLabels[status] ?? status}</Badge>
               </div>
               <span className="text-13 text-ink-3">{formatDateTime(job.createdAt)}</span>
             </div>
@@ -287,10 +330,31 @@ export function OfapiExportsPage() {
             {job.reason && job.reason !== "indeterminate" && <p className="text-13 text-ink-3" title={job.reason}>{reasonLabels[job.reason] ?? job.reason.replaceAll("_", " ")}</p>}
             {job.reason === "indeterminate" && <p className="text-13 text-warn-text">{reasonLabels.indeterminate}</p>}
             {(canResume || canPreviewStart || canImport || canControl) && <div className="flex flex-wrap gap-2">
-              {canResume && <button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy || !pages.data || pages.data.backgroundPaused} onClick={() => void run(async () => { await ofapiExportActions.resume(job.jobId, { expectedRowVersion: job.rowVersion, expectedPolicyRevision: pages.data!.revision, reason: "Owner resumed original bounded export" }); setNotice("Выгрузка продолжена с прежним лимитом. Уже запущенная выгрузка проверяется без повторного запуска."); })}>Продолжить выгрузку</button>}
-              {canPreviewStart && <button type="button" className={startShown ? "btn btn-sm" : "btn btn-sm btn-primary"} disabled={writeOff !== null || busy || !validStartCredits} onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: job.rowVersion, approvedMaxCredits: startCredits, reason: "Owner reviewed bounded export", dryRun: true }); setApprovedPreview({ jobId: job.jobId, rowVersion: job.rowVersion, credits: startCredits, pageId, pageLabel, profile: job.profile }); })}>Проверить запуск</button>}
-              {canImport && <button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.artifact(job.jobId, { expectedRowVersion: job.rowVersion, reason: "Owner captured completed export" }); setNotice("Файл выгрузки проверен и импортирован. Сохранённые отчёты уже включают его строки."); })}>Скачать и импортировать</button>}
-              {canImport && <label className={`btn btn-sm ${busy || writeOff !== null ? "pointer-events-none opacity-45" : "cursor-pointer"}`}>Импортировать CSV вручную<input type="file" accept=".csv,text/csv" className="sr-only" disabled={writeOff !== null || busy} onChange={event => {
+              {canResume && <Button
+                variant="primary"
+                size="sm"
+                disabled={writeOff !== null || busy || !pages.data || pages.data.backgroundPaused}
+                onClick={() => void run(async () => { await ofapiExportActions.resume(job.jobId, { expectedRowVersion: job.rowVersion, expectedPolicyRevision: pages.data!.revision, reason: "Owner resumed original bounded export" }); setNotice("Выгрузка продолжена с прежним лимитом. Уже запущенная выгрузка проверяется без повторного запуска."); })}
+              >
+                Продолжить выгрузку
+              </Button>}
+              {canPreviewStart && <Button
+                variant={startShown ? "secondary" : "primary"}
+                size="sm"
+                disabled={writeOff !== null || busy || !validStartCredits}
+                onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: job.rowVersion, approvedMaxCredits: startCredits, reason: "Owner reviewed bounded export", dryRun: true }); setApprovedPreview({ jobId: job.jobId, rowVersion: job.rowVersion, credits: startCredits, pageId, pageLabel, profile: job.profile }); })}
+              >
+                Проверить запуск
+              </Button>}
+              {canImport && <Button
+                variant="primary"
+                size="sm"
+                disabled={writeOff !== null || busy}
+                onClick={() => void run(async () => { await ofapiExportActions.artifact(job.jobId, { expectedRowVersion: job.rowVersion, reason: "Owner captured completed export" }); setNotice("Файл выгрузки проверен и импортирован. Сохранённые отчёты уже включают его строки."); })}
+              >
+                Скачать и импортировать
+              </Button>}
+              {canImport && <label className={`ui-btn ui-btn--sm ${busy || writeOff !== null ? "pointer-events-none opacity-45" : "cursor-pointer"}`}>Импортировать CSV вручную<input type="file" accept=".csv,text/csv" className="sr-only" disabled={writeOff !== null || busy} onChange={event => {
                 const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
                 void run(async () => {
                   if (file.size > 4 * 1024 * 1024) throw new Error("CSV больше 4 МБ — это предел этого экрана.");
@@ -302,60 +366,142 @@ export function OfapiExportsPage() {
                   setNotice("Контрольная сумма CSV совпала, строки импортированы.");
                 });
               }} /></label>}
-              {canControl && <button type="button" className={isRetry && !controlShown ? "btn btn-sm btn-primary" : "btn btn-sm"} disabled={writeOff !== null || busy || !pages.data || pages.isError || (job.reason === "export_failed" && !validStartCredits)} onClick={() => void run(async () => {
-                const action = job.reason === "export_failed" ? "retry" as const : "cancel" as const;
-                const snapshot = { sourceJobId: job.jobId, action, expectedRowVersion: job.rowVersion, expectedPolicyRevision: pages.data!.revision, approvedMaxCredits: action === "cancel" ? 1 : startCredits };
-                const { sourceJobId: _sourceJobId, ...body } = snapshot;
-                await ofapiExportActions.control(job.jobId, { ...body, reason: "Owner reviewed provider export action", dryRun: true });
-                setControlPreview({ ...snapshot, pageId, pageLabel, profile: job.profile });
-              })}>{isRetry ? "Проверить платный повтор" : "Проверить отмену"}</button>}
+              {canControl && <Button
+                variant={isRetry && !controlShown ? "primary" : "secondary"}
+                size="sm"
+                disabled={writeOff !== null || busy || !pages.data || pages.isError || (isRetry && !validStartCredits)}
+                onClick={() => void run(async () => {
+                  const action = isRetry ? "retry" as const : "cancel" as const;
+                  const snapshot = { action, expectedRowVersion: job.rowVersion, expectedPolicyRevision: pages.data!.revision, approvedMaxCredits: isRetry ? startCredits : 1 };
+                  await ofapiExportActions.control(job.jobId, { ...snapshot, reason: "Owner reviewed provider export action", dryRun: true });
+                  setControlPreview({ ...snapshot, sourceJobId: job.jobId, pageId, pageLabel, profile: job.profile });
+                })}
+              >
+                {isRetry ? "Проверить платный повтор" : "Проверить отмену"}
+              </Button>}
             </div>}
-            {startShown && <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${startShown.jobId}`}><p>{startShown.pageLabel} · {labels[startShown.profile]}. Запуск спишет не больше {credits(startShown.credits)}.</p><button type="button" className="btn btn-sm btn-primary" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: startShown.rowVersion, approvedMaxCredits: startShown.credits, reason: "Owner approved bounded export", dryRun: false }); setApprovedPreview(null); setNotice("Запуск выгрузки подтверждён в пределах лимита задачи."); })}>Запустить · до {credits(startShown.credits)}</button></div>}
-            {controlShown && <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${controlShown.sourceJobId}`}><p>{controlShown.pageLabel} · {labels[controlShown.profile]}. {controlShown.action === "retry" ? `Создаст новую выгрузку и сразу запустит её, не больше ${credits(controlShown.approvedMaxCredits)}. Прежние списания остаются учтёнными.` : "Отменит выгрузку, которая сейчас идёт у OnlyFans API. Прежние списания остаются учтёнными."}</p><button type="button" className={controlShown.action === "retry" ? "btn btn-sm btn-primary" : "btn btn-sm btn-danger"} disabled={writeOff !== null || busy} onClick={() => void run(async () => {
-              const { sourceJobId, pageId: _pageId, pageLabel: _pageLabel, profile: _profile, ...snapshot } = controlShown;
-              await ofapiExportActions.control(sourceJobId, { ...snapshot, reason: "Owner approved provider export action", dryRun: false }); setControlPreview(null); setNotice("Действие отправлено в OnlyFans API один раз. Его результат появится здесь.");
-            })}>{controlShown.action === "retry" ? "Запустить новую платную выгрузку" : "Отменить выгрузку"}</button></div>}
-            <details className="help"><summary>Подробнее</summary><div className="help-body break-all text-13">
-              <p>Задача {job.jobId}{job.vendorExportId ? ` · выгрузка у OnlyFans API ${job.vendorExportId}` : ""}</p>
-              <p>Состояние: {rawStatus}{job.reason ? ` · причина: ${job.reason}` : ""}</p>
-              {job.sha256 && <p>SHA256 {job.sha256}{job.artifactBytes === null ? "" : ` · ${job.artifactBytes} байт`}</p>}
-              {job.imported && <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => setSelectedJob(job.jobId)}>Показать сохранённые строки</button></div>}
-            </div></details>
+            {startShown && (
+              <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${startShown.jobId}`}>
+                <p>{startShown.pageLabel} · {labels[startShown.profile]}. Запуск спишет не больше {credits(startShown.credits)}.</p>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={writeOff !== null || busy}
+                  onClick={() => void run(async () => { await ofapiExportActions.approve(job.jobId, { expectedRowVersion: startShown.rowVersion, approvedMaxCredits: startShown.credits, reason: "Owner approved bounded export", dryRun: false }); setApprovedPreview(null); setNotice("Запуск выгрузки подтверждён в пределах лимита задачи."); })}
+                >
+                  Запустить · до {credits(startShown.credits)}
+                </Button>
+              </div>
+            )}
+            {controlShown && (
+              <div className="space-y-2 rounded-md border border-line bg-hover-soft p-3 text-ink-2" title={`Задача ${controlShown.sourceJobId}`}>
+                <p>{controlShown.pageLabel} · {labels[controlShown.profile]}. {controlShown.action === "retry" ? `Создаст новую выгрузку и сразу запустит её, не больше ${credits(controlShown.approvedMaxCredits)}. Прежние списания остаются учтёнными.` : "Отменит выгрузку, которая сейчас идёт у OnlyFans API. Прежние списания остаются учтёнными."}</p>
+                <Button
+                  variant={controlShown.action === "retry" ? "primary" : "danger"}
+                  size="sm"
+                  disabled={writeOff !== null || busy}
+                  onClick={() => void run(async () => {
+                    const { sourceJobId, pageId: _pageId, pageLabel: _pageLabel, profile: _profile, ...snapshot } = controlShown;
+                    await ofapiExportActions.control(sourceJobId, { ...snapshot, reason: "Owner approved provider export action", dryRun: false });
+                    setControlPreview(null); setNotice("Действие отправлено в OnlyFans API один раз. Его результат появится здесь.");
+                  })}
+                >
+                  {controlShown.action === "retry" ? "Запустить новую платную выгрузку" : "Отменить выгрузку"}
+                </Button>
+              </div>
+            )}
+            <Disclosure summary="Подробнее">
+              <div className="sys-stack-8 justify-items-start break-all text-13 text-ink-2">
+                <p>Задача {job.jobId}{job.vendorExportId ? ` · выгрузка у OnlyFans API ${job.vendorExportId}` : ""}</p>
+                <p>Состояние: {rawStatus}{job.reason ? ` · причина: ${job.reason}` : ""}</p>
+                {job.sha256 && <p>SHA256 {job.sha256}{job.artifactBytes === null ? "" : ` · ${job.artifactBytes} байт`}</p>}
+                {job.imported && <Button size="sm" disabled={busy} onClick={() => setSelectedJob(job.jobId)}>Показать сохранённые строки</Button>}
+              </div>
+            </Disclosure>
           </li>;
         })}
       </ul>}
     </section>
-    {selectedJob && <section className="card" aria-labelledby="export-rows-title">
-      <div className="card-header"><div className="min-w-0"><h2 id="export-rows-title" className="card-title">Сохранённые строки</h2><p className="card-description">Первые 100 строк. Денежные значения — в единицах и смысле OnlyFans API.</p></div><button type="button" className="btn btn-sm" onClick={() => setSelectedJob("")}>Скрыть строки</button></div>
-      <div className="card-body overflow-auto text-13 text-ink-2">{rows.isPending ? <p role="status">Загружаем строки…</p> : rows.error ? <p role="alert" className="sys-error">Строки не загрузились.</p> : <pre>{JSON.stringify(rows.data?.rows ?? [], null, 2)}</pre>}</div>
+    {selectedJob && <section className="ui-card" aria-labelledby="export-rows-title">
+      <div className="ui-card__head"><div className="min-w-0"><h2 id="export-rows-title" className="ui-card__title">Сохранённые строки</h2><p className="ui-card__desc">Первые 100 строк. Денежные значения — в единицах и смысле OnlyFans API.</p></div><Button size="sm" onClick={() => setSelectedJob("")}>Скрыть строки</Button></div>
+      <div className="ui-card__body overflow-auto text-13 text-ink-2">{rows.isPending ? <p role="status">Загружаем строки…</p> : rows.error ? <p role="alert" className="sys-error">Строки не загрузились.</p> : <pre>{JSON.stringify(rows.data?.rows ?? [], null, 2)}</pre>}</div>
     </section>}
-    {owner && <details className="card group">
-      <summary className="card-header flex-nowrap cursor-pointer list-none border-b-0 group-open:border-b [&::-webkit-details-marker]:hidden">
-        <div className="min-w-0"><h2 className="card-title">Выгрузки у OnlyFans API</h2><p className="card-description">Список выгрузок в OnlyFans API · {inventory.data?.observedAt ? formatDateTime(inventory.data.observedAt) : inventory.isPending ? "загружаем…" : inventory.isError ? "недоступен" : "ещё не получен"}</p></div>
-        <ChevronDown size={18} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" aria-hidden="true" />
-      </summary>
-      <div className="card-body space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-14 text-ink-2">Этот список не запускает и не импортирует выгрузки.</p><button type="button" className="btn btn-sm" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: 1, perPage: 25, type: profile }); setNotice("Получена одна бесплатная страница списка выгрузок."); })}>Обновить список · {labels[profile]}</button></div>
-        {inventory.error && <Notice tone="danger" role="alert">Список выгрузок не загрузился.</Notice>}
-        <div className="table-wrap"><table className="data-table hub-records"><thead><tr><th>Выгрузка</th><th>Тип</th><th>Статус</th><th className="num">Строк</th><th className="num">Цена, кредитов</th></tr></thead><tbody>
-          {inventory.data && !inventory.data.rows.length && <tr><td colSpan={5} className="muted">Список пуст.</td></tr>}
-          {inventory.data?.rows.map(row => <tr key={row.id}><td className="muted">{row.id}</td><td data-field="Тип">{labels[row.type as OfapiTypedExportProfile] ?? row.type}</td><td data-field="Статус" title={row.status}>{statusLabels[row.status] ?? row.status}</td><td data-field="Строк" className="num">{metric(row.deliveredRows)} из {metric(row.totalRows)}</td><td data-field="Цена, кредитов" className="num">{metric(row.creditCost)}</td></tr>)}
-        </tbody></table></div>
-        {inventory.data && inventory.data.currentPage < inventory.data.lastPage && <button type="button" className="btn btn-sm" disabled={writeOff !== null || busy} onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: inventory.data!.currentPage + 1, perPage: 25, type: profile }); })}>Загрузить следующую страницу списка</button>}
-      </div>
-    </details>}
-    {owner && !unbound && <details className="card sys-fold" aria-labelledby="export-new-title">
-      <summary className="sys-fold-summary"><span className="min-w-0 flex-1"><span className="sys-fold-head"><span id="export-new-title" className="card-title">Новая выгрузка</span>{ofapi.status === "off" && <span className="badge badge-off">{OFAPI_OFF_WORD.toLowerCase()}</span>}</span><span className="card-description block">Сначала Hub покажет оценку, затем OnlyFans API рассчитает цену. Выгрузка начнётся только после отдельного запуска.</span></span><ChevronDown size={18} aria-hidden="true" className="sys-fold-chevron" /></summary>
-      <fieldset disabled={writeOff !== null} className="min-w-0">
-      <div className="sys-fold-body space-y-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-full sm:w-56"><Field label="Что выгрузить"><select disabled={busy} className="select" value={profile} onChange={e => { setProfile(e.target.value as OfapiTypedExportProfile); clearPreview(); }}>{OFAPI_TYPED_EXPORT_PROFILES.map(value => <option value={value} key={value}>{labels[value]}</option>)}</select></Field></div>
-          {profile === "fans" && <div className="w-full sm:w-44"><Field label="Аудитория"><select disabled={busy} className="select" value={fanType} onChange={e => { setFanType(e.target.value as typeof fanType); clearPreview(); }}>{(["all", "active", "expired", "latest"] as const).map(value => <option key={value} value={value}>{fanTypeLabels[value]}</option>)}</select></Field></div>}
-          <div className="w-full sm:w-48"><Field label="Лимит на задачу, кредитов"><input disabled={busy} className="input" type="number" min={2} max={50} value={maxCredits} onChange={e => { setMaxCredits(Number(e.target.value)); clearPreview(); }} /></Field></div>
-          <button type="button" className="btn" disabled={busy || Boolean(unconfirmedQuote) || !pageId || Boolean(windowError) || !validMaxCredits || !pages.data || pages.isError} onClick={() => void create(true)}>Показать оценку</button>
+    {owner && <DisclosureCard
+      title="Выгрузки у OnlyFans API"
+      description={`Список выгрузок в OnlyFans API · ${inventory.data?.observedAt ? formatDateTime(inventory.data.observedAt) : inventory.isPending ? "загружаем…" : inventory.isError ? "недоступен" : "ещё не получен"}`}
+    >
+      <div className="ui-card__body space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-14 text-ink-2">Этот список не запускает и не импортирует выгрузки.</p>
+          <Button
+            size="sm"
+            disabled={writeOff !== null || busy}
+            onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: 1, perPage: 25, type: profile }); setNotice("Получена одна бесплатная страница списка выгрузок."); })}
+          >
+            Обновить список · {labels[profile]}
+          </Button>
         </div>
-        <p className="field-hint">Период — прошедшие дни по UTC, не больше 366. Одна задача — не больше 1 000 строк, 100 запросов и 4 МБ. Фаны выгружаются такими, какие они на момент выгрузки.</p>
-        {!validMaxCredits && <p role="alert" className="notice notice-danger">Лимит на задачу — целое число от 2 до 50.</p>}
+        {inventory.error && <Notice tone="danger" role="alert">Список выгрузок не загрузился.</Notice>}
+        <div className="ui-table-wrap"><table className="ui-table hub-records"><thead><tr><th>Выгрузка</th><th>Тип</th><th>Статус</th><th className="ui-table__num">Строк</th><th className="ui-table__num">Цена, кредитов</th></tr></thead><tbody>
+          {inventory.data && !inventory.data.rows.length && <tr><td colSpan={5} className="ui-table__muted">Список пуст.</td></tr>}
+          {inventory.data?.rows.map(row => <tr key={row.id}><td className="ui-table__muted">{row.id}</td><td data-field="Тип">{labels[row.type as OfapiTypedExportProfile] ?? row.type}</td><td data-field="Статус" title={row.status}>{statusLabels[row.status] ?? row.status}</td><td data-field="Строк" className="ui-table__num">{metric(row.deliveredRows)} из {metric(row.totalRows)}</td><td data-field="Цена, кредитов" className="ui-table__num">{metric(row.creditCost)}</td></tr>)}
+        </tbody></table></div>
+        {inventory.data && inventory.data.currentPage < inventory.data.lastPage && <Button
+          size="sm"
+          disabled={writeOff !== null || busy}
+          onClick={() => void run(async () => { await ofapiExportActions.refreshInventory({ page: inventory.data!.currentPage + 1, perPage: 25, type: profile }); })}
+        >
+          Загрузить следующую страницу списка
+        </Button>}
+      </div>
+    </DisclosureCard>}
+    {owner && !unbound && <DisclosureCard
+      title={<>Новая выгрузка<OfapiOffBadge ofapi={ofapi} /></>}
+      description="Сначала Hub покажет оценку, затем OnlyFans API рассчитает цену. Выгрузка начнётся только после отдельного запуска."
+    >
+      <fieldset disabled={writeOff !== null} className="ui-card__body space-y-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Что выгрузить" className="w-full sm:w-56">
+            {(control) => (
+              <Select
+                {...control}
+                disabled={busy}
+                value={profile}
+                onChange={e => { setProfile(e.target.value as OfapiTypedExportProfile); clearPreview(); }}
+              >
+                {OFAPI_TYPED_EXPORT_PROFILES.map(value => <option value={value} key={value}>{labels[value]}</option>)}
+              </Select>
+            )}
+          </Field>
+          {profile === "fans" && <Field label="Аудитория" className="w-full sm:w-44">
+            {(control) => (
+              <Select {...control} disabled={busy} value={fanType} onChange={e => { setFanType(e.target.value as typeof fanType); clearPreview(); }}>
+                {(["all", "active", "expired", "latest"] as const).map(value => <option key={value} value={value}>{fanTypeLabels[value]}</option>)}
+              </Select>
+            )}
+          </Field>}
+          <Field label="Лимит на задачу, кредитов" className="w-full sm:w-48">
+            {(control) => (
+              <TextInput
+                {...control}
+                disabled={busy}
+                type="number"
+                min={2}
+                max={50}
+                value={maxCredits}
+                onChange={e => { setMaxCredits(Number(e.target.value)); clearPreview(); }}
+              />
+            )}
+          </Field>
+          <Button
+            disabled={busy || Boolean(unconfirmedQuote) || !pageId || Boolean(windowError) || !validMaxCredits || !pages.data || pages.isError}
+            onClick={() => void create(true)}
+          >
+            Показать оценку
+          </Button>
+        </div>
+        <p className="ui-field__hint">Период — прошедшие дни по UTC, не больше 366. Одна задача — не больше 1 000 строк, 100 запросов и 4 МБ. Фаны выгружаются такими, какие они на момент выгрузки.</p>
+        {!validMaxCredits && <Notice tone="danger" role="alert">Лимит на задачу — целое число от 2 до 50.</Notice>}
         {preview && <div className="space-y-3 rounded-md border border-line bg-hover-soft p-4 text-14">
           <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
             <div><dt className="text-13 text-ink-3">Страница</dt><dd>{preview.pageLabel}</dd></div>
@@ -365,10 +511,9 @@ export function OfapiExportsPage() {
             <div><dt className="text-13 text-ink-3">Оценка выгрузки</dt><dd>{preview.receipt.estimatedCredits === null ? "неизвестна — дождитесь цены от OnlyFans API" : credits(preview.receipt.estimatedCredits)}</dd></div>
             <div><dt className="text-13 text-ink-3">Лимит задачи</dt><dd>{credits(preview.receipt.maximumCredits)}</dd></div>
           </dl>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void create(false)}>Запросить цену</button>
+          <Button variant="primary" disabled={busy} onClick={() => void create(false)}>Запросить цену</Button>
         </div>}
-      </div>
       </fieldset>
-    </details>}
+    </DisclosureCard>}
   </div>;
 }

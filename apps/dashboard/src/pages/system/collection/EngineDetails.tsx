@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
-import { toast } from "sonner";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue, type KeyValueRow } from "@/components/ui/KeyValue";
+import { Badge, Button, Disclosure, KeyValue, type KeyValueItem, toast, type Tone } from "@agency_hub_core/ui";
+import { capitalized } from "@agency_hub_core/ui/people/words";
 import { buildPageSectionRoute } from "@/lib/navigation";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import {
@@ -55,7 +54,7 @@ function StateRows({ status, now }: { status: EnginePageStatus; now: number }) {
     status.breakers.open > 0 ? `повтор после ошибок: ${engineCount(status.breakers.open)}` : null,
     status.breakers.blockedByVendor > 0 ? `Fansly отказывает: ${engineCount(status.breakers.blockedByVendor)}` : null,
   ].filter((part): part is string => part !== null);
-  const rows: KeyValueRow[] = [
+  const rows: KeyValueItem[] = [
     { label: "Сервер сбора", value: engineOwnerText(status, now) },
     { label: "Страница ждёт", value: engineHoldText(status, now) ?? "нет" },
   ];
@@ -66,7 +65,7 @@ function StateRows({ status, now }: { status: EnginePageStatus; now: number }) {
     { label: "Новые сообщения приходят сразу", value: engineSocketText(status, now) },
     {
       label: "Пауза между запросами",
-      value: <>{pauseText(status)} · <Link className="link" to="/system/collection#config-fanslyDefaultDelayMs">Изменить</Link></>,
+      value: <>{pauseText(status)} · <Link className="ui-link" to="/system/collection#config-fanslyDefaultDelayMs">Изменить</Link></>,
     },
     { label: "Последний запрос", value: lastSend === null ? "не было" : `${lastSend} назад` },
   );
@@ -74,36 +73,36 @@ function StateRows({ status, now }: { status: EnginePageStatus; now: number }) {
   if (status.quarantined > 0) {
     rows.push({ label: "Отложено на разбор", value: `${engineCount(status.quarantined)} ${ruPlural(status.quarantined, "строка", "строки", "строк")}` });
   }
-  return <KeyValue rows={rows} />;
+  return <KeyValue items={rows} />;
 }
 
 function QueueTable({ status }: { status: EnginePageStatus }) {
   const runnable = ENGINE_WORK_CLASSES.reduce((sum, workClass) => sum + status.queue[workClass].runnable, 0);
   return (
-    <div className="table-wrap">
-      <table className="data-table">
+    <div className="ui-table-wrap">
+      <table className="ui-table">
         <thead>
           <tr>
             <th>Очередь</th>
-            <th className="num">Готово к запуску</th>
+            <th className="ui-table__num">Готово к запуску</th>
             <th>Ждёт</th>
-            <th className="num">Запросов за час</th>
+            <th className="ui-table__num">Запросов за час</th>
           </tr>
         </thead>
         <tbody>
           {ENGINE_WORK_CLASSES.map((workClass) => (
             <tr key={workClass}>
               <td>{ENGINE_CLASS_LABELS[workClass]}</td>
-              <td className="num">{engineCount(status.queue[workClass].runnable)}</td>
-              <td className="muted">{engineWaitingText(status.queue[workClass]) || "—"}</td>
-              <td className="num">{engineCount(status.sendsLastHour[workClass])}</td>
+              <td className="ui-table__num">{engineCount(status.queue[workClass].runnable)}</td>
+              <td className="ui-table__muted">{engineWaitingText(status.queue[workClass]) || "—"}</td>
+              <td className="ui-table__num">{engineCount(status.sendsLastHour[workClass])}</td>
             </tr>
           ))}
           <tr className="row-total">
             <td>Всего</td>
-            <td className="num">{engineCount(runnable)}</td>
+            <td className="ui-table__num">{engineCount(runnable)}</td>
             <td />
-            <td className="num">{engineCount(engineSendsLastHour(status))}</td>
+            <td className="ui-table__num">{engineCount(engineSendsLastHour(status))}</td>
           </tr>
         </tbody>
       </table>
@@ -111,11 +110,11 @@ function QueueTable({ status }: { status: EnginePageStatus }) {
   );
 }
 
-const HEADLINE_TONES: Record<ReturnType<typeof browserHeadline>["tone"], string> = {
-  ok: "badge badge-bare badge-success",
-  quiet: "badge badge-bare badge-info",
-  warn: "badge badge-warning",
-  danger: "badge badge-danger",
+const HEADLINE_TONES: Record<ReturnType<typeof browserHeadline>["tone"], Tone> = {
+  ok: "success",
+  quiet: "info",
+  warn: "warning",
+  danger: "danger",
 };
 
 function BrowserRows({ browser, pageLabel, now }: { browser: EngineBrowser; pageLabel: string; now: number }) {
@@ -124,8 +123,8 @@ function BrowserRows({ browser, pageLabel, now }: { browser: EngineBrowser; page
   const halt = browserHaltText(browser, now);
   const startAgain = "запуск — командой сервера ниже";
   const trouble = browserBufferTroubleLines(browser, now);
-  const rows: KeyValueRow[] = [
-    { label: "Браузер", value: <span className={HEADLINE_TONES[headline.tone]}>{headline.text.charAt(0).toUpperCase() + headline.text.slice(1)}</span> },
+  const rows: KeyValueItem[] = [
+    { label: "Браузер", value: <Badge tone={HEADLINE_TONES[headline.tone]}>{capitalized(headline.text)}</Badge> },
     { label: "Связь", value: browserLinkText(browser, now) },
     { label: "Состояние", value: browserStateText(browser, now) },
   ];
@@ -136,7 +135,7 @@ function BrowserRows({ browser, pageLabel, now }: { browser: EngineBrowser; page
   rows.push(
     {
       label: "Вход",
-      value: <>{browserLoginText(browser)} · <Link className="link" to={buildPageSectionRoute(pageLabel, "browser-login")}>Войти в Fansly</Link></>,
+      value: <>{browserLoginText(browser)} · <Link className="ui-link" to={buildPageSectionRoute(pageLabel, "browser-login")}>Войти в Fansly</Link></>,
     },
     { label: "Выходной IP", value: browserExitIpText(browser) },
     { label: "Буфер", value: <>{browserBufferText(browser)}{trouble.map((line) => <span key={line} className="block">{line}</span>)}</> },
@@ -146,7 +145,7 @@ function BrowserRows({ browser, pageLabel, now }: { browser: EngineBrowser; page
   );
   const alarm = browserAlarmText(browser, now);
   if (alarm !== null) rows.push({ label: "Последняя тревога", value: alarm });
-  return <KeyValue rows={rows} />;
+  return <KeyValue items={rows} />;
 }
 
 async function copy(command: string) {
@@ -160,7 +159,7 @@ async function copy(command: string) {
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="sys-part">
+    <div className="grid gap-3">
       <h3 className="sys-subtitle">{title}</h3>
       {children}
     </div>
@@ -173,8 +172,8 @@ export function EngineDetails({ page, state, now = Date.now() }: { page: SyncBlo
   const commands = engineDevCommands(page, state);
   const resources = status ? engineSendsByResource(status) : [];
   return (
-    <Disclosure label="Подробнее">
-      <div className="sys-stack sys-details">
+    <Disclosure summary="Подробнее">
+      <div className="sys-stack sys-measure">
         <Part title="Состояние сбора">
           {status === null ? (
             <p>
@@ -189,7 +188,7 @@ export function EngineDetails({ page, state, now = Date.now() }: { page: SyncBlo
                   <p className="sys-label">Запросов за час по ресурсам</p>
                   <div className="sys-chips">
                     {resources.map(({ resource, sends }) => (
-                      <span key={resource} className="badge"><span className="sys-code">{resource}</span> · {engineCount(sends)}</span>
+                      <Badge key={resource}><span className="sys-code">{resource}</span> · {engineCount(sends)}</Badge>
                     ))}
                   </div>
                 </div>
@@ -197,20 +196,20 @@ export function EngineDetails({ page, state, now = Date.now() }: { page: SyncBlo
             </>
           )}
         </Part>
-        {status?.browser !== undefined && status !== null && (
+        {status?.browser && (
           <Part title="Браузер">
             <BrowserRows browser={status.browser} pageLabel={page.pageLabel} now={now} />
           </Part>
         )}
         {commands.length > 0 && (
           <Part title="Команды сервера">
-            <p>Команды консоли сервера для того, что показано на этом экране.</p>
-            <ul className="sys-commands">
+            <p className="text-ink-2">Команды консоли сервера для того, что показано на этом экране.</p>
+            <ul className="grid gap-2">
               {commands.map((item) => (
-                <li key={item.command}>
+                <li key={item.command} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-ink-2">{item.label}</span>
                   <code className="sys-command">{item.command}</code>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void copy(item.command)}>Скопировать</button>
+                  <Button variant="ghost" size="sm" onClick={() => void copy(item.command)}>Скопировать</Button>
                 </li>
               ))}
             </ul>

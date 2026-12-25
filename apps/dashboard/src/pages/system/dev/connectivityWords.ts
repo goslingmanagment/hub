@@ -1,16 +1,17 @@
 import type { ConnectivityCorrelationState, ConnectivityReportHead, DiagPreset } from "@agency_hub_core/contracts";
 import { formatSeconds } from "@agency_hub_core/look/format";
+import type { StatusWord } from "@agency_hub_core/ui/statusWords";
 
 /**
  * «Связь и обрывы» in words. What a report found is the report's own text; here are only the words of what surrounds
  * it: whose program, which computer, how it stands beside the other program's report of the same minute.
  */
 
-export const STATUS_BADGES: Readonly<Record<ConnectivityReportHead["status"], { label: string; badge: string }>> = {
-  ok: { label: "Хорошо", badge: "badge badge-success" },
-  warn: { label: "Внимание", badge: "badge badge-warning" },
-  fail: { label: "Сбой", badge: "badge badge-danger" },
-  unknown: { label: "Неясно", badge: "badge badge-off" },
+export const REPORT_STATUS: Readonly<Record<ConnectivityReportHead["status"], StatusWord>> = {
+  ok: { word: "Хорошо", tone: "success" },
+  warn: { word: "Внимание", tone: "warning" },
+  fail: { word: "Сбой", tone: "danger" },
+  unknown: { word: "Неясно", tone: "off" },
 };
 
 export const SOURCE_WORDS: Readonly<Record<ConnectivityReportHead["source"], string>> = {

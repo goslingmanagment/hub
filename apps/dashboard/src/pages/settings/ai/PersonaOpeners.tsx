@@ -8,12 +8,7 @@ import type {
 } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { useAdminAiPersonaOpeners, useAdminCreateAiPersonaOpener, useAdminSetAiPersonaOpenerEnabled } from "@/api/adminAiPersonas";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Switch } from "@/components/ui/Switch";
+import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Segmented, Select, Switch, TableSkeleton, TextInput } from "@agency_hub_core/ui";
 import { formatMills } from "@agency_hub_core/look/format";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 
@@ -68,11 +63,11 @@ function shareOf(part: number, whole: number) {
 
 function Share({ part, whole, range = false }: { part: number; whole: number; range?: boolean }) {
   const share = shareOf(part, whole);
-  if (share === null) return <span className="muted">—</span>;
+  if (share === null) return <span className="ui-table__muted">—</span>;
   return (
     <>
       <div className="whitespace-nowrap tabular-nums">
-        {share.percent}{" "}% <span className="muted">{part} из {whole}</span>
+        {share.percent}{" "}% <span className="ui-table__muted">{part} из {whole}</span>
       </div>
       {range && <div className="settings-second tabular-nums">{share.low}–{share.high}{" "}%</div>}
     </>
@@ -81,7 +76,7 @@ function Share({ part, whole, range = false }: { part: number; whole: number; ra
 
 /** The fans who paid after the greeting: how many, and how many per 100 sent. */
 function Payers({ outcome }: { outcome: AdminAiPersonaOpenerOutcome }) {
-  if (outcome.sent === 0) return <span className="muted">—</span>;
+  if (outcome.sent === 0) return <span className="ui-table__muted">—</span>;
   return (
     <>
       <div className="tabular-nums">{outcome.payers}</div>
@@ -96,7 +91,7 @@ function Payers({ outcome }: { outcome: AdminAiPersonaOpenerOutcome }) {
 
 /** What they paid, and under it the largest fan's part: a sum one fan made says little about the text. */
 function PayersMoney({ outcome }: { outcome: AdminAiPersonaOpenerOutcome }) {
-  if (outcome.payers === 0) return <span className="muted">—</span>;
+  if (outcome.payers === 0) return <span className="ui-table__muted">—</span>;
   return (
     <>
       <div className="whitespace-nowrap tabular-nums">{formatMills(outcome.payersGrossMills)}</div>
@@ -154,39 +149,31 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
   const enabledCount = (data?.openers ?? []).filter((opener) => opener.enabled).length;
 
   let table;
-  if (isLoading && !data) {
-    table = <div className="card"><TableSkeleton rows={4} columns={8} /></div>;
+  if (isLoading) {
+    table = <div className="ui-card"><TableSkeleton rows={4} columns={8} /></div>;
   } else if (isError && !data) {
-    table = (
-      <StatusPanel
-        tone="error"
-        title="Hub не ответил"
-        description="Тексты не пришли. Это не значит, что их нет."
-        action={<button type="button" className="btn btn-sm" onClick={() => void refetch()}>Повторить</button>}
-      />
-    );
+    table = <ErrorState onRetry={refetch}>Тексты не пришли. Это не значит, что их нет.</ErrorState>;
   } else if (openers.length === 0) {
     table = (
-      <StatusPanel
-        title="Текстов пока нет"
-        description={archived ? "Персона в архиве: новые тексты добавить нельзя." : "Hi пишет первое сообщение сам, как раньше. Добавьте первый текст ниже."}
-      />
+      <EmptyState title="Текстов пока нет">
+        {archived ? "Персона в архиве: новые тексты добавить нельзя." : "Hi пишет первое сообщение сам, как раньше. Добавьте первый текст ниже."}
+      </EmptyState>
     );
   } else {
     table = (
-      <div className="card">
-        <div className="table-wrap">
-          <table className="data-table persona-openers-table" data-view={view}>
+      <div className="ui-card">
+        <div className="ui-table-wrap">
+          <table className="ui-table persona-openers-table" data-view={view}>
             <thead>
               <tr>
                 <th>Текст</th>
                 <th>Включён</th>
-                <th className="num">Отправили</th>
-                <th className="num">Ответили за 72 ч</th>
-                <th className="num">Разговорились</th>
-                <th className="num">Оплатили за 14 дней</th>
-                <th className="num">Плательщики</th>
-                <th className="num">Деньги</th>
+                <th className="ui-table__num">Отправили</th>
+                <th className="ui-table__num">Ответили за 72 ч</th>
+                <th className="ui-table__num">Разговорились</th>
+                <th className="ui-table__num">Оплатили за 14 дней</th>
+                <th className="ui-table__num">Плательщики</th>
+                <th className="ui-table__num">Деньги</th>
               </tr>
             </thead>
             <tbody>
@@ -203,20 +190,21 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
                       <Switch
                         checked={opener.enabled}
                         label={`Текст №${opener.id} включён`}
+                        labelHidden
                         disabled={archived || setEnabled.isPending}
                         title={archived ? "Персона в архиве" : undefined}
                         onChange={() => { setEnabled.reset(); setToggling(opener); }}
                       />
                     </td>
-                    <td className="num">
+                    <td className="ui-table__num">
                       <div>{outcome.sent}</div>
                       {outcome.edited > 0 && <div className="settings-second">правили {outcome.edited}</div>}
                     </td>
-                    <td className="num"><Share part={outcome.replied} whole={outcome.matured} range /></td>
-                    <td className="num"><Share part={outcome.talked} whole={outcome.matured} /></td>
-                    <td className="num"><Share part={outcome.paid} whole={outcome.maturedPaid} /></td>
-                    <td className="num"><Payers outcome={outcome} /></td>
-                    <td className="num"><PayersMoney outcome={outcome} /></td>
+                    <td className="ui-table__num"><Share part={outcome.replied} whole={outcome.matured} range /></td>
+                    <td className="ui-table__num"><Share part={outcome.talked} whole={outcome.matured} /></td>
+                    <td className="ui-table__num"><Share part={outcome.paid} whole={outcome.maturedPaid} /></td>
+                    <td className="ui-table__num"><Payers outcome={outcome} /></td>
+                    <td className="ui-table__num"><PayersMoney outcome={outcome} /></td>
                   </tr>
                 );
               })}
@@ -229,14 +217,14 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
 
   return (
     <div className="stack">
-      <div className="hub-filters hub-opener-views">
+      <div className="hub-filters justify-between">
         <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" />
         <Segmented label="Показатели первых сообщений" value={view} onChange={setView} options={[
           { value: "replies", label: "Диалоги" },
           { value: "money", label: "Оплаты" },
           { value: "both", label: "Всё" },
         ]} />
-        {!archived && <a className="hub-drill" href="#new-opener-title">К новому тексту</a>}
+        {!archived && <a className="hub-drill" href="#new-opener">К новому тексту</a>}
       </div>
       {table}
       {!archived && <AddOpenerForm persona={persona} />}
@@ -249,7 +237,7 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
       </Disclosure>
 
       {toggling && (
-        <ConfirmModal
+        <Confirm
           title={toggling.enabled ? "Выключить текст?" : "Включить текст?"}
           message={quote(toggling.body)}
           facts={[
@@ -267,7 +255,7 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
           confirmLabel={toggling.enabled ? "Выключить текст" : "Включить текст"}
           pendingLabel={toggling.enabled ? "Выключаем…" : "Включаем…"}
           tone="primary"
-          error={setEnabled.error ? (isUnknownOutcome(setEnabled.error) ? `${UNKNOWN_OUTCOME} Обновите экран и проверьте переключатель.` : "Не удалось переключить текст.") : undefined}
+          error={setEnabled.error && (isUnknownOutcome(setEnabled.error) ? `${UNKNOWN_OUTCOME} Обновите экран и проверьте переключатель.` : "Не удалось переключить текст.")}
           isPending={setEnabled.isPending}
           onConfirm={() => toggle(toggling)}
           onClose={() => setToggling(null)}
@@ -304,58 +292,48 @@ function AddOpenerForm({ persona }: { persona: AdminAiPersona }) {
   }
 
   return (
-    <section className="card" aria-labelledby="new-opener-title">
-      <div className="card-header">
-        <h2 id="new-opener-title" className="card-title">Новый текст</h2>
-      </div>
-      <div className="card-body persona-opener-form">
-        <input
+    <Card id="new-opener" className="scroll-my-11" title="Новый текст">
+      <div className="grid gap-4">
+        <TextInput
           aria-label="Текст первого сообщения"
           value={body}
           maxLength={500}
           onChange={(event) => setBody(event.target.value.replace(/[\r\n]+/g, " "))}
           placeholder="hey you, welcome ♡ so what are you up to today?"
-          className="input"
         />
-        <div className="persona-opener-options">
-          <label className="persona-check">
-            <input type="checkbox" checked={bareOnly} onChange={(event) => setBareOnly(event.target.checked)} />
-            Только пустой профиль (ник user…, без имени, фото и био)
-          </label>
-          <label className="persona-check">
-            <input type="checkbox" checked={limitHours} onChange={(event) => setLimitHours(event.target.checked)} />
-            Только в часы
-          </label>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Checkbox checked={bareOnly} onChange={setBareOnly} label="Только пустой профиль (ник user…, без имени, фото и био)" />
+          <Checkbox checked={limitHours} onChange={setLimitHours} label="Только в часы" />
           {limitHours && (
-            <span className="persona-hours">
+            <span className="inline-flex flex-wrap items-center gap-2 text-ink-2">
               с
-              <select aria-label="С какого часа" value={from} onChange={(event) => setFrom(Number(event.target.value))} className="select w-auto">
+              <Select className="w-auto" aria-label="С какого часа" value={from} onChange={(event) => setFrom(Number(event.target.value))}>
                 {HOURS.map((hour) => <option key={hour} value={hour}>{hourLabel(hour)}</option>)}
-              </select>
+              </Select>
               до
-              <select aria-label="До какого часа" value={to} onChange={(event) => setTo(Number(event.target.value))} className="select w-auto">
+              <Select className="w-auto" aria-label="До какого часа" value={to} onChange={(event) => setTo(Number(event.target.value))}>
                 {HOURS.map((hour) => <option key={hour} value={hour}>{hourLabel(hour)}</option>)}
-              </select>
-              <select aria-label="Часовой пояс" value={zone} onChange={(event) => setZone(event.target.value)} className="select w-auto">
+              </Select>
+              <Select className="w-auto" aria-label="Часовой пояс" value={zone} onChange={(event) => setZone(event.target.value)}>
                 {ZONES.map((entry) => <option key={entry.zone} value={entry.zone}>{entry.label}</option>)}
-              </select>
+              </Select>
             </span>
           )}
         </div>
-        <div className="persona-opener-submit">
-          {sameHours && <span className="settings-header-reason">Начало и конец совпадают</span>}
-          <button
-            type="button"
-            disabled={create.isPending || body.trim() === "" || sameHours}
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {sameHours && <span className="text-14 text-ink-2">Начало и конец совпадают</span>}
+          <Button
+            variant="primary"
+            loading={create.isPending}
+            disabled={body.trim() === "" || sameHours}
             onClick={() => { create.reset(); setConfirming(true); }}
-            className="btn btn-primary"
           >
             {create.isPending ? "Добавляем…" : "Добавить текст"}
-          </button>
+          </Button>
         </div>
       </div>
       {confirming && (
-        <ConfirmModal
+        <Confirm
           title={`Добавить текст для ${persona.displayName}?`}
           message="Текст уйдёт фанам в первом сообщении Hi. Изменить его потом нельзя."
           facts={[
@@ -367,12 +345,12 @@ function AddOpenerForm({ persona }: { persona: AdminAiPersona }) {
           confirmLabel="Добавить текст"
           pendingLabel="Добавляем…"
           tone="primary"
-          error={create.error ? (isUnknownOutcome(create.error) ? `${UNKNOWN_OUTCOME} Обновите экран и проверьте список текстов.` : "Не удалось добавить текст.") : undefined}
+          error={create.error && (isUnknownOutcome(create.error) ? `${UNKNOWN_OUTCOME} Обновите экран и проверьте список текстов.` : "Не удалось добавить текст.")}
           isPending={create.isPending}
           onConfirm={handleSubmit}
           onClose={() => setConfirming(false)}
         />
       )}
-    </section>
+    </Card>
   );
 }

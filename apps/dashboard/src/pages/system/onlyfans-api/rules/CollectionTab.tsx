@@ -16,17 +16,16 @@ import {
   type OfapiCollectionJob,
   type OfapiCollectionJobBody,
   type OfapiCollectionJobStateFilter,
-  type OfapiCollectionMode,
   type OfapiCollectionPreview,
   type OfapiCollectionSettings,
   type OfapiCollectionSnapshot,
 } from "@/api/adminOfapiCollection";
 import { useAdminUsers } from "@/api/adminUsers";
 import { KernelApiError } from "@/api/sdk";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Tooltip } from "@agency_hub_core/ui/console/Tooltip";
+import {
+  Badge, Button, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Field, KeyValue, LinkButton, Modal, Notice,
+  Select, StatusDot, TableSkeleton, Textarea, TextInput, Tooltip,
+} from "@agency_hub_core/ui";
 
 import {
   categoryLabel,
@@ -55,7 +54,6 @@ import {
   draftKey,
   draftSize,
   emptyDraft,
-  fmtCredits,
   groupCategoryViews,
   INTERVAL_OPTIONS_MINUTES,
   intervalLabel,
@@ -68,7 +66,6 @@ import {
   relativeAge,
   restoreDraft,
   rowState,
-  ruPlural,
   sameSettings,
   scopeLabel,
   scopePageId,
@@ -83,15 +80,15 @@ import {
   type CollectionDraft,
   type CollectionScope,
   type DraftEntry,
-  type RowTone,
   type StaleEntry,
   CAP_LEVER_FIELD_RU,
 } from "./collectionModel.js";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Stat, StatGrid } from "@/components/ui/StatGrid";
+import { credits, creditsWord, fmtCredits } from "@/lib/ofapiCredits";
 import { formatBytes } from "@agency_hub_core/look/format";
+import { ruPlural } from "@agency_hub_core/look/plural";
 import { OFAPI_OFF_REASON } from "@agency_hub_core/ui/statusWords";
 import { freshOf, useOfapi } from "../../shared.js";
 import { OfapiOffBar } from "../OfapiOffBar.js";
@@ -102,70 +99,20 @@ function useBlocked(): string | null {
   return useContext(BlockedContext);
 }
 
-// Settings › Collection (S-UI). One screen: what the
-// kernel asks OnlyFans API for in the background, how often, under which
+// What Hub asks OnlyFans API for in the background, how often, under which
 // credit limits. Every control is a DRAFT until "Проверить и применить" runs
 // the server preview and the versioned apply; opening the screen never spends
 // a credit (the GET reads retained rows only). Supported modes come from the
 // registry in the GET — the UI decides nothing about what a category can do.
 
-const TONE_TEXT: Record<RowTone, string> = {
-  ok: "text-good",
-  warning: "text-warn-text",
-  danger: "text-bad",
-  accent: "text-accent",
-  muted: "text-ink-2",
-  off: "text-ink-3",
-};
-
-const TONE_DOT: Record<RowTone, string> = {
-  ok: "status-dot status-dot-ok",
-  warning: "status-dot status-dot-warn",
-  danger: "status-dot status-dot-error",
-  accent: "status-dot bg-accent",
-  muted: "status-dot",
-  off: "status-dot border border-ink-3 bg-transparent",
-};
-
 /** Job states that still need the server or a person: the jobs card opens for them. */
 const ACTIVE_JOB_STATES = new Set(["queued", "running", "paused", "blocked", "budget_exhausted"]);
-
-function Dot(props: { tone: RowTone }) {
-  return <span aria-hidden="true" className={TONE_DOT[props.tone]} />;
-}
-
-function StateLabel(props: { tone: RowTone; label: string; detail?: string | null }) {
-  return (
-    <div>
-      <span className={`inline-flex items-center gap-2 font-medium ${TONE_TEXT[props.tone]}`}>
-        <Dot tone={props.tone} />
-        {props.label}
-      </span>
-      {props.detail && <div className="cell-second">{props.detail}</div>}
-    </div>
-  );
-}
-
-function ModeBadge(props: { mode: OfapiCollectionMode | "mixed"; draft?: boolean; job?: boolean; title?: string | undefined }) {
-  const text = props.job ? "Разовая задача" : props.mode === "mixed" ? "Различается" : modeLabel(props.mode);
-  // A mode is not a state: a plain label, never the accent. A draft says so in words.
-  return (
-    <span className="badge" title={props.title}>
-      {text}{props.draft ? " · черновик" : ""}
-    </span>
-  );
-}
-
-function creditsWord(value: number) {
-  return ruPlural(value, "кредит", "кредита", "кредитов");
-}
 
 function isConflictError(error: unknown) {
   return error instanceof KernelApiError && error.status === 409;
 }
 
 function readStoredDraft(): CollectionDraft | null {
-  if (typeof window === "undefined") return null;
   try {
     return restoreDraft(window.sessionStorage.getItem(DRAFT_STORAGE_KEY));
   } catch {
@@ -174,7 +121,6 @@ function readStoredDraft(): CollectionDraft | null {
 }
 
 function writeStoredDraft(draft: CollectionDraft | null) {
-  if (typeof window === "undefined") return;
   try {
     if (draft && draftSize(draft) > 0) {
       window.sessionStorage.setItem(DRAFT_STORAGE_KEY, serializeDraft(draft));
@@ -194,7 +140,7 @@ const FALLBACK_SETTINGS: Omit<OfapiCollectionSettings, "pageId" | "category"> = 
   includeDetails: false,
 };
 
-type Modal =
+type OpenWindow =
   | { kind: "preview"; preview: OfapiCollectionPreview; body: OfapiCollectionChangeBody }
   | { kind: "pause"; preview: OfapiCollectionPreview; body: OfapiCollectionChangeBody; resume: boolean }
   | { kind: "conflict" }
@@ -221,14 +167,14 @@ function RulesScreen() {
   const [draft, setDraft] = useState<CollectionDraft | null>(readStoredDraft);
   const [scope, setScope] = useState<CollectionScope>(() => readStoredDraft()?.scope ?? { kind: "all" });
   const [expanded, setExpanded] = useState<OfapiCollectionCategory | null>(null);
-  const [modal, setModal] = useState<Modal | null>(null);
+  const [modal, setModal] = useState<OpenWindow | null>(null);
   const [applyPhase, setApplyPhase] = useState<ApplyPhase>({ kind: "idle" });
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
 
   const snapshot = snapshotQuery.data;
   const size = draftSize(draft);
 
-  // The draft survives tab switches (SettingsPage unmounts the tab) and a
+  // The draft survives leaving the screen and a
   // reload through sessionStorage; it is keyed by the revision it was built
   // against, so a newer server revision is detected on the way back.
   useEffect(() => {
@@ -236,7 +182,7 @@ function RulesScreen() {
   }, [draft]);
 
   useEffect(() => {
-    if (size === 0 || typeof window === "undefined") return undefined;
+    if (size === 0) return undefined;
     const handler = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
@@ -358,36 +304,24 @@ function RulesScreen() {
     setModal({ kind: "conflict" });
   }, [snapshotQuery]);
 
-  if (snapshotQuery.isLoading && !snapshot) {
-    return <div className="space-y-6"><OfapiOffBar ofapi={ofapi} /><div className="card"><TableSkeleton rows={6} columns={6} /></div></div>;
-  }
-
   if (!snapshot) {
     return (
       <div className="space-y-6">
         <OfapiOffBar ofapi={ofapi} />
-        <div className="card">
-          <NoAnswerPanel retry={snapshotQuery.refetch} />
+        <div className="ui-card">
+          {snapshotQuery.isLoading
+            ? <TableSkeleton rows={6} columns={6} />
+            : <ErrorState onRetry={snapshotQuery.refetch} />}
         </div>
       </div>
     );
   }
 
-  const pill = describePolicyPill({
-    snapshot,
-    applyPhase,
-    conflict,
-    actorName: (() => {
-      const latest = snapshot.audit.find((row) => row.revision === snapshot.revision);
-      return latest ? actorName(latest.actorUserId) : null;
-    })(),
-  });
-  const scopePolicies = views.flatMap((view) => view.policies);
-  const totals = usageTotals(scopePolicies);
+  const pill = describePolicyPill({ snapshot, applyPhase, conflict, actorName });
+  const totals = usageTotals(views.flatMap((view) => view.policies));
   const stale = staleEntries(snapshot);
   const blockReason = draftBlockReason(draft);
   const busy = preview.isPending || apply.isPending;
-
   const pausedAudit = snapshot.backgroundPaused ? snapshot.audit.find((row) => row.revision === snapshot.revision) : undefined;
   const off = ofapi.status === "off";
 
@@ -401,8 +335,7 @@ function RulesScreen() {
       {snapshotQuery.isError && <Notice tone="warning" role="status">Показаны последние загруженные настройки</Notice>}
       {snapshot.backgroundPaused && !off && (
         <PausedBanner
-          snapshot={snapshot}
-          actorName={actorName}
+          by={pausedAudit ? ` · ${actorName(pausedAudit.actorUserId)} · ${localDateTime(pausedAudit.createdAt)}` : ""}
           inFlight={totals.inFlight}
           busy={busy || blocked !== null}
           onResume={() => openPausePreview(true)}
@@ -414,60 +347,43 @@ function RulesScreen() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ScopeSelect snapshot={snapshot} scope={scope} onChange={setScope} />
         <div className="flex flex-wrap items-center gap-2">
-          <span data-testid="policy-pill" className="mr-1 inline-flex items-center gap-2 text-ink-2">
-            <Dot tone={off && pill.tone === "danger" ? "off" : pill.tone} />
+          <span className="mr-1 inline-flex items-center gap-2 text-ink-2">
+            <StatusDot tone={off && pill.tone === "danger" ? "off" : pill.tone} />
             {pill.text}
           </span>
           {conflict && (
-            <button type="button" className="btn btn-sm" onClick={refreshAndCompare}>
-              Обновить и сравнить
-            </button>
+            <Button size="sm" onClick={refreshAndCompare}>Обновить и сравнить</Button>
           )}
           {applyPhase.kind === "error" && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => (draft && size > 0 ? openDraftPreview() : setApplyPhase({ kind: "idle" }))}
-            >
-              Повторить
-            </button>
+            <Button size="sm" onClick={() => (draft && size > 0 ? openDraftPreview() : setApplyPhase({ kind: "idle" }))}>Повторить</Button>
           )}
           {!off && !snapshot.backgroundPaused && (
-            <button
-              type="button"
-              className="btn btn-sm btn-danger-outline"
+            <Button
+              variant="danger-outline"
+              size="sm"
               disabled={busy || blocked !== null}
               title={blocked ?? undefined}
               onClick={() => openPausePreview(false)}
             >
               Остановить фоновый сбор
-            </button>
+            </Button>
           )}
         </div>
       </div>
-      {applyPhase.kind === "error" && (
-        <div role="alert" className="notice notice-danger">{applyPhase.message}</div>
-      )}
+      {applyPhase.kind === "error" && <Notice tone="danger" role="alert">{applyPhase.message}</Notice>}
       {conflictMessage && (
-        <div role="status" className="notice">
-          {conflictMessage} Черновик сохранён и не перетирает чужие изменения.
-        </div>
+        <Notice role="status">{conflictMessage} Черновик сохранён и не перетирает чужие изменения.</Notice>
       )}
 
-      {off ? (
-        <details className="card hub-archive">
-          <summary>Лимиты и расход кредитов</summary>
-          <UsageSummary views={views} totals={totals} />
-        </details>
-      ) : (
-        <UsageSummary views={views} totals={totals} />
-      )}
+      {off
+        ? <DisclosureCard title="Лимиты и расход кредитов"><UsageSummary views={views} totals={totals} /></DisclosureCard>
+        : <UsageSummary views={views} totals={totals} />}
 
-      <section className="card" aria-labelledby="collection-categories-heading">
-        <div className="card-header">
+      <section className="ui-card" aria-labelledby="collection-categories-heading">
+        <div className="ui-card__head">
           <div className="min-w-0">
-            <h2 id="collection-categories-heading" className="card-title">Категории</h2>
-            <p className="card-description">
+            <h2 id="collection-categories-heading" className="ui-card__title">Категории</h2>
+            <p className="ui-card__desc">
               {scope.kind === "all"
                 ? `Что Hub загружает в фоне для всех страниц (${snapshot.pages.length}). Нажмите на строку, чтобы изменить режим и лимиты.`
                 : `Что Hub загружает в фоне для страницы ${scopeLabel(scope.pageId, snapshot.pages)}. Нажмите на строку, чтобы изменить режим и лимиты.`}
@@ -475,28 +391,23 @@ function RulesScreen() {
           </div>
         </div>
         {snapshot.pages.length === 0
-          ? (
-            <div className="empty">
-              <p className="empty-title">Страниц OnlyFans нет</p>
-              <p className="empty-text">Настройки сбора действуют только для страниц OnlyFans, подключённых к OnlyFans API.</p>
-            </div>
-          )
+          ? <EmptyState title="Страниц OnlyFans нет">Настройки сбора действуют только для страниц OnlyFans, подключённых к OnlyFans API.</EmptyState>
           : (
-            <div className="table-wrap">
-              <table className="data-table hub-records sys-rules">
+            <div className="ui-table-wrap">
+              <table className="ui-table hub-records sys-rules">
                 <thead>
                   <tr>
                     <th>Категория</th>
                     <th>Режим</th>
                     <th>Последние данные</th>
-                    <th className="num">Сегодня, кредитов</th>
-                    <th className="num">30 дней, кредитов</th>
+                    <th className="ui-table__num">Сегодня, кредитов</th>
+                    <th className="ui-table__num">30 дней, кредитов</th>
                     {/* While the API is off every row would repeat the banner above: the column goes. */}
                     {!off && <th>Состояние</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {CATEGORY_GROUP_ORDER.filter((group) => group !== "unavailable").map((group) => (
+                  {CATEGORY_GROUP_ORDER.map((group) => (
                     groups[group].length === 0 ? null : (
                       <Fragment key={group}>
                         <GroupRow group={group} paused={snapshot.backgroundPaused} columns={off ? 5 : 6} />
@@ -526,34 +437,28 @@ function RulesScreen() {
       <AuditCard snapshot={snapshot} actorName={actorName} />
 
       <div className="space-y-2">
-        <details className="help">
-          <summary>Как это считается</summary>
-          <div className="help-body">
-            <p>
-              Изменения на этом экране сначала попадают в черновик. Они начинают действовать после «Проверить и применить»:
-              сервер показывает, что изменится и сколько это может стоить, и только потом сохраняет.
-            </p>
-            <p>
-              Выключение категории останавливает новые запросы; уже собранные данные остаются и показываются с их реальной
-              свежестью. Лимиты проверяет сервер перед каждым запросом, а не форма. Включать можно по одной категории за раз.
-            </p>
-            <p>
-              Расход вверху — только фоновые запросы этого экрана. События OnlyFans API, действия чаттеров и внешние списания
-              того же доступа сюда не входят.
-            </p>
-            <p>
-              Сбор Fansly кредиты OnlyFans API не расходует. Пауза между его запросами задаётся на экране{" "}
-              <Link className="link" to="/system/collection#config-fanslyDefaultDelayMs">«Сбор данных»</Link>.
-            </p>
-          </div>
-        </details>
-        <details className="help">
-          <summary>Подробнее</summary>
-          <div className="help-body">
-            <p>Как сервер считает лимиты:</p>
-            <p lang="en">{snapshot.limitDescription}</p>
-          </div>
-        </details>
+        <Disclosure>
+          <p>
+            Изменения на этом экране сначала попадают в черновик. Они начинают действовать после «Проверить и применить»:
+            сервер показывает, что изменится и сколько это может стоить, и только потом сохраняет.
+          </p>
+          <p>
+            Выключение категории останавливает новые запросы; уже собранные данные остаются и показываются с их реальной
+            свежестью. Лимиты проверяет сервер перед каждым запросом, а не форма. Включать можно по одной категории за раз.
+          </p>
+          <p>
+            Расход вверху — только фоновые запросы этого экрана. События OnlyFans API, действия чаттеров и внешние списания
+            того же доступа сюда не входят.
+          </p>
+          <p>
+            Сбор Fansly кредиты OnlyFans API не расходует. Пауза между его запросами задаётся на экране{" "}
+            <Link className="ui-link" to="/system/collection#config-fanslyDefaultDelayMs">«Сбор данных»</Link>.
+          </p>
+        </Disclosure>
+        <Disclosure summary="Подробнее">
+          <p>Как сервер считает лимиты:</p>
+          <p lang="en">{snapshot.limitDescription}</p>
+        </Disclosure>
       </div>
 
       {size > 0 && draft && (
@@ -608,16 +513,14 @@ function RulesScreen() {
         />
       )}
       {modal?.kind === "conflict" && !draft && (
-        <ModalShell title="Изменения в другом окне" onClose={() => setModal(null)}>
-          <p className="text-14 text-ink-2">
-            Черновика нет; экран показывает актуальные настройки.
-          </p>
-          <div className="mt-6 flex justify-end">
-            <button type="button" className="btn" onClick={() => { setConflictMessage(null); setModal(null); }}>
-              Понятно
-            </button>
-          </div>
-        </ModalShell>
+        <Modal
+          title="Изменения в другом окне"
+          size="wide"
+          onClose={() => setModal(null)}
+          actions={<Button onClick={() => { setConflictMessage(null); setModal(null); }}>Понятно</Button>}
+        >
+          <p className="text-14 text-ink-2">Черновика нет; экран показывает актуальные настройки.</p>
+        </Modal>
       )}
       {modal?.kind === "job" && (
         <JobModal
@@ -645,9 +548,9 @@ function ScopeSelect(props: {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <label htmlFor={id} className="shrink-0 text-14 font-medium text-ink-2">Страница</label>
-      <select
+      <Select
         id={id}
-        className="select w-auto min-w-[200px] max-w-full"
+        className="w-auto min-w-[200px] max-w-full"
         value={value}
         onChange={(event) => props.onChange(
           event.target.value === "all" ? { kind: "all" } : { kind: "page", pageId: Number(event.target.value) },
@@ -657,81 +560,76 @@ function ScopeSelect(props: {
         {props.snapshot.pages.map((page) => (
           <option key={page.id} value={String(page.id)}>{page.label}</option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }
 
 function PausedBanner(props: {
-  snapshot: OfapiCollectionSnapshot;
-  actorName: (userId: number) => string;
+  /** « · who · when», empty when the journal does not say. */
+  by: string;
   inFlight: number;
   busy: boolean;
   onResume: () => void;
 }) {
-  const latest = props.snapshot.audit.find((row) => row.revision === props.snapshot.revision);
   return (
-    <div role="status" className="notice notice-off flex-wrap justify-between">
-      <div className="min-w-0 flex-1">
-        <p className="font-medium">
-          Фоновый сбор остановлен
-          {latest ? ` · ${props.actorName(latest.actorUserId)} · ${localDateTime(latest.createdAt)}` : ""}
-        </p>
-        <p className="mt-0.5">
-          Новых фоновых запросов и разовых задач нет. Продолжают работать события OnlyFans API, действия чаттеров и бесплатные
-          чтения.{" "}
-          {props.inFlight > 0
-            ? <strong className="font-medium">{props.inFlight} {ruPlural(props.inFlight, "запрос", "запроса", "запросов")} ещё выполняются: списание кредитов возможно.</strong>
-            : "Незавершённых запросов нет."}{" "}
-          Режимы категорий сохранены.
-        </p>
-      </div>
-      <button type="button" className="btn btn-primary btn-sm" disabled={props.busy} onClick={props.onResume}>
-        Возобновить сбор
-      </button>
-    </div>
+    <Notice
+      tone="off"
+      role="status"
+      title={`Фоновый сбор остановлен${props.by}`}
+      action={<Button variant="primary" size="sm" disabled={props.busy} onClick={props.onResume}>Возобновить сбор</Button>}
+    >
+      Новых фоновых запросов и разовых задач нет. Продолжают работать события OnlyFans API, действия чаттеров и бесплатные
+      чтения.{" "}
+      {props.inFlight > 0
+        ? <strong className="font-medium">{props.inFlight} {ruPlural(props.inFlight, "запрос", "запроса", "запросов")} ещё выполняются: списание кредитов возможно.</strong>
+        : "Незавершённых запросов нет."}{" "}
+      Режимы категорий сохранены.
+    </Notice>
   );
 }
 
 /** Traffic plan §2.8 п. 3: categories no scheduled run completed for two
  *  intervals. Same rule as the digest incident `collection_stale`. */
-export function StaleBanner(props: { entries: StaleEntry[] }) {
+function StaleBanner(props: { entries: StaleEntry[] }) {
   const n = props.entries.length;
   const outgrows = props.entries.some((entry) => entry.outgrowsRun);
   const levers = (["calls", "credits"] as const).filter((lever) => props.entries.some((entry) => entry.lever === lever));
   return (
-    <div role="status" data-testid="collection-stale-banner" className="notice notice-warning">
-      <div className="min-w-0">
-        <p className="font-semibold">
-          Сбор по расписанию отстаёт: {n} {ruPlural(n, "категория не завершалась", "категории не завершались", "категорий не завершались")} успешно
-          дольше двух интервалов
+    <Notice
+      tone="warning"
+      role="status"
+      title={`Сбор по расписанию отстаёт: ${n} ${ruPlural(n, "категория не завершалась", "категории не завершались", "категорий не завершались")} успешно дольше двух интервалов`}
+    >
+      <ul className="mt-1 space-y-1">
+        {props.entries.map((entry) => (
+          <li key={`${entry.pageId}:${entry.category}`}>
+            <strong>{categoryLabel(entry.category)}</strong>
+            {" · "}{entry.pageLabel}{" — "}{entry.cause}
+            <span className="opacity-80">
+              {" · "}
+              {entry.policy.scheduleHealth.lastCompletedAt
+                ? `последний успешный запуск ${localDateTime(entry.policy.scheduleHealth.lastCompletedAt)}`
+                : "успешных запусков не было"}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {outgrows && (
+        <p className="mt-2">
+          Запуск начинается каждый интервал и тратит лимит задачи, но до конца списка не доходит.
+          {levers.length > 0 && <>
+            {" "}Поднять лимит: раскройте категорию и увеличьте {levers.map((lever) => CAP_LEVER_FIELD_RU[lever]).join(" или ")}.
+          </>}
+          {" "}Сохранённые настройки сами не меняются.
         </p>
-        <ul className="mt-2 space-y-1">
-          {props.entries.map((entry) => (
-            <li key={`${entry.pageId}:${entry.category}`}>
-              <span className="font-semibold">{categoryLabel(entry.category)}</span>
-              {" · "}{entry.pageLabel}{" — "}{entry.cause}
-              <span className="opacity-80">
-                {" · "}
-                {entry.policy.scheduleHealth.lastCompletedAt
-                  ? `последний успешный запуск ${localDateTime(entry.policy.scheduleHealth.lastCompletedAt)}`
-                  : "успешных запусков не было"}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {outgrows && (
-          <p className="mt-2">
-            Запуск начинается каждый интервал и тратит лимит задачи, но до конца списка не доходит.
-            {levers.length > 0 && <>
-              {" "}Поднять лимит: раскройте категорию и увеличьте {levers.map((lever) => CAP_LEVER_FIELD_RU[lever]).join(" или ")}.
-            </>}
-            {" "}Сохранённые настройки сами не меняются.
-          </p>
-        )}
-      </div>
-    </div>
+      )}
+    </Notice>
   );
+}
+
+function CreditsValue({ value }: { value: number }) {
+  return <>{fmtCredits(value)} <span className="sys-unit">{creditsWord(value)}</span></>;
 }
 
 function UsageSummary(props: {
@@ -748,37 +646,30 @@ function UsageSummary(props: {
   return (
     <section aria-labelledby="collection-usage-heading" className="space-y-2">
       <h3 id="collection-usage-heading" className="sr-only">Расход кредитов на фоновый сбор</h3>
-      <div className="stat-grid sys-usage-grid">
-        <div className="stat">
-          <div className="stat-label">Заблокировано под задачи сегодня</div>
-          <div className="stat-value">{fmtCredits(totals.reservedCreditsToday)} <span className="sys-unit">{creditsWord(totals.reservedCreditsToday)}</span></div>
-          <div className="stat-meta">
-            {totals.actualCreditsToday === null ? "факт не подтверждён" : `фактически списано ${fmtCredits(totals.actualCreditsToday)} ${creditsWord(totals.actualCreditsToday)}`}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Запросов сегодня</div>
-          <div className="stat-value">{fmtCredits(totals.callsToday)}</div>
-          <div className="stat-meta">{totals.inFlight > 0 ? `ещё выполняются: ${totals.inFlight}` : "все завершены"}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">За 30 дней</div>
-          <div className="stat-value">{fmtCredits(totals.credits30d)} <span className="sys-unit">{creditsWord(totals.credits30d)}</span></div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Дневной лимит кредитов</div>
-          <div className="stat-value">{managed.length === 0 ? "—" : <>{fmtCredits(managedLimit)} <span className="sys-unit">{creditsWord(managedLimit)}</span></>}</div>
-          <div className="stat-meta">
-            {managed.length === 0 ? "нет включённых категорий" : "сумма лимитов включённых категорий"}
-            {legacyCategories > 0
+      <StatGrid className="sys-usage-grid">
+        <Stat
+          label="Заблокировано под задачи сегодня"
+          value={<CreditsValue value={totals.reservedCreditsToday} />}
+          meta={totals.actualCreditsToday === null ? "факт не подтверждён" : `фактически списано ${credits(totals.actualCreditsToday)}`}
+        />
+        <Stat
+          label="Запросов сегодня"
+          value={fmtCredits(totals.callsToday)}
+          meta={totals.inFlight > 0 ? `ещё выполняются: ${totals.inFlight}` : "все завершены"}
+        />
+        <Stat label="За 30 дней" value={<CreditsValue value={totals.credits30d} />} />
+        <Stat
+          label="Дневной лимит кредитов"
+          value={managed.length === 0 ? "—" : <CreditsValue value={managedLimit} />}
+          meta={(managed.length === 0 ? "нет включённых категорий" : "сумма лимитов включённых категорий")
+            + (legacyCategories > 0
               ? ` · ещё ${legacyCategories} ${ruPlural(legacyCategories, "категория", "категории", "категорий")} на прежних настройках`
-              : ""}
-          </div>
-        </div>
-      </div>
-      <div className="sys-row-between cell-second">
+              : "")}
+        />
+      </StatGrid>
+      <div className="sys-row-between cell-second in-[.ui-card]:px-6 in-[.ui-card]:pb-4">
         <p>Только фоновые запросы этого экрана. Сутки считаются по UTC, с 03:00 по Москве.</p>
-        <Link to="/money/costs/onlyfans-api" className="link shrink-0">Все списания</Link>
+        <Link to="/money/costs/onlyfans-api" className="ui-link shrink-0">Все списания</Link>
       </div>
     </section>
   );
@@ -797,10 +688,6 @@ const GROUP_COPY: Record<CategoryGroup, { title: string; hint: string; pausedHin
   one_off: {
     title: "Только разовые задачи",
     hint: "период, выбор и лимит задаются на каждую задачу",
-  },
-  unavailable: {
-    title: "Ещё не реализовано",
-    hint: "категории из плана без работающего кода",
   },
 };
 
@@ -832,10 +719,9 @@ function CategoryRow(props: {
   const { view, draftEntry, snapshot } = props;
   const detailId = useId();
   const state = rowState(view, snapshot.backgroundPaused);
-  const expandable = view.group !== "unavailable";
   const legacy = !draftEntry && view.sources.includes("legacy_baseline");
   const shownSettings = draftEntry?.settings ?? view.settings;
-  const modeForBadge: OfapiCollectionMode | "mixed" = draftEntry ? draftEntry.settings.mode : view.mode;
+  const mode = draftEntry?.settings.mode ?? view.mode;
   const subline = draftEntry
     ? `черновик · было: ${draftEntry.base ? modeLabel(draftEntry.base.mode) : "различалось"}`
     : legacy
@@ -856,11 +742,10 @@ function CategoryRow(props: {
   const oneOffAction = view.group === "one_off" && (
     <div>
       {view.entry.id === "vault_files"
-        ? <Link className="btn btn-sm" to="/system/onlyfans-api#media" onClick={(event) => event.stopPropagation()}>Загрузить свой файл…</Link>
+        ? <LinkButton size="sm" to="/system/onlyfans-api#media" onClick={(event) => event.stopPropagation()}>Загрузить свой файл…</LinkButton>
         : (
-          <button
-            type="button"
-            className="btn btn-sm"
+          <Button
+            size="sm"
             disabled={snapshot.backgroundPaused || blocked !== null}
             title={blocked ?? undefined}
             onClick={(event) => {
@@ -869,7 +754,7 @@ function CategoryRow(props: {
             }}
           >
             Создать задачу…
-          </button>
+          </Button>
         )}
       <div className="cell-second">
         {latestJob
@@ -879,71 +764,64 @@ function CategoryRow(props: {
     </div>
   );
 
+  // A legacy row already says «Прежние настройки» in its mode cell; the
+  // explanation of the state moves to a tooltip.
+  const explainedByMode = legacy && state.label === "прежняя конфигурация";
+
   return (
     <Fragment>
-      <tr
-        className={expandable ? "cursor-pointer" : ""}
-        onClick={expandable ? props.onToggle : undefined}
-      >
+      <tr className="cursor-pointer" onClick={props.onToggle}>
         <td className="sys-rules-cat whitespace-normal align-top">
           <div className="flex items-start gap-2">
-            {expandable
-              ? (
-                <button
-                  type="button"
-                  aria-expanded={props.expanded}
-                  aria-controls={detailId}
-                  aria-label={`${props.expanded ? "Свернуть" : "Раскрыть"} настройки: ${label}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    props.onToggle();
-                  }}
-                  className="-ml-1 mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-ink-3 hover:text-ink"
-                >
-                  <ChevronRight size={16} aria-hidden="true" className={`transition-transform ${props.expanded ? "rotate-90" : ""}`} />
-                </button>
-              )
-              : <span className="h-5 w-5 shrink-0" aria-hidden="true" />}
-            <div className="min-w-0">
-              <div className="font-medium" title={consumers.length > 0 ? `Кто использует: ${consumers.join(", ")}` : undefined}>{label}</div>
-              {why && !expandable && <div className="mt-0.5 text-13 leading-[1.375] text-ink-2">{why}</div>}
-            </div>
+            <button
+              type="button"
+              aria-expanded={props.expanded}
+              aria-controls={detailId}
+              aria-label={`${props.expanded ? "Свернуть" : "Раскрыть"} настройки: ${label}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onToggle();
+              }}
+              className="-ml-1 mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-ink-3 hover:text-ink"
+            >
+              <ChevronRight size={16} aria-hidden="true" className={`transition-transform ${props.expanded ? "rotate-90" : ""}`} />
+            </button>
+            <div className="min-w-0 font-medium" title={consumers.length > 0 ? `Кто использует: ${consumers.join(", ")}` : undefined}>{label}</div>
           </div>
         </td>
         <td data-field="Режим" className="sys-rules-mode whitespace-normal align-top">
+          {/* A mode is not a state: a plain label, never the accent. A draft says so in words. */}
           {view.group === "one_off"
-            ? <ModeBadge mode="off" job />
-            : view.group === "unavailable"
-              ? <span className="text-14 text-ink-3">ещё не реализовано</span>
-              : legacy
-                ? <span className="text-14 text-ink-2" title={sourceTitle}>Прежние настройки</span>
-                : <ModeBadge mode={modeForBadge} draft={draftEntry !== null} title={sourceTitle} />}
+            ? <Badge>Разовая задача</Badge>
+            : legacy
+              ? <span className="text-14 text-ink-2" title={sourceTitle}>Прежние настройки</span>
+              : <Badge title={sourceTitle}>{mode === "mixed" ? "Различается" : modeLabel(mode)}{draftEntry && " · черновик"}</Badge>}
           {subline && <div className="mt-1 text-13 leading-[1.375] text-ink-3">{subline}</div>}
           {off && oneOffAction && <div className="mt-2">{oneOffAction}</div>}
         </td>
         <td data-field="Последние данные" className="md:whitespace-nowrap align-top">
           <div title={view.lastCapturedAt ? localDateTime(view.lastCapturedAt) : undefined}>{relativeAge(view.lastCapturedAt)}</div>
         </td>
-        <td data-field="Кредитов сегодня"
-          className="num align-top"
-          title={view.usage.actualCreditsToday === null ? "Заблокировано под задачи; факт не подтверждён" : `Заблокировано под задачи; фактически списано ${fmtCredits(view.usage.actualCreditsToday)} ${creditsWord(view.usage.actualCreditsToday)}`}
+        <td
+          data-field="Кредитов сегодня"
+          className="ui-table__num align-top"
+          title={view.usage.actualCreditsToday === null ? "Заблокировано под задачи; факт не подтверждён" : `Заблокировано под задачи; фактически списано ${credits(view.usage.actualCreditsToday)}`}
         >
           {fmtCredits(view.usage.reservedCreditsToday)}
         </td>
-        <td data-field="Кредитов за 30 дней" className="num align-top">{fmtCredits(view.usage.credits30d)}</td>
+        <td data-field="Кредитов за 30 дней" className="ui-table__num align-top">{fmtCredits(view.usage.credits30d)}</td>
         {!off && (
           <td data-cell="wide" className="sys-rules-state whitespace-normal align-top">
             {oneOffAction || (
-              // A legacy row already says "Прежние настройки" in its mode cell;
-              // the explanation of the state moves to a tooltip.
-              <div title={legacy && state.label === "прежняя конфигурация" ? state.detail ?? undefined : undefined}>
-                <StateLabel tone={state.tone} label={state.label} detail={legacy && state.label === "прежняя конфигурация" ? null : state.detail} />
+              <div title={explainedByMode ? state.detail ?? undefined : undefined}>
+                <Badge bare tone={state.tone} className="text-14">{state.label}</Badge>
+                {state.detail && !explainedByMode && <div className="cell-second">{state.detail}</div>}
               </div>
             )}
           </td>
         )}
       </tr>
-      {props.expanded && expandable && (
+      {props.expanded && (
         <tr id={detailId}>
           <td colSpan={off ? 5 : 6} className="sys-editor-cell">
             {why && <p className="sys-rules-why">{why}</p>}
@@ -963,7 +841,7 @@ function CategoryRow(props: {
   );
 }
 
-export function CategoryEditor(props: {
+function CategoryEditor(props: {
   snapshot: OfapiCollectionSnapshot;
   scope: CollectionScope;
   view: CategoryView;
@@ -980,10 +858,10 @@ export function CategoryEditor(props: {
     ?? { ...FALLBACK_SETTINGS, pageId, category: view.entry.id };
   const blocked = useBlocked();
   const editable = view.supportsToggle && !snapshot.backgroundPaused && blocked === null;
-  const modes = view.entry.modes;
   const overrideLabels = view.overridePageIds.map((id) => scopeLabel(id, snapshot.pages));
   const legacy = view.sources.includes("legacy_baseline");
   const consumers = view.entry.consumers.map(consumerLabel);
+  const noReads = view.entry.noScheduledReads ? noScheduledReadsNote(view.entry.id) : null;
   const intervalOptions = INTERVAL_OPTIONS_MINUTES.includes(settings.intervalMinutes as (typeof INTERVAL_OPTIONS_MINUTES)[number])
     ? [...INTERVAL_OPTIONS_MINUTES]
     : [...INTERVAL_OPTIONS_MINUTES, settings.intervalMinutes].sort((a, b) => a - b);
@@ -1001,7 +879,7 @@ export function CategoryEditor(props: {
               {snapshot.backgroundPaused && (
                 <p className="mb-2 text-bad">Глобальная пауза: режимы сохранены, правки откроются после возобновления.</p>
               )}
-              {modes.map((mode) => (
+              {view.entry.modes.map((mode) => (
                 <label key={mode} className="grid cursor-pointer grid-cols-[16px_1fr] gap-2 py-2 text-ink">
                   <input
                     type="radio"
@@ -1019,59 +897,43 @@ export function CategoryEditor(props: {
               ))}
               {settings.mode !== "off" && (
                 <div className="mt-3 grid gap-4 pl-[26px] sm:grid-cols-2">
-                  {settings.mode === "scheduled" && (
-                    <label className="block">
-                      <span className="field-label">Интервал</span>
-                      <select
-                        value={settings.intervalMinutes}
-                        onChange={(event) => props.onChange({ intervalMinutes: Number(event.target.value) })}
-                        className="select"
-                      >
-                        {intervalOptions.map((minutes) => (
-                          <option key={minutes} value={minutes}>каждые {intervalLabel(minutes)}</option>
-                        ))}
-                      </select>
-                      <span className="field-hint block">Чем чаще запуск, тем больше запросов за сутки.</span>
-                    </label>
-                  )}
-                  {settings.mode === "scheduled" && (
-                    <label className="block">
-                      <span className="field-label">Запросов за запуск, не более</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={1000}
-                        value={settings.maxCallsPerRun}
-                        onChange={(event) => props.onChange({ maxCallsPerRun: clampInt(event.target.value, 1, 1000) })}
-                        className="input tabular-nums"
-                      />
-                      <span className="field-hint block">Сколько запросов может сделать один запуск.</span>
-                    </label>
-                  )}
-                  <label className="block">
-                    <span className="field-label">Дневной лимит категории, кредитов</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100000}
-                      value={settings.dailyCreditLimit}
-                      onChange={(event) => props.onChange({ dailyCreditLimit: clampInt(event.target.value, 1, 100000) })}
-                      className="input tabular-nums"
+                  {settings.mode === "scheduled" && <>
+                    <Field label="Интервал" hint="Чем чаще запуск, тем больше запросов за сутки.">
+                      {(control) => (
+                        <Select
+                          {...control}
+                          value={settings.intervalMinutes}
+                          onChange={(event) => props.onChange({ intervalMinutes: Number(event.target.value) })}
+                        >
+                          {intervalOptions.map((minutes) => (
+                            <option key={minutes} value={minutes}>каждые {intervalLabel(minutes)}</option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    <IntField
+                      label="Запросов за запуск, не более"
+                      hint="Сколько запросов может сделать один запуск."
+                      max={1000}
+                      value={settings.maxCallsPerRun}
+                      onChange={(maxCallsPerRun) => props.onChange({ maxCallsPerRun })}
                     />
-                    <span className="field-hint block">На лимите сервер остановит новые запросы; ответы незавершённых запросов сохранятся.</span>
-                  </label>
-                  <label className="flex items-start gap-2 text-ink sm:pt-6">
-                    <input
-                      type="checkbox"
-                      checked={settings.includeDetails}
-                      onChange={(event) => props.onChange({ includeDetails: event.target.checked })}
-                      className="mt-1 accent-accent"
-                    />
-                    <span>
-                      Подробные запросы по каждому объекту
-                      <span className="field-hint block mt-0.5">Отдельный запрос на объект — дороже, чем обход списком.</span>
-                    </span>
-                  </label>
+                  </>}
+                  <IntField
+                    label="Дневной лимит категории, кредитов"
+                    hint="На лимите сервер остановит новые запросы; ответы незавершённых запросов сохранятся."
+                    max={100000}
+                    value={settings.dailyCreditLimit}
+                    onChange={(dailyCreditLimit) => props.onChange({ dailyCreditLimit })}
+                  />
+                  <Checkbox
+                    className="text-14 sm:pt-7"
+                    label="Подробные запросы по каждому объекту"
+                    hint="Отдельный запрос на объект — дороже, чем обход списком."
+                    checked={settings.includeDetails}
+                    disabled={!editable}
+                    onChange={(includeDetails) => props.onChange({ includeDetails })}
+                  />
                 </div>
               )}
             </fieldset>
@@ -1080,7 +942,7 @@ export function CategoryEditor(props: {
             <div>
               <div className="mb-1 font-semibold text-ink">Загрузка своего файла</div>
               <p className="text-ink-2">Файл, страницу и назначение выбирают на отдельном экране. Перед отправкой проверьте источник и потолок кредитов; готовый результат можно передать в чат.</p>
-              <Link className="btn btn-sm mt-3" to="/system/onlyfans-api#media">Загрузить свой файл…</Link>
+              <LinkButton size="sm" className="mt-3" to="/system/onlyfans-api#media">Загрузить свой файл…</LinkButton>
             </div>
           ) : (
             <div>
@@ -1089,22 +951,13 @@ export function CategoryEditor(props: {
                 Для этой категории нет ни расписания, ни режима «по запросу». Каждая задача ограничена потолком кредитов,
                 запросов и объёма и подтверждается отдельно.
               </p>
-              <button
-                type="button"
-                className="btn btn-sm mt-3"
-                disabled={snapshot.backgroundPaused}
-                onClick={props.onCreateJob}
-              >
-                Создать задачу…
-              </button>
+              <Button size="sm" className="mt-3" disabled={snapshot.backgroundPaused} onClick={props.onCreateJob}>Создать задачу…</Button>
             </div>
           )}
-        {view.entry.noScheduledReads && (
+        {noReads && (
           <div className="mt-4 space-y-1 text-13">
-            <p className="text-ink-2">{noScheduledReadsNote(view.entry.id).text}</p>
-            {noScheduledReadsNote(view.entry.id).keep && (
-              <p className="text-warn-text">{noScheduledReadsNote(view.entry.id).keep}</p>
-            )}
+            <p className="text-ink-2">{noReads.text}</p>
+            {noReads.keep && <p className="text-warn-text">{noReads.keep}</p>}
           </div>
         )}
         {legacy && view.supportsToggle && (
@@ -1138,10 +991,10 @@ export function CategoryEditor(props: {
           {settings.mode === "off"
             ? "Новых запросов не будет."
             : <>
-              <span className="badge mr-2">не измерена</span>
+              <Badge className="mr-2">не измерена</Badge>
               <span className="text-ink-2">
                 Сервер не даёт прогноза по этой категории; цена — {PRICE_UNIT_LABELS_RU[view.entry.priceUnit] ?? view.entry.priceUnit}.
-                Ограничитель — дневной лимит {fmtCredits(settings.dailyCreditLimit)} {creditsWord(settings.dailyCreditLimit)}
+                Ограничитель — дневной лимит {credits(settings.dailyCreditLimit)}
                 {settings.mode === "scheduled" ? ` и не более ${settings.maxCallsPerRun} запросов за запуск` : ""}. Неизвестная
                 цена не означает «бесплатно».
               </span>
@@ -1178,14 +1031,7 @@ export function CategoryEditor(props: {
                   ))}
                 </ul>
               )}
-            <button
-              type="button"
-              className="btn btn-sm mt-2"
-              disabled={snapshot.backgroundPaused}
-              onClick={props.onCreateJob}
-            >
-              Создать задачу…
-            </button>
+            <Button size="sm" className="mt-2" disabled={snapshot.backgroundPaused} onClick={props.onCreateJob}>Создать задачу…</Button>
           </InfoItem>
         )}
       </dl>
@@ -1202,13 +1048,38 @@ function InfoItem(props: { title: string; children: ReactNode }) {
   );
 }
 
-function clampInt(raw: string, min: number, max: number) {
+/** A whole number from 1 to `max`; anything unreadable is 1. */
+function clampInt(raw: string, max: number) {
   const value = Math.trunc(Number(raw));
-  if (!Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, value));
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(max, Math.max(1, value));
 }
 
-export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: CollectionScope }) {
+function IntField({ label, hint, max, value, onChange }: {
+  label: string;
+  hint?: string;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      {(control) => (
+        <TextInput
+          {...control}
+          className="tabular-nums"
+          type="number"
+          min={1}
+          max={max}
+          value={value}
+          onChange={(event) => onChange(clampInt(event.target.value, max))}
+        />
+      )}
+    </Field>
+  );
+}
+
+function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: CollectionScope }) {
   const blocked = useBlocked();
   const [resuming, setResuming] = useState<{ job: OfapiCollectionJob; revision: number } | null>(null);
   const resume = useOfapiCollectionJobResume();
@@ -1251,24 +1122,24 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
       headingId="collection-jobs-heading"
     >
       <div className="sys-row-between px-6 py-3">
-        <label className="sys-inline-field text-ink-2">
+        <label className="flex items-center gap-3 text-ink-2">
           <span>Показать</span>
-          <select
+          <Select
+            className="w-auto"
             aria-label="Фильтр задач по состоянию"
             value={stateFilter ?? ""}
             onChange={(event) => setStateFilter(event.target.value === "" ? null : event.target.value as NonNullable<OfapiCollectionJobStateFilter>)}
-            className="select w-auto"
           >
             {JOB_STATE_FILTER_OPTIONS_RU.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
+          </Select>
         </label>
         <span className="text-ink-2">{compact ? `На экране ${visibleJobs.length} из ${total}` : countText}</span>
       </div>
       {resume.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось продолжить задачу.</p>}
       {own && filtered.isError && <p role="alert" className="sys-error px-6 pb-3">Не удалось загрузить задачи.</p>}
       {own && !filtered.isPending && jobs.length === 0 && <p className="px-6 pb-6 text-ink-2">Задач в этом состоянии нет.</p>}
-      {jobs.length > 0 && <div className="table-wrap sys-table-top">
-        <table className="data-table hub-records">
+      {jobs.length > 0 && <div className="ui-table-wrap">
+        <table className="ui-table hub-records">
           <thead>
             <tr>
               <th>Категория</th>
@@ -1281,29 +1152,27 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
           <tbody>
             {visibleJobs.map((job) => (
               <tr key={job.id}>
-                <td className="align-top">{categoryLabel(job.category)}</td>
-                <td data-cell="wide" className="muted align-top">{scopeLabel(job.pageId, props.snapshot.pages)}</td>
+                <td className="align-top max-[1359px]:max-w-[150px]">{categoryLabel(job.category)}</td>
+                <td data-cell="wide" className="ui-table__muted align-top">{scopeLabel(job.pageId, props.snapshot.pages)}</td>
                 <td data-cell="wide" className="whitespace-normal align-top md:min-w-[160px]">
                   <span className="font-medium">{jobStateLabel(job.state)}</span>
                   {jobReasonText(job) && <div className="cell-second">{jobReasonText(job)}</div>}
                   <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
                     {job.category === "vault_files"
-                      ? <Link className="btn btn-sm" to="/system/onlyfans-api#media">Открыть загрузку</Link>
+                      ? <LinkButton size="sm" to="/system/onlyfans-api#media">Открыть загрузку</LinkButton>
                       : ["paused", "blocked", "budget_exhausted"].includes(job.state) && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
+                        <Button
+                          size="sm"
                           title={blocked ?? "Продолжить с места, где задача остановилась"}
                           disabled={resume.isPending || props.snapshot.backgroundPaused || blocked !== null}
                           onClick={() => setResuming({ job, revision: props.snapshot.revision })}
                         >
                           Продолжить
-                        </button>
+                        </Button>
                       )}
                     {job.canFinishIncomplete && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
+                      <Button
+                        size="sm"
                         disabled={resume.isPending || finish.isPending || blocked !== null}
                         title={blocked ?? undefined}
                         onClick={() => {
@@ -1312,39 +1181,56 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
                         }}
                       >
                         Завершить неполный запуск
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </td>
-                <td data-field="Использовано" className="muted whitespace-normal align-top tabular-nums md:min-w-[130px]">{jobProgress(job)}</td>
-                <td data-field="Создана" className="muted align-top tabular-nums">{localDateTime(job.createdAt)}</td>
+                <td data-field="Использовано" className="ui-table__muted whitespace-normal align-top tabular-nums md:min-w-[130px]">{jobProgress(job)}</td>
+                <td data-field="Создана" className="ui-table__muted align-top tabular-nums">{localDateTime(job.createdAt)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>}
       {compact && (
-        <div className="card-footer">
-          <button type="button" className="btn btn-sm" aria-expanded={showHistory} onClick={() => {
-            setShowHistory(!showHistory);
-            if (showHistory) document.getElementById("collection-jobs-heading")?.scrollIntoView({ block: "start" });
-          }}>
+        <div className="ui-card__foot">
+          <Button
+            size="sm"
+            aria-expanded={showHistory}
+            onClick={() => {
+              setShowHistory(!showHistory);
+              if (showHistory) document.getElementById("collection-jobs-heading")?.scrollIntoView({ block: "start" });
+            }}
+          >
             {showHistory ? "Свернуть историю" : `Показать ещё ${jobs.length - visibleJobs.length}`}
-          </button>
+          </Button>
         </div>
       )}
-      {finishPreview && <FinishIncompleteRunModal job={finishPreview.job} pageLabel={scopeLabel(finishPreview.job.pageId, props.snapshot.pages)}
-        pending={finish.isPending} error={finish.isError ? "Не удалось завершить запуск" : null}
-        onClose={() => { if (!finish.isPending) setFinishPreview(null); }}
-        onConfirm={() => finish.mutate({ params: { id: finishPreview.job.id }, body: {
-          pageId: finishPreview.job.pageId, expectedRevision: finishPreview.revision, expectedState: "paused",
-          reason: "Owner finished an incomplete scheduled read after reviewing its retained state",
-        } }, { onSuccess: () => {
-          setFinishPreview(null);
-          toast.success("Неполный запуск завершён. Данные и учёт списаний сохранены.");
-        } })} />}
+      {finishPreview && (
+        <FinishIncompleteRunModal
+          job={finishPreview.job}
+          pageLabel={scopeLabel(finishPreview.job.pageId, props.snapshot.pages)}
+          pending={finish.isPending}
+          failed={finish.isError}
+          onClose={() => { if (!finish.isPending) setFinishPreview(null); }}
+          onConfirm={() => finish.mutate({
+            params: { id: finishPreview.job.id },
+            body: {
+              pageId: finishPreview.job.pageId,
+              expectedRevision: finishPreview.revision,
+              expectedState: "paused",
+              reason: "Owner finished an incomplete scheduled read after reviewing its retained state",
+            },
+          }, {
+            onSuccess: () => {
+              setFinishPreview(null);
+              toast.success("Неполный запуск завершён. Данные и учёт списаний сохранены.");
+            },
+          })}
+        />
+      )}
       {resuming && (
-        <ConfirmModal
+        <Confirm
           title={`Продолжить задачу «${categoryLabel(resuming.job.category)}» на ${scopeLabel(resuming.job.pageId, props.snapshot.pages)}?`}
           message="Задача продолжится с места остановки в пределах своих лимитов."
           facts={[
@@ -1364,19 +1250,34 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
   );
 }
 
-export function FinishIncompleteRunModal(props: {
-  job: OfapiCollectionJob; pageLabel: string; pending: boolean; error: string | null;
-  onClose: () => void; onConfirm: () => void;
+function FinishIncompleteRunModal(props: {
+  job: OfapiCollectionJob;
+  pageLabel: string;
+  pending: boolean;
+  failed: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
 }) {
-  return <ModalShell title="Завершить неполный запуск?" onClose={props.onClose}>
-    <p className="text-14 text-ink">{categoryLabel(props.job.category)} · {props.pageLabel}</p>
-    <p className="mt-3 text-14 text-ink-2">Сохранённые данные, курсор и учёт неподтверждённых списаний останутся. Этот запуск завершится как неполный. Новых запросов сейчас не будет; следующий проход начнётся по штатному расписанию, если сбор включён.</p>
-    {props.error && <p role="alert" className="mt-3 text-14 text-bad">{props.error}</p>}
-    <div className="mt-6 flex flex-wrap justify-end gap-2">
-      <button type="button" className="btn" disabled={props.pending} onClick={props.onClose}>Оставить на паузе</button>
-      <button type="button" className="btn btn-primary" disabled={props.pending} onClick={props.onConfirm}>{props.pending ? "Завершаем…" : "Завершить неполный запуск"}</button>
-    </div>
-  </ModalShell>;
+  return (
+    <Modal
+      title="Завершить неполный запуск?"
+      size="wide"
+      onClose={props.onClose}
+      actions={<>
+        <Button disabled={props.pending} onClick={props.onClose}>Оставить на паузе</Button>
+        <Button variant="primary" disabled={props.pending} onClick={props.onConfirm}>
+          {props.pending ? "Завершаем…" : "Завершить неполный запуск"}
+        </Button>
+      </>}
+    >
+      <p className="text-14">{categoryLabel(props.job.category)} · {props.pageLabel}</p>
+      <p className="text-14 text-ink-2">
+        Сохранённые данные, курсор и учёт неподтверждённых списаний останутся. Этот запуск завершится как неполный.
+        Новых запросов сейчас не будет; следующий проход начнётся по штатному расписанию, если сбор включён.
+      </p>
+      {props.failed && <p role="alert" className="sys-error">Не удалось завершить запуск</p>}
+    </Modal>
+  );
 }
 
 function AuditCard(props: { snapshot: OfapiCollectionSnapshot; actorName: (userId: number) => string }) {
@@ -1410,7 +1311,7 @@ function AuditCard(props: { snapshot: OfapiCollectionSnapshot; actorName: (userI
   );
 }
 
-export function DraftBar(props: {
+function DraftBar(props: {
   draft: CollectionDraft;
   snapshot: OfapiCollectionSnapshot;
   blockReason: string | null;
@@ -1427,7 +1328,7 @@ export function DraftBar(props: {
     <div
       role="region"
       aria-label="Черновик изменений"
-      className="card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+      className="ui-card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-14 text-ink">
         <strong className="whitespace-nowrap font-semibold">
@@ -1453,25 +1354,18 @@ export function DraftBar(props: {
         )}
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" className="btn btn-ghost" onClick={props.onReset} disabled={props.busy}>
-          Сбросить
-        </button>
+        <Button variant="ghost" onClick={props.onReset} disabled={props.busy}>Сбросить</Button>
         {props.conflict
-          ? (
-            <button type="button" className="btn btn-primary" onClick={props.onCompare} disabled={props.busy}>
-              Обновить и сравнить
-            </button>
-          )
+          ? <Button variant="primary" onClick={props.onCompare} disabled={props.busy}>Обновить и сравнить</Button>
           : (
-            <button
-              type="button"
-              className="btn btn-primary"
+            <Button
+              variant="primary"
               onClick={props.onPreview}
               disabled={props.busy || props.blockReason !== null || blocked !== null}
               title={blocked ?? undefined}
             >
               {props.busy ? "Проверяем…" : "Проверить и применить"}
-            </button>
+            </Button>
           )}
       </div>
     </div>
@@ -1480,9 +1374,19 @@ export function DraftBar(props: {
 
 function ModalSection(props: { title: string; children: ReactNode }) {
   return (
-    <div className="border-t border-line-soft py-3">
+    <div className="border-t border-line-soft pt-3">
       <div className="mb-2 text-13 font-semibold text-ink-2">{props.title}</div>
       {props.children}
+    </div>
+  );
+}
+
+/** A window's last row: what the press writes on the left, the buttons on the right. */
+function ModalActions(props: { note: string; children: ReactNode }) {
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-3">
+      <span className="text-14 text-ink-2">{props.note}</span>
+      <div className="flex flex-wrap gap-2">{props.children}</div>
     </div>
   );
 }
@@ -1491,24 +1395,29 @@ function CostSection(props: { preview: OfapiCollectionPreview; enabling: boolean
   const { preview } = props;
   return (
     <ModalSection title="Расход">
-      <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
-        <dt className="text-ink-2">Периодический</dt>
-        <dd className="text-ink">
-          {preview.cost.maximumNewCreditsPerDay > 0
-            ? <>не более <strong className="font-semibold">{fmtCredits(preview.cost.maximumNewCreditsPerDay)} кредитов в сутки</strong> новых запросов по расписанию (сумма дневных лимитов)</>
-            : props.enabling
-              ? "по расписанию ничего не добавляется; режим «по запросу» тратит только по явному действию в пределах своего лимита"
-              : "новых периодических запросов нет"}
-        </dd>
-        <dt className="text-ink-2">Оценка</dt>
-        <dd className="text-ink">
-          {preview.cost.estimatedCredits === null
-            ? <><span className="badge">не измерена</span> <span className="text-ink-2">— сервер не даёт прогноза; пустая оценка не означает «0»</span></>
-            : `≈ ${fmtCredits(preview.cost.estimatedCredits)} кредитов`}
-        </dd>
-        <dt className="text-ink-2">Источник оценки</dt>
-        <dd className="text-ink">{preview.cost.source === "unknown" ? "неизвестен · ограничитель — лимиты выше" : preview.cost.source}</dd>
-      </dl>
+      <KeyValue
+        className="text-14"
+        items={[
+          {
+            label: "Периодический",
+            value: preview.cost.maximumNewCreditsPerDay > 0
+              ? <>не более <strong className="font-semibold">{fmtCredits(preview.cost.maximumNewCreditsPerDay)} кредитов в сутки</strong> новых запросов по расписанию (сумма дневных лимитов)</>
+              : props.enabling
+                ? "по расписанию ничего не добавляется; режим «по запросу» тратит только по явному действию в пределах своего лимита"
+                : "новых периодических запросов нет",
+          },
+          {
+            label: "Оценка",
+            value: preview.cost.estimatedCredits === null
+              ? <><Badge>не измерена</Badge> <span className="text-ink-2">— сервер не даёт прогноза; пустая оценка не означает «0»</span></>
+              : `≈ ${fmtCredits(preview.cost.estimatedCredits)} кредитов`,
+          },
+          {
+            label: "Источник оценки",
+            value: preview.cost.source === "unknown" ? "неизвестен · ограничитель — лимиты выше" : preview.cost.source,
+          },
+        ]}
+      />
     </ModalSection>
   );
 }
@@ -1529,18 +1438,17 @@ function InFlightSection(props: { inFlight: number }) {
 function ServerNotesSection(props: { consequences: string[] }) {
   if (props.consequences.length === 0) return null;
   return (
-    <div className="border-t border-line-soft py-3">
-      <details className="help">
-        <summary>Подробнее: ответ сервера</summary>
-        <ul className="help-body list-disc pl-5" lang="en">
+    <div className="border-t border-line-soft pt-3">
+      <Disclosure summary="Подробнее: ответ сервера">
+        <ul className="list-disc pl-5" lang="en">
           {props.consequences.map((line) => <li key={line}>{line}</li>)}
         </ul>
-      </details>
+      </Disclosure>
     </div>
   );
 }
 
-export function PreviewModal(props: {
+function PreviewModal(props: {
   snapshot: OfapiCollectionSnapshot;
   draft: CollectionDraft | null;
   preview: OfapiCollectionPreview;
@@ -1557,7 +1465,17 @@ export function PreviewModal(props: {
   const enabling = preview.changes.some((change) => change.mode !== "off");
 
   return (
-    <ModalShell title="Проверить изменения" onClose={props.onClose}>
+    <Modal
+      title="Проверить изменения"
+      size="wide"
+      onClose={props.onClose}
+      actions={
+        <ModalActions note={`Версия настроек ${preview.revision} → ${preview.revision + 1}`}>
+          <Button onClick={props.onClose} disabled={props.pending}>Назад</Button>
+          <Button variant="primary" onClick={props.onApply} disabled={props.pending}>{props.pending ? "Применяем…" : "Применить"}</Button>
+        </ModalActions>
+      }
+    >
       <ModalSection title={`Изменится · ${preview.changes.length}`}>
         <ul className="space-y-2">
           {preview.changes.map((change) => {
@@ -1600,20 +1518,11 @@ export function PreviewModal(props: {
       <CostSection preview={preview} enabling={enabling} />
       <InFlightSection inFlight={preview.inFlight} />
       <ServerNotesSection consequences={preview.consequences} />
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
-        <span className="text-ink-2">Версия настроек {preview.revision} → {preview.revision + 1}</span>
-        <div className="flex gap-2">
-          <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Назад</button>
-          <button type="button" className="btn btn-primary" onClick={props.onApply} disabled={props.pending}>
-            {props.pending ? "Применяем…" : "Применить"}
-          </button>
-        </div>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
 
-export function PauseModal(props: {
+function PauseModal(props: {
   snapshot: OfapiCollectionSnapshot;
   preview: OfapiCollectionPreview;
   resume: boolean;
@@ -1628,55 +1537,55 @@ export function PauseModal(props: {
       : rows.map((row) => `${categoryLabel(row.category)} (${row.pages} ${ruPlural(row.pages, "страница", "страницы", "страниц")})`).join(", ");
 
   return (
-    <ModalShell title={props.resume ? "Возобновить фоновый сбор?" : "Остановить фоновый сбор?"} onClose={props.onClose}>
+    <Modal
+      title={props.resume ? "Возобновить фоновый сбор?" : "Остановить фоновый сбор?"}
+      size="wide"
+      onClose={props.onClose}
+      actions={
+        <ModalActions note={`Версия настроек ${props.preview.revision} → ${props.preview.revision + 1} · запись в журнал`}>
+          <Button onClick={props.onClose} disabled={props.pending}>Отмена</Button>
+          <Button variant={props.resume ? "primary" : "danger"} onClick={props.onApply} disabled={props.pending}>
+            {props.pending ? "Применяем…" : props.resume ? "Возобновить сбор" : "Остановить фоновый сбор"}
+          </Button>
+        </ModalActions>
+      }
+    >
       <ModalSection title={props.resume ? "Возобновится" : "Остановится"}>
-        <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
-          <dt className="text-ink-2">Категории по расписанию</dt>
-          <dd className="text-ink">{list(summary.scheduled)}</dd>
-          <dt className="text-ink-2">Категории по запросу</dt>
-          <dd className="text-ink">{list(summary.onDemand)}</dd>
-          <dt className="text-ink-2">Разовые задачи</dt>
-          <dd className="text-ink">
-            {props.resume ? "снова принимаются к выполнению" : "новые запросы задач не отправляются; принятые результаты сохраняются"}
-          </dd>
-        </dl>
+        <KeyValue
+          className="text-14"
+          items={[
+            { label: "Категории по расписанию", value: list(summary.scheduled) },
+            { label: "Категории по запросу", value: list(summary.onDemand) },
+            {
+              label: "Разовые задачи",
+              value: props.resume ? "снова принимаются к выполнению" : "новые запросы задач не отправляются; принятые результаты сохраняются",
+            },
+          ]}
+        />
       </ModalSection>
       <ModalSection title="Продолжит работать и списывать">
-        <dl className="grid gap-x-4 gap-y-2 text-14 sm:grid-cols-[180px_1fr]">
-          <dt className="text-ink-2">События OnlyFans API</dt>
-          <dd className="text-ink">приходят и учитываются как прежде; отписка — отдельное действие, здесь не выполняется</dd>
-          <dt className="text-ink-2">Действия чаттеров</dt>
-          <dd className="text-ink">интерактивные запросы не блокируются паузой · свой бюджет</dd>
-          <dt className="text-ink-2">Ещё выполняются</dt>
-          <dd className="text-ink">
-            {props.preview.inFlight} {ruPlural(props.preview.inFlight, "запрос", "запроса", "запросов")} — завершение и списание кредитов возможны
-          </dd>
-        </dl>
+        <KeyValue
+          className="text-14"
+          items={[
+            { label: "События OnlyFans API", value: "приходят и учитываются как прежде; отписка — отдельное действие, здесь не выполняется" },
+            { label: "Действия чаттеров", value: "интерактивные запросы не блокируются паузой · свой бюджет" },
+            {
+              label: "Ещё выполняются",
+              value: `${props.preview.inFlight} ${ruPlural(props.preview.inFlight, "запрос", "запроса", "запросов")} — завершение и списание кредитов возможны`,
+            },
+          ]}
+        />
       </ModalSection>
       <ServerNotesSection consequences={props.preview.consequences} />
       <p className="border-t border-line-soft pt-3 text-13 text-ink-2">
         Собранные данные остаются. Возобновление продолжает с места остановки и не догружает пропущенное автоматически.
         Пауза хранится на сервере и переживает перезапуск и переподключение аккаунтов.
       </p>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
-        <span className="text-ink-2">Версия настроек {props.preview.revision} → {props.preview.revision + 1} · запись в журнал</span>
-        <div className="flex gap-2">
-          <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Отмена</button>
-          <button
-            type="button"
-            className={props.resume ? "btn btn-primary" : "btn btn-danger"}
-            onClick={props.onApply}
-            disabled={props.pending}
-          >
-            {props.pending ? "Применяем…" : props.resume ? "Возобновить сбор" : "Остановить фоновый сбор"}
-          </button>
-        </div>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
 
-export function ConflictModal(props: {
+function ConflictModal(props: {
   draft: CollectionDraft;
   snapshot: OfapiCollectionSnapshot;
   refreshing: boolean;
@@ -1687,7 +1596,21 @@ export function ConflictModal(props: {
   const rows = diffDraftAgainstSnapshot(props.draft, props.snapshot);
   const changedElsewhere = rows.filter((row) => row.changedElsewhere);
   return (
-    <ModalShell title="Изменения в другом окне" onClose={props.onClose}>
+    <Modal
+      title="Изменения в другом окне"
+      size="wide"
+      onClose={props.onClose}
+      actions={
+        <ModalActions
+          note={changedElsewhere.length > 0
+            ? `Изменено другим окном: ${changedElsewhere.length} из ${rows.length}`
+            : "затронутые строки на сервере не менялись"}
+        >
+          <Button onClick={props.onDiscard}>Сбросить черновик</Button>
+          <Button variant="primary" onClick={props.onRebase} disabled={props.refreshing}>Продолжить с v{props.snapshot.revision}</Button>
+        </ModalActions>
+      }
+    >
       <p className="text-14 text-ink-2">
         Черновик собран против v{props.draft.revision}; сервер сейчас на v{props.snapshot.revision}
         {props.refreshing ? " (обновляем…)" : ""}. Ничего не перетёрто: ниже «было», «сейчас на сервере» и ваш черновик.
@@ -1698,7 +1621,7 @@ export function ConflictModal(props: {
             <li key={row.key} className="text-13">
               <div className="font-medium text-ink">
                 {categoryLabel(row.category)} · {scopeLabel(row.pageId, props.snapshot.pages)}
-                {row.changedElsewhere && <span className="badge badge-accent ml-2">изменено там</span>}
+                {row.changedElsewhere && <Badge tone="accent" className="ml-2">изменено там</Badge>}
               </div>
               <dl className="mt-1 grid gap-x-3 gap-y-0.5 sm:grid-cols-[140px_1fr]">
                 <dt className="text-ink-3">было</dt>
@@ -1712,24 +1635,11 @@ export function ConflictModal(props: {
           ))}
         </ul>
       </ModalSection>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
-        <span className="text-13 text-ink-3">
-          {changedElsewhere.length > 0
-            ? `Изменено другим окном: ${changedElsewhere.length} из ${rows.length}`
-            : "затронутые строки на сервере не менялись"}
-        </span>
-        <div className="flex gap-2">
-          <button type="button" className="btn" onClick={props.onDiscard}>Сбросить черновик</button>
-          <button type="button" className="btn btn-primary" onClick={props.onRebase} disabled={props.refreshing}>
-            Продолжить с v{props.snapshot.revision}
-          </button>
-        </div>
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }
 
-export function JobModal(props: {
+function JobModal(props: {
   snapshot: OfapiCollectionSnapshot;
   category: OfapiCollectionCategory;
   initialPageId: number | null;
@@ -1750,6 +1660,7 @@ export function JobModal(props: {
   const selection = parseSelection(selectionRaw);
   const fromIso = localDateTimeToIso(from);
   const toIso = localDateTimeToIso(to);
+  const maxBytes = maxMegabytes * 1024 * 1024;
   const windowInvalid = fromIso !== null && toIso !== null && fromIso >= toIso;
   // A category without scheduled reads has no default plan: the job reads only what is named.
   const selectionRequired = entry?.noScheduledReads === true;
@@ -1759,9 +1670,9 @@ export function JobModal(props: {
     if (pageId === null) return;
     const body: OfapiCollectionJobBody = {
       ...defaultJobBody(pageId, props.category, snapshot.revision),
-      maxCredits: clampInt(String(maxCredits), 1, 100000),
-      maxCalls: clampInt(String(maxCalls), 1, 1000),
-      maxBytes: clampInt(String(Math.round(maxMegabytes * 1024 * 1024)), 1, 10737418240),
+      maxCredits,
+      maxCalls,
+      maxBytes,
       from: fromIso,
       to: toIso,
       selection,
@@ -1770,78 +1681,64 @@ export function JobModal(props: {
   }
 
   if (props.category === "vault_files" || !entry?.supportsOneOff) return (
-    <ModalShell title={categoryLabel(props.category, entry?.label)} onClose={props.onClose}>
+    <Modal title={categoryLabel(props.category, entry?.label)} onClose={props.onClose} size="wide">
       {props.category === "vault_files"
-        ? <Link className="btn" to="/system/onlyfans-api#media">Загрузить свой файл…</Link>
+        ? <LinkButton to="/system/onlyfans-api#media">Загрузить свой файл…</LinkButton>
         : <p className="text-14 text-ink-2">Для этой категории настройте действующий сбор. Разовые задачи недоступны.</p>}
-    </ModalShell>
+    </Modal>
   );
   return (
-    <ModalShell title={`Разовая задача · ${categoryLabel(props.category, entry?.label)}`} onClose={props.onClose}>
+    <Modal
+      title={`Разовая задача · ${categoryLabel(props.category, entry.label)}`}
+      size="wide"
+      onClose={props.onClose}
+      actions={<>
+        <Button onClick={props.onClose} disabled={props.pending}>Отмена</Button>
+        <Tooltip content="Сервер проверит потолки и версию настроек; задача попадёт в очередь только при совпадении версии.">
+          <Button variant="primary" onClick={submit} disabled={!canSubmit}>{props.pending ? "Отправляем…" : "Поставить задачу в очередь"}</Button>
+        </Tooltip>
+      </>}
+    >
       <p className="text-14 text-ink-2">
         Одна ограниченная задача: сервер не отправит ни одного запроса сверх потолков ниже. Задача привязана к текущей
         версии настроек; она не включает категорию и не меняет расписание.
-        {entry && entry.prerequisites.length > 0 ? ` Требуется: ${entry.prerequisites.map(prerequisiteLabel).join(", ")}.` : ""}
+        {entry.prerequisites.length > 0 && ` Требуется: ${entry.prerequisites.map(prerequisiteLabel).join(", ")}.`}
       </p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block sm:col-span-2">
-          <span className="field-label">Страница</span>
-          <select
-            value={pageId ?? ""}
-            onChange={(event) => setPageId(event.target.value ? Number(event.target.value) : null)}
-            className="select"
-          >
+      <Field label="Страница">
+        {(control) => (
+          <Select {...control} value={pageId ?? ""} onChange={(event) => setPageId(event.target.value ? Number(event.target.value) : null)}>
             {snapshot.pages.length === 0 && <option value="">Страниц OnlyFans нет</option>}
             {snapshot.pages.map((page) => <option key={page.id} value={page.id}>{page.label}</option>)}
-          </select>
-        </label>
-        <label className="block">
-          <span className="field-label">Не больше кредитов</span>
-          <input type="number" min={1} max={100000} value={maxCredits} onChange={(event) => setMaxCredits(clampInt(event.target.value, 1, 100000))} className="input tabular-nums" />
-        </label>
-        <label className="block">
-          <span className="field-label">Потолок запросов</span>
-          <input type="number" min={1} max={1000} value={maxCalls} onChange={(event) => setMaxCalls(clampInt(event.target.value, 1, 1000))} className="input tabular-nums" />
-        </label>
-        <label className="block">
-          <span className="field-label">Потолок объёма, МБ</span>
-          <input type="number" min={1} max={10240} value={maxMegabytes} onChange={(event) => setMaxMegabytes(clampInt(event.target.value, 1, 10240))} className="input tabular-nums" />
-          <span className="field-hint block">= {formatBytes(Math.round(maxMegabytes * 1024 * 1024))}; учитывает сохранённые ответы и файлы.</span>
-        </label>
-        <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-          <label className="block">
-            <span className="field-label">Период с (необязательно)</span>
-            <input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} className="input" />
-          </label>
-          <label className="block">
-            <span className="field-label">Период по (необязательно)</span>
-            <input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} className="input" />
-            {windowInvalid && <span className="field-hint block text-bad">Начало периода должно быть раньше конца.</span>}
-          </label>
-        </div>
-        <label className="block sm:col-span-2">
-          <span className="field-label">
-            {selectionRequired
-              ? "Выбор (обязательно: плановых чтений нет; идентификаторы чтений, по одному в строке)"
-              : "Выбор (необязательно: идентификаторы, по одному в строке)"}
-          </span>
-          <textarea
-            value={selectionRaw}
-            onChange={(event) => setSelectionRaw(event.target.value)}
-            rows={3}
-            className="textarea font-mono text-13"
-          />
-          <span className="field-hint block">{selection.length} из 100 элементов.</span>
-        </label>
+          </Select>
+        )}
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <IntField label="Не больше кредитов" max={100000} value={maxCredits} onChange={setMaxCredits} />
+        <IntField label="Потолок запросов" max={1000} value={maxCalls} onChange={setMaxCalls} />
+        <IntField
+          label="Потолок объёма, МБ"
+          hint={`= ${formatBytes(maxBytes)}; учитывает сохранённые ответы и файлы.`}
+          max={10240}
+          value={maxMegabytes}
+          onChange={setMaxMegabytes}
+        />
       </div>
-      <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-4">
-        <button type="button" className="btn" onClick={props.onClose} disabled={props.pending}>Отмена</button>
-        <Tooltip focusable content="Сервер проверит потолки и версию настроек; задача попадёт в очередь только при совпадении версии.">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={!canSubmit}>
-            {props.pending ? "Отправляем…" : "Поставить задачу в очередь"}
-          </button>
-        </Tooltip>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Период с (необязательно)">
+          {(control) => <TextInput {...control} type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} />}
+        </Field>
+        <Field label="Период по (необязательно)" error={windowInvalid && "Начало периода должно быть раньше конца."}>
+          {(control) => <TextInput {...control} type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} />}
+        </Field>
       </div>
-    </ModalShell>
+      <Field
+        label={selectionRequired
+          ? "Выбор (обязательно: плановых чтений нет; идентификаторы чтений, по одному в строке)"
+          : "Выбор (необязательно: идентификаторы, по одному в строке)"}
+        hint={`${selection.length} из 100 элементов.`}
+      >
+        {(control) => <Textarea {...control} className="font-mono text-13" value={selectionRaw} onChange={(event) => setSelectionRaw(event.target.value)} />}
+      </Field>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
+import { LinkButton } from "@agency_hub_core/ui";
 import { CalendarDays } from "lucide-react";
 
 /**
@@ -35,13 +36,13 @@ export function ToContentops() {
   if (import.meta.env.MODE === "demo") {
     return (
       <main className="entry-screen px-4">
-        <section className="card hub-unavailable">
+        <section className="ui-card hub-unavailable">
           <span className="hub-glyph"><CalendarDays size={23} aria-hidden /></span>
-          <h1 className="page-title">ContentOps</h1>
+          <h1>ContentOps</h1>
           <p>Публикации и статистика контента открываются в отдельном приложении. В локальном демо Hub доступны задачи ContentOps.</p>
           <div className="flex flex-wrap justify-center gap-2">
-            <Link to="/" className="btn">К обзору</Link>
-            <Link to="/waiting?page=all#product-contentops" className="btn btn-primary">Задачи ContentOps</Link>
+            <LinkButton to="/">К обзору</LinkButton>
+            <LinkButton variant="primary" to="/waiting?page=all#product-contentops">Задачи ContentOps</LinkButton>
           </div>
         </section>
       </main>

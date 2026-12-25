@@ -1,10 +1,8 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 import { useSyncHistoryRequests } from "@/api/adminSync";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { Badge, Card, cx, Disclosure, KeyValue, Notice, Skeleton } from "@agency_hub_core/ui";
+import { buildPageCollectionRoute } from "@/lib/navigation";
 import {
   historyClosedText,
   historyCountsText,
@@ -21,7 +19,7 @@ import {
   openHistoryRequests,
   type EngineHistoryRequest,
 } from "@/pages/settings/engine/engineDisplay";
-import { RowChevron, WhenCell } from "../shared.js";
+import { ReadFailed, RowChevron, WhenCell } from "../shared.js";
 
 /** The server's cap of one history-request read. */
 export const OPEN_REQUESTS_LIMIT = 200;
@@ -34,22 +32,18 @@ function RequestDetail({ request, now }: { request: EngineHistoryRequest; now: n
   return (
     <div className="sys-detail">
       <KeyValue
-        rows={[
+        items={[
           { label: "Чтения", value: historyReadsText(request) },
-          ...(open
-            ? [
-              { label: "Время", value: <>{historyEtaText(request)} <span className="badge">оценка</span></> },
-              { label: "Темп", value: historyRateText(request) },
-              ...(waiting === null ? [] : [{ label: "Ждёт", value: waiting }]),
-            ]
-            : []),
+          ...(open ? [
+            { label: "Время", value: <>{historyEtaText(request)} <Badge>оценка</Badge></> },
+            { label: "Темп", value: historyRateText(request) },
+            ...(waiting === null ? [] : [{ label: "Ждёт", value: waiting }]),
+          ] : []),
         ]}
       />
       {open && hold !== null && <Notice tone="warning">{hold}</Notice>}
       {open && slowdown !== null && <p className="cell-second">{slowdown}</p>}
-      <Disclosure label="Подробнее">
-        <p>Код заявки: <span className="sys-code">{request.ref}</span></p>
-      </Disclosure>
+      <Disclosure summary="Подробнее"><p>Код заявки: <span className="sys-code">{request.ref}</span></p></Disclosure>
     </div>
   );
 }
@@ -61,10 +55,9 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
   now?: number;
 }) {
   const [open, setOpen] = useState<string | null>(null);
-  const columns = showPage ? 5 : 4;
   return (
-    <div className="table-wrap">
-      <table className="data-table hub-records sys-requests">
+    <div className="ui-table-wrap">
+      <table className="ui-table hub-records sys-requests">
         <thead>
           <tr>
             {showPage && <th>Страница</th>}
@@ -79,26 +72,26 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
             const isOpen = open === request.ref;
             const live = request.state === "open";
             const counts = historyCountsText(request);
+            const toggle = () => setOpen(isOpen ? null : request.ref);
+            const chevron = <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={toggle} />;
             return (
               <Fragment key={request.ref}>
-                <tr className="sys-click-row" data-history-request={request.ref} onClick={() => setOpen(isOpen ? null : request.ref)}>
+                <tr className="sys-click-row" onClick={toggle}>
                   {showPage && (
                     <td className="md:whitespace-nowrap">
-                      <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={() => setOpen(isOpen ? null : request.ref)} />
-                      <Link to={`/system/collection/${encodeURIComponent(request.pageLabel ?? "")}`} className="sys-row-link">{request.pageLabel ?? "—"}</Link>
+                      {chevron}
+                      <Link to={buildPageCollectionRoute(request.pageLabel ?? "")} className="sys-row-link">{request.pageLabel ?? "—"}</Link>
                     </td>
                   )}
                   <td data-cell="wide">
-                    {!showPage && (
-                      <RowChevron open={isOpen} label={isOpen ? "Свернуть заявку" : "Раскрыть заявку"} onToggle={() => setOpen(isOpen ? null : request.ref)} />
-                    )}
+                    {!showPage && chevron}
                     {historyDepthText(request.depth)}
-                    <span className={`cell-second${showPage ? "" : " sys-indent"}`}>{historyRequesterText(request.requesterKind)}</span>
+                    <span className={cx("cell-second", !showPage && "sys-indent")}>{historyRequesterText(request.requesterKind)}</span>
                   </td>
                   <td data-field="Готово" data-cell="wide">
                     <span className="sys-ready-line">
                       <span
-                        className={`sys-bar${live ? "" : " sys-bar-done"}`}
+                        className={cx("sys-bar", !live && "sys-bar-done")}
                         role="progressbar"
                         aria-valuemin={0}
                         aria-valuemax={request.counts.total}
@@ -111,7 +104,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                     </span>
                     {counts && <span className="cell-second">{counts}</span>}
                   </td>
-                  <td data-field="Осталось" className="muted">{live ? historyEtaText(request) : historyClosedText(request)}</td>
+                  <td data-field="Осталось" className="ui-table__muted">{live ? historyEtaText(request) : historyClosedText(request)}</td>
                   <td data-field="Подана" className="sys-col-opened">
                     <WhenCell at={request.createdAt} />
                     {live && (
@@ -123,7 +116,7 @@ export function EngineRequestsTable({ requests, showPage = true, now = Date.now(
                 </tr>
                 {isOpen && (
                   <tr className="sys-detail-row">
-                    <td colSpan={columns}><RequestDetail request={request} now={now} /></td>
+                    <td colSpan={showPage ? 5 : 4}><RequestDetail request={request} now={now} /></td>
                   </tr>
                 )}
               </Fragment>
@@ -146,39 +139,26 @@ export function EngineRequestsCard({ pageLabel }: { pageLabel?: string | undefin
   const openList = openHistoryRequests(open.data?.requests ?? []);
   const closed = (recent.data?.requests ?? []).filter((request) => request.state !== "open");
   return (
-    <section className="card" aria-labelledby="engine-requests-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="engine-requests-title" className="card-title">
-            Чтение истории Fansly{open.data ? ` · открыто ${openList.length}` : ""}
-          </h2>
-          <p className="card-description">Заявки, которые читает сбор данных Fansly: сколько фанов готово и сколько осталось.</p>
-        </div>
-      </div>
-      {open.isLoading && !open.data ? (
-        <div className="card-body"><Skeleton width={320} /></div>
-      ) : !open.data ? (
-        <div className="card-body sys-pause-missing">
-          <span>Заявки не загрузились.</span>
-          <button type="button" className="btn btn-sm" onClick={() => void open.refetch()}>Повторить</button>
-        </div>
+    <Card
+      padding={openList.length > 0 ? "none" : "md"}
+      title={`Чтение истории Fansly${open.data ? ` · открыто ${openList.length}` : ""}`}
+      description="Заявки, которые читает сбор данных Fansly: сколько фанов готово и сколько осталось."
+      footer={closed.length > 0
+        ? <Disclosure summary="Последние закрытые" className="min-w-0 flex-1"><EngineRequestsTable requests={closed} /></Disclosure>
+        : undefined}
+    >
+      {!open.data ? (
+        open.isLoading ? <Skeleton width={320} /> : <ReadFailed onRetry={open.refetch}>Заявки не загрузились.</ReadFailed>
       ) : openList.length === 0 ? (
-        <p className="card-body text-ink-2">Открытых заявок нет.</p>
+        <p className="text-ink-2">Открытых заявок нет.</p>
       ) : (
         <>
           <EngineRequestsTable requests={openList} />
           {open.data.requests.length >= OPEN_REQUESTS_LIMIT && (
-            <p className="card-footer">Открытых заявок больше {OPEN_REQUESTS_LIMIT}: показаны самые новые.</p>
+            <p className="ui-card__foot">Открытых заявок больше {OPEN_REQUESTS_LIMIT}: показаны самые новые.</p>
           )}
         </>
       )}
-      {closed.length > 0 && (
-        <div className="card-body sys-card-tail">
-          <Disclosure label="Последние закрытые">
-            <EngineRequestsTable requests={closed} />
-          </Disclosure>
-        </div>
-      )}
-    </section>
+    </Card>
   );
 }

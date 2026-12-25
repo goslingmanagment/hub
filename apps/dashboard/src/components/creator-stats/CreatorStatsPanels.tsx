@@ -1,23 +1,21 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChartNoAxesColumn, Clock3, Users, MousePointerClick, ArrowRight } from "lucide-react";
 import { Link, useLocation } from "react-router";
-import { sumMills } from "@agency_hub_core/shared";
 
+import { Delta, EmptyState, Section, Segmented } from "@agency_hub_core/ui";
 import type { ChartSeries } from "@agency_hub_core/ui/console/charts/ChartKit";
 import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { durationAxisLabel, usdAxisFormatter } from "@agency_hub_core/ui/chartFormat";
 import { ShareBar } from "@/components/charts/ShareBar";
 import { businessDateRange, durationTicks } from "@agency_hub_core/ui/chartScale";
-import { MoneyDelta } from "@agency_hub_core/ui/console/Delta";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatCount, formatMills, formatPercent } from "@agency_hub_core/look/format";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
 import { ruPlural } from "@agency_hub_core/look/plural";
 
 import { DayChart } from "./DayChart.js";
-import { CheckWord, RefundLink } from "./StatsCheck.js";
-import { ChartBody, KpiDelta, Parts, StatsCard, StatsEmpty, formatSignedCount } from "./StatsCard.js";
+import { CheckWord, EarningsFigures, RefundLink } from "./StatsCheck.js";
+import { ChartBody, KpiDelta, Parts, StatsCard, formatSignedCount } from "./StatsCard.js";
 import type { FanslyMoney, StatsCheckView } from "./creator-stats-money.js";
 import {
   HOUR_IN_PROGRESS_NOTE,
@@ -159,7 +157,6 @@ function PartsBars({ rows, series, unit = "count", totalLabel = "Всего", mo
   const text = modeText(mode);
   return (
     <StackedBarChart
-      title=""
       data={barRows(rows)}
       xKey="bucketStart"
       series={series}
@@ -211,14 +208,14 @@ export function ReachPanel({ stats, pageLabel, periodText, money }: {
   const split = (h.imageViews.value ?? 0) > 0 ? countParts([["видео", h.videoViews.value], ["фото", h.imageViews.value]]) : [];
   const feed = countParts([["видео", feedVideo?.value], ["фото", feedPhoto?.value]]);
   return (
-    <section className="stats-reach" id="stats-reach" aria-label="Охват">
+    <section className="stack" id="stats-reach" aria-label="Охват">
       <div className="stats-pick" role="group" aria-label="Показатель графика">
         <button type="button" className="stat" aria-pressed={metric === "views"} aria-controls="reach-chart" onClick={() => setMetric("views")}>
           <ChartNoAxesColumn size={17} aria-hidden />
           <span className="stat-label">Просмотры</span>
           <span className="stat-value">{shown(h.views.value)}</span>
           <span className="stat-meta"><KpiDelta kpi={h.views} /></span>
-          {split.length > 0 && <span className="stat-meta stats-meta-quiet"><Parts parts={split} /></span>}
+          {split.length > 0 && <span className="stat-meta"><Parts parts={split} /></span>}
         </button>
         <button type="button" className="stat" aria-pressed={metric === "watchMs"} aria-controls="reach-chart" onClick={() => setMetric("watchMs")}>
           <Clock3 size={17} aria-hidden />
@@ -230,7 +227,7 @@ export function ReachPanel({ stats, pageLabel, periodText, money }: {
           <Users size={17} aria-hidden />
           <span className="stat-label">Уникальные For You</span>
           <span className="stat-value">{h.state === "exact" ? shown(forYou?.value) : "—"}</span>
-          <span className="stat-meta stats-meta-quiet">
+          <span className="stat-meta">
             {h.state !== "exact" ? summaryReason(h.state) : feed.length > 0 ? <>лента · <Parts parts={feed} /></> : null}
           </span>
         </button>
@@ -262,10 +259,6 @@ export function MoneyStrip({ stats, pageLabel, periodKey, check }: {
 }) {
   const location = useLocation();
   const h = headline(stats);
-  const money = check.money;
-  const previous = h.earnings?.previous ?? null;
-  const delta = money !== null && previous !== null && check.range?.clippedFrom === null ? sumMills([money.earnings, -previous]) : null;
-  const pct = delta !== null && previous ? (Number(delta) / Math.abs(previous)) * 100 : null;
   const home = `/?${new URLSearchParams({ page: pageLabel, period: periodKey })}`;
   const window = check.hub.data?.platformWindows[0];
   // Without the window's bounds «Операции» would open on all time.
@@ -273,22 +266,18 @@ export function MoneyStrip({ stats, pageLabel, periodKey, check }: {
     ? buildRevenueTransactionsRoute({ pageLabel, from: window.from, to: window.to, backTo: `${location.pathname}${location.search}` })
     : null;
   return (
-    <section id="stats-money" aria-label="Деньги и подписчики">
-      <div className="stats-strip-heading">
-        <h2 className="section-title">Доход и подписчики</h2>
-        <Link to={home} className="hub-drill">Обзор страницы <ArrowRight size={15} aria-hidden /></Link>
-      </div>
+    <Section
+      id="stats-money"
+      aria-label="Деньги и подписчики"
+      title="Доход и подписчики"
+      actions={<Link to={home} className="hub-drill">Обзор страницы <ArrowRight size={15} aria-hidden /></Link>}
+    >
       <div className="stat-grid stats-strip">
         <div className="stat">
-          <p className="stat-label">Доход Fansly</p>
-          <p className="stat-value">{money === null ? "—" : formatMills(money.earnings)}</p>
-          <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
-          {money !== null && money.refundedNet > 0n && (
-            <p className="stat-meta stats-meta-quiet"><Parts parts={[`продажи ${formatMills(money.salesNet)}`, `возвраты −${formatMills(money.refundedNet)}`]} /></p>
-          )}
-          <div className="stat-meta stats-check-line">
+          <EarningsFigures stats={stats} view={check} />
+          <div className="stat-meta flex flex-wrap items-baseline gap-x-2">
             {operations && check.check.kind !== "no-answer" ? (
-              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact /></Link>
+              <Link to={operations} className="money-link"><CheckWord check={check.check} compact /></Link>
             ) : (
               <CheckWord check={check.check} compact retry={check.retry} />
             )}
@@ -300,7 +289,7 @@ export function MoneyStrip({ stats, pageLabel, periodKey, check }: {
         <div className="stat">
           <p className="stat-label">Платящие фаны</p>
           <p className="stat-value">{h.state === "exact" ? shown(h.payingFans?.value) : "—"}</p>
-          <p className="stat-meta stats-meta-quiet">
+          <p className="stat-meta">
             {h.state !== "exact"
               ? summaryReason(h.state)
               : h.newPayingFans?.value != null ? `из них новых — ${formatCount(h.newPayingFans.value)}` : null}
@@ -317,7 +306,7 @@ export function MoneyStrip({ stats, pageLabel, periodKey, check }: {
           <p className="stat-meta"><KpiDelta kpi={h.netFollows} /></p>
         </div>
       </div>
-    </section>
+    </Section>
   );
 }
 
@@ -343,13 +332,13 @@ function ConversionStrip({ stats, money }: {
     ? (Number(perDelta) / Math.abs(Number(per.previous))) * 100
     : null;
   return (
-    <section className="card stats-conversions" aria-label="Конверсии и чек">
-      <h2 className="card-title">Конверсии и чек</h2>
+    <section className="ui-card stats-conversions" aria-label="Конверсии и чек">
+      <h2 className="ui-card__title">Конверсии и чек</h2>
       <div className="stats-rates">
         <div className="stat">
           <p className="stat-label">Визит → фоллоу</p>
           <p className="stat-value">{percentOrDash(c.visitToFollow)}</p>
-          <p className="stat-meta stats-meta-quiet">
+          <p className="stat-meta">
             {c.follows !== null && c.visits !== null
               ? <Parts parts={[`${formatCount(c.follows)} ${ruPlural(c.follows, "фоллов", "фоллова", "фолловов")}`, `из ${formatCount(c.visits)} ${ruPlural(c.visits, "визита", "визитов", "визитов")}`]} />
               : c.visits === null || c.visits === 0 ? "визитов профиля нет" : "данных о фолловах нет"}
@@ -358,7 +347,7 @@ function ConversionStrip({ stats, money }: {
         <div className="stat">
           <p className="stat-label">Фоллоу → подписка</p>
           <p className="stat-value">{percentOrDash(c.followToSubscription)}</p>
-          <p className="stat-meta stats-meta-quiet">
+          <p className="stat-meta">
             {c.subscriptionsNew !== null
               ? `${formatCount(c.subscriptionsNew)} ${ruPlural(c.subscriptionsNew, "новая подписка", "новые подписки", "новых подписок")}`
               : "данных о подписках нет"}
@@ -369,17 +358,17 @@ function ConversionStrip({ stats, money }: {
           <p className="stat-value">{per.value === null ? "—" : formatMills(per.value)}</p>
           {per.reason === null ? (
             <>
-              <p className="stat-meta"><MoneyDelta mills={perDelta} pct={perPct} /></p>
-              {per.newShare !== null && <p className="stat-meta stats-meta-quiet">из них новых{"\u00a0"}{formatPercent(per.newShare)}</p>}
+              <p className="stat-meta"><Delta mills={perDelta} pct={perPct} /></p>
+              {per.newShare !== null && <p className="stat-meta">из них новых{"\u00a0"}{formatPercent(per.newShare)}</p>}
             </>
           ) : (
-            <p className="stat-meta stats-meta-quiet">{per.reason}</p>
+            <p className="stat-meta">{per.reason}</p>
           )}
         </div>
         <div className="stat">
           <p className="stat-label">Средний чек</p>
           <p className="stat-value">{c.averageCheck === null ? "—" : formatMills(c.averageCheck)}</p>
-          <p className="stat-meta stats-meta-quiet">
+          <p className="stat-meta">
             {c.purchases !== null && c.purchases > 0
               ? <Parts parts={["до возвратов", `${formatCount(c.purchases)} ${ruPlural(c.purchases, "покупка", "покупки", "покупок")}`]} />
               : "покупок нет"}
@@ -454,7 +443,6 @@ function ViewsPanel({ stats, pageLabel, periodText, metric }: {
   const description = `Доля For You ${share === null ? "—" : formatPercent(share)} · Средний досмотр ${watch === null ? "—" : formatPercent(watch)}`;
   return (
     <StatsCard
-      wide
       id="stats-views"
       title={title}
       description={description}
@@ -471,7 +459,7 @@ function ViewsPanel({ stats, pageLabel, periodText, metric }: {
       )}
     >
       {stats.views.length === 0 ? (
-        <StatsEmpty>На {pageLabel} за {periodText} Fansly не прислал просмотров.</StatsEmpty>
+        <EmptyState title={`На ${pageLabel} за ${periodText} Fansly не прислал просмотров.`} />
       ) : uniques !== null ? (
         <ChartBody
           chart={<DayChart fromZero rows={uniques.rows} series={uniques.lines} height={300} note={dayNote} unfinished={dayUnfinished} />}
@@ -577,7 +565,7 @@ function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorStats; p
       )}
     >
       {stats.profile.length === 0 ? (
-        <StatsEmpty>На {pageLabel} за {periodText} Fansly не прислал визитов.</StatsEmpty>
+        <EmptyState title={`На ${pageLabel} за ${periodText} Fansly не прислал визитов.`} />
       ) : uniques !== null ? (
         <ChartBody
           chart={<DayChart fromZero rows={uniques.rows} series={uniques.lines} note={dayNote} unfinished={dayUnfinished} />}
@@ -662,7 +650,7 @@ export function FollowersPanel({ stats, pageLabel, periodText }: { stats: Creato
       )}
     >
       {measure === "follows" ? (
-        stats.follows.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} никто не пришёл и не ушёл.</StatsEmpty> : (
+        stats.follows.length === 0 ? <EmptyState title={`На ${pageLabel} за ${periodText} никто не пришёл и не ушёл.`} /> : (
           <ChartBody
             chart={<PartsBars rows={follows.rows} series={FOLLOW_SERIES} totalLabel={null} mode={follows.mode} abs note={followNote} />}
             rows={follows.rows}
@@ -680,7 +668,7 @@ export function FollowersPanel({ stats, pageLabel, periodText }: { stats: Creato
           />
         )
       ) : lastValue === null ? (
-        <StatsEmpty>На {pageLabel} за {periodText} число {measure === "subscribers" ? "подписчиков" : "фолловеров"} ещё не собрано.</StatsEmpty>
+        <EmptyState title={`На ${pageLabel} за ${periodText} число ${measure === "subscribers" ? "подписчиков" : "фолловеров"} ещё не собрано.`} />
       ) : (
         <ChartBody
           chart={<DayChart rows={levelRows} series={[levelSeries]} unfinished={dayUnfinished} />}
@@ -717,7 +705,7 @@ export function SubscriptionsPanel({ stats, pageLabel, periodText }: { stats: Cr
   }, [days, stats]);
   return (
     <StatsCard id="stats-subscriptions" title="Подписки" description="Новые и продлённые вверх, истёкшие и отменённые вниз.">
-      {stats.subscriptions.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} подписки не менялись.</StatsEmpty> : (
+      {stats.subscriptions.length === 0 ? <EmptyState title={`На ${pageLabel} за ${periodText} подписки не менялись.`} /> : (
         <ChartBody
           chart={<PartsBars rows={bars.rows} series={SUBSCRIPTION_SERIES} totalLabel={null} mode={bars.mode} abs />}
           rows={bars.rows}
@@ -734,8 +722,8 @@ export function SubscriptionsPanel({ stats, pageLabel, periodText }: { stats: Cr
 
 /** «+12», «−3», «0»; up is the up colour. */
 function SignedCount({ value }: { value: number | null }) {
-  if (value === null) return <span className="muted">—</span>;
-  return <span className={value > 0 ? "delta-up" : value < 0 ? "delta-down" : undefined}>{formatSignedCount(value)}</span>;
+  if (value === null) return <span className="ui-table__muted">—</span>;
+  return <span className={value > 0 ? "ui-delta--better" : value < 0 ? "ui-delta--worse" : undefined}>{formatSignedCount(value)}</span>;
 }
 
 /**
@@ -760,19 +748,19 @@ export function TiersPanel({ stats, pageLabel, periodText }: { stats: CreatorSta
         ? `${lead} Фан может быть на нескольких уровнях: сумма по уровням (${formatCount(tiers.levelsSum!)}) не равна числу подписчиков страницы (${formatCount(subscribers!)}).`
         : lead}
     >
-      {tiers.rows.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} уровней подписки нет.</StatsEmpty> : (
-        <div className="table-wrap">
-          <table className="data-table stats-tiers-table">
+      {tiers.rows.length === 0 ? <EmptyState title={`На ${pageLabel} за ${periodText} уровней подписки нет.`} /> : (
+        <div className="ui-table-wrap">
+          <table className="ui-table stats-tiers-table">
             <thead>
               <tr>
                 <th scope="col">Уровень</th>
                 <th scope="col" className="stats-bar-col-sm"><span className="sr-only">Доля полосой</span></th>
-                <th scope="col" className="num">{tiers.day === null ? "Подписчиков" : `Подписчиков на ${formatStatsDay(tiers.day)}`}</th>
-                <th scope="col" className="num">За период</th>
-                <th scope="col" className="num">Новые</th>
-                <th scope="col" className="num stats-col-wide">Продлённые</th>
-                <th scope="col" className="num stats-col-wide">Истёкшие</th>
-                <th scope="col" className="num stats-col-wide">Отменённые</th>
+                <th scope="col" className="ui-table__num">{tiers.day === null ? "Подписчиков" : `Подписчиков на ${formatStatsDay(tiers.day)}`}</th>
+                <th scope="col" className="ui-table__num">За период</th>
+                <th scope="col" className="ui-table__num">Новые</th>
+                <th scope="col" className="ui-table__num stats-col-wide">Продлённые</th>
+                <th scope="col" className="ui-table__num stats-col-wide">Истёкшие</th>
+                <th scope="col" className="ui-table__num stats-col-wide">Отменённые</th>
               </tr>
             </thead>
             <tbody>
@@ -782,23 +770,23 @@ export function TiersPanel({ stats, pageLabel, periodText }: { stats: CreatorSta
                     <span className="stats-type">
                       <span className="stats-swatch" style={{ background: row.color }} aria-hidden="true" />
                       <span className="stats-tier-name">
-                        {row.name ?? <span className="muted">Уровень без названия</span>}
+                        {row.name ?? <span className="ui-table__muted">Уровень без названия</span>}
                         {row.active === false && <span className="stats-cell-sub">выключен</span>}
                       </span>
                     </span>
                   </td>
                   <td className="stats-bar-col-sm"><ShareBar value={row.count ?? 0} max={max} color={row.color} /></td>
-                  <td className="num">
+                  <td className="ui-table__num">
                     {count(row.count)}
                     {row.count !== null && row.countDay !== null && tiers.day !== null && row.countDay !== tiers.day && (
                       <span className="stats-cell-sub">на {formatStatsDay(row.countDay)}</span>
                     )}
                   </td>
-                  <td className="num"><SignedCount value={row.change} /></td>
-                  <td className="num">{count(row.subscriptionsNew)}</td>
-                  <td className="num stats-col-wide">{count(row.subscriptionsRenewed)}</td>
-                  <td className="num stats-col-wide">{count(row.subscriptionsExpired)}</td>
-                  <td className="num stats-col-wide">{count(row.subscriptionsCancelled)}</td>
+                  <td className="ui-table__num"><SignedCount value={row.change} /></td>
+                  <td className="ui-table__num">{count(row.subscriptionsNew)}</td>
+                  <td className="ui-table__num stats-col-wide">{count(row.subscriptionsRenewed)}</td>
+                  <td className="ui-table__num stats-col-wide">{count(row.subscriptionsExpired)}</td>
+                  <td className="ui-table__num stats-col-wide">{count(row.subscriptionsCancelled)}</td>
                 </tr>
               ))}
             </tbody>
@@ -826,7 +814,7 @@ export function EngagementPanel({ stats, pageLabel, periodText }: { stats: Creat
   );
   return (
     <StatsCard id="stats-engagement" title="Вовлечённость" description="Лайки медиа и постов, комментарии за день.">
-      {stats.engagement.length === 0 ? <StatsEmpty>На {pageLabel} за {periodText} данных о вовлечённости нет.</StatsEmpty> : (
+      {stats.engagement.length === 0 ? <EmptyState title={`На ${pageLabel} за ${periodText} данных о вовлечённости нет.`} /> : (
         <ChartBody
           chart={<DayChart fromZero rows={rows} series={ENGAGEMENT_SERIES} note={dayNote} unfinished={dayUnfinished} />}
           rows={rows}
@@ -898,10 +886,9 @@ export function LastHoursPanel({ stats, pageLabel }: {
       )}
     >
       {money !== null ? (
-        money.rows.length === 0 ? <StatsEmpty>Почасового дохода для {pageLabel} пока нет.</StatsEmpty> : (
-          <div className="card-body">
+        money.rows.length === 0 ? <EmptyState title={`Почасового дохода для ${pageLabel} пока нет.`} /> : (
+          <div className="ui-card__body">
             <StackedBarChart
-              title=""
               data={barRows(money.rows)}
               xKey="bucketStart"
               series={moneySeries}
@@ -915,7 +902,7 @@ export function LastHoursPanel({ stats, pageLabel }: {
               unfinished={text.unfinished}
               height={240}
             />
-            <div className="stats-chart-table">
+            <div className="mt-3">
               <ChartTable
                 caption="Доход по часам"
                 rows={money.rows}
@@ -949,7 +936,7 @@ export function LastHoursPanel({ stats, pageLabel }: {
             </div>
           </div>
         )
-      ) : rows.length === 0 ? <StatsEmpty>Почасовых данных для {pageLabel} пока нет.</StatsEmpty> : (
+      ) : rows.length === 0 ? <EmptyState title={`Почасовых данных для ${pageLabel} пока нет.`} /> : (
         <ChartBody
           chart={<PartsBars rows={rows} series={series} mode={HOUR_MODE} height={240} />}
           rows={rows}

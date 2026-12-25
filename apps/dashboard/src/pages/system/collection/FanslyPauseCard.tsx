@@ -1,10 +1,11 @@
 import { FANSLY_PAUSE_MIN_MS } from "@agency_hub_core/shared";
 import { Link } from "react-router";
 import { useAdminConfig } from "@/api/adminConfig";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { Card, Skeleton } from "@agency_hub_core/ui";
 import { formatCount } from "@agency_hub_core/look/format";
 import { ConfigEditor } from "@/pages/settings/ConfigurationEditors";
 import { RunningCell } from "@/pages/settings/ConfigurationTab";
+import { ReadFailed } from "../shared.js";
 
 const KEY = "fanslyDefaultDelayMs";
 
@@ -17,27 +18,23 @@ export function FanslyPauseCard({ filteredPage }: { filteredPage: string | null 
   const config = useAdminConfig();
   const item = config.data?.subsystems.flatMap((subsystem) => subsystem.items).find((entry) => entry.key === KEY);
   return (
-    <section id={`config-${KEY}`} tabIndex={-1} className="card" aria-labelledby="fansly-pause-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="fansly-pause-title" className="card-title">Пауза между запросами Fansly</h2>
-          <p className="card-description">
-            Одна настройка для всех страниц Fansly: наименьшая пауза между двумя запросами одной страницы.
-            {filteredPage && <> Фильтр {filteredPage} на неё не влияет.</>}
-          </p>
-        </div>
-      </div>
-      <div className="card-body sys-pause">
-        {config.isLoading && !config.data ? (
-          <Skeleton width={320} />
-        ) : !item ? (
-          <div className="sys-pause-missing">
-            <span>Hub не ответил.</span>
-            <button type="button" className="btn btn-sm" onClick={() => void config.refetch()}>Повторить</button>
-          </div>
+    <Card
+      id={`config-${KEY}`}
+      tabIndex={-1}
+      title="Пауза между запросами Fansly"
+      description={(
+        <>
+          Одна настройка для всех страниц Fansly: наименьшая пауза между двумя запросами одной страницы.
+          {filteredPage && <> Фильтр {filteredPage} на неё не влияет.</>}
+        </>
+      )}
+    >
+      <div className="grid gap-4">
+        {!item ? (
+          config.isLoading ? <Skeleton width={320} /> : <ReadFailed onRetry={config.refetch}>Hub не ответил.</ReadFailed>
         ) : (
           <div className="sys-pause-grid">
-            <div className="sys-pause-now">
+            <div className="grid max-w-[520px] gap-1">
               <span className="text-ink-2">Сейчас</span>
               <span className="sys-pause-value">
                 {!item.drift && item.running.length > 0 && item.running.every((entry) => entry.state !== "unknown") && typeof item.running[0]?.value === "number"
@@ -49,13 +46,11 @@ export function FanslyPauseCard({ filteredPage }: { filteredPage: string | null 
                 К каждой паузе добавляется случайная надбавка от 0 до 20 %.
               </p>
             </div>
-            <div className="sys-pause-editor">
-              <ConfigEditor item={item} />
-            </div>
+            <ConfigEditor item={item} />
           </div>
         )}
-        <Link to={`/system/dev#config-${KEY}`} className="link sys-pause-all">Все параметры</Link>
+        <Link to={`/system/dev#config-${KEY}`} className="ui-link justify-self-start text-14">Все параметры</Link>
       </div>
-    </section>
+    </Card>
   );
 }

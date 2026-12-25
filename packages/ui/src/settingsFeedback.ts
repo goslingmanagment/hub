@@ -31,7 +31,6 @@ export function toastError(text: string): void {
   toast.error(text, {
     duration: Number.POSITIVE_INFINITY,
     action: { label: "Закрыть", onClick: () => undefined },
-    classNames: { actionButton: "btn btn-sm" },
   });
 }
 

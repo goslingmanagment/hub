@@ -19,7 +19,7 @@ export const PAGE_LABEL_KEYS: readonly { key: string; name: string }[] = [
   { key: "chatExtensionHostBindings", name: CONFIG_COPY_RU.chatExtensionHostBindings?.title ?? "Привязка аккаунтов расширения" },
 ];
 
-export interface PageLabelUse {
+interface PageLabelUse {
   key: string;
   name: string;
   to: string;
@@ -36,7 +36,7 @@ function jsonNames(value: unknown, label: string): boolean {
 }
 
 /** Whether a stored value names the page: a list item exactly, a JSON key or value, or the whole string. */
-export function valueNamesPage(raw: string, label: string): boolean {
+function valueNamesPage(raw: string, label: string): boolean {
   const text = raw.trim();
   if (text.startsWith("{") || text.startsWith("[")) {
     try {

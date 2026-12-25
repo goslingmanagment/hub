@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Checkbox, Field, Select, TextInput } from "@agency_hub_core/ui";
 import { applyOfapiKeyScope, readOfapiKeyScope } from "@/api/ofapiVendor";
 
 const capabilities = ["reads", "commands", "webhooks", "exports", "uploads", "links", "vault"] as const;
@@ -32,18 +33,12 @@ export function KeyScopeCard({ blocked }: { blocked: string | null }) {
     <div className="sys-stack-16">
       <div className="sys-row-between">
         <p className="text-ink-2">Какие операции разрешены текущему ключу, по вашей декларации.</p>
-        <button
-          type="button"
-          className="btn"
-          disabled={pending || blocked !== null}
-          title={blocked ?? undefined}
-          onClick={() => void run(async () => {
-            const value = await readOfapiKeyScope(); setScope(value); setSelected(value.capabilities ?? []);
-            setKnown(value.capabilities !== null); setAccounts(value.accountIds?.join(", ") ?? ""); setVisibility(value.visibility);
-          })}
-        >
+        <Button disabled={pending || blocked !== null} title={blocked ?? undefined} onClick={() => void run(async () => {
+          const value = await readOfapiKeyScope(); setScope(value); setSelected(value.capabilities ?? []);
+          setKnown(value.capabilities !== null); setAccounts(value.accountIds?.join(", ") ?? ""); setVisibility(value.visibility);
+        })}>
           Прочитать права ключа
-        </button>
+        </Button>
       </div>
       {scope && (
         <form
@@ -62,31 +57,35 @@ export function KeyScopeCard({ blocked }: { blocked: string | null }) {
             Это локальная декларация ограничений. Выдайте права в консоли OnlyFans API, затем отразите их здесь. Hub не меняет ключ у
             OnlyFans API и не проверяет права на запись пробной отправкой.
           </p>
-          <label className="sys-check"><input type="checkbox" checked={known} onChange={(e) => setKnown(e.target.checked)} /><span>Набор разрешённых операций известен</span></label>
-          <fieldset disabled={!known || pending} className="sys-inline-checks">
+          <Checkbox label="Набор разрешённых операций известен" checked={known} onChange={setKnown} />
+          <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
             <legend className="sr-only">Разрешённые операции</legend>
             {capabilities.map((value) => (
-              <label key={value} className="sys-check">
-                <input type="checkbox" checked={selected.includes(value)} onChange={(e) => setSelected(e.target.checked ? [...selected, value] : selected.filter((item) => item !== value))} />
-                <span>{capabilityLabels[value]}</span>
-              </label>
+              <Checkbox
+                key={value}
+                label={capabilityLabels[value]}
+                checked={selected.includes(value)}
+                disabled={!known || pending}
+                onChange={(on) => setSelected(on ? [...selected, value] : selected.filter((item) => item !== value))}
+              />
             ))}
           </fieldset>
-          <label className="block sys-measure">
-            <span className="field-label">ID доступных аккаунтов через запятую</span>
-            <input className="input" value={accounts} onChange={(e) => setAccounts(e.target.value)} />
-            <span className="field-hint block">Пусто: ограничение не задано.</span>
-          </label>
-          <label className="block sys-measure">
-            <span className="field-label">Область отчётов</span>
-            <select className="select" value={visibility} onChange={(e) => setVisibility(e.target.value as Scope["visibility"])}>
-              <option value="unknown">Неизвестна</option>
-              <option value="declared_restricted">Ограниченные аккаунты</option>
-              <option value="declared_team">Вся команда: подтверждено владельцем</option>
-            </select>
-          </label>
+          <Field className="sys-measure" label="ID доступных аккаунтов через запятую" hint="Пусто: ограничение не задано.">
+            {(control) => <TextInput {...control} value={accounts} onChange={(e) => setAccounts(e.target.value)} />}
+          </Field>
+          <Field className="sys-measure" label="Область отчётов">
+            {(control) => (
+              <Select {...control} value={visibility} onChange={(e) => setVisibility(e.target.value as Scope["visibility"])}>
+                <option value="unknown">Неизвестна</option>
+                <option value="declared_restricted">Ограниченные аккаунты</option>
+                <option value="declared_team">Вся команда: подтверждено владельцем</option>
+              </Select>
+            )}
+          </Field>
           <div>
-            <button className="btn btn-primary" disabled={pending || blocked !== null} title={blocked ?? undefined} type="submit">Сохранить ограничения для этого ключа</button>
+            <Button variant="primary" disabled={pending || blocked !== null} title={blocked ?? undefined} type="submit">
+              Сохранить ограничения для этого ключа
+            </Button>
           </div>
         </form>
       )}

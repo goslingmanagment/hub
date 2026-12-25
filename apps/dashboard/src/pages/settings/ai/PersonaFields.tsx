@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useBlocker } from "react-router";
-import { Field } from "@/components/shared/Field";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { Button, Card, Confirm, cx, Field, Textarea, TextInput } from "@agency_hub_core/ui";
 import { formatCount } from "@agency_hub_core/look/format";
 
-export const SYSTEM_BLOCK_MAX = 50_000;
+const SYSTEM_BLOCK_MAX = 50_000;
 export const DISPLAY_NAME_MAX = 120;
 /** The same rule the hub checks a new persona's key against. */
 export const PERSONA_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
@@ -48,52 +47,60 @@ export function PersonaFields({
   const textError = touched && !/\S/.test(systemBlock) ? "Инструкция не может быть пустой." : undefined;
 
   return (
-    <div className={`persona-form hub-persona-form ${wide ? "is-wide" : ""}`}>
-      <div className="card card-body hub-persona-name">
+    <div className={cx("hub-persona-form", wide && "is-wide")}>
+      <Card className="hub-persona-name">
         <Field label="Название" hint="Его видят чаттеры, когда выбирают персону." error={nameError}>
-          <input
-            value={displayName}
-            maxLength={DISPLAY_NAME_MAX}
-            readOnly={readOnly}
-            aria-invalid={nameError !== undefined}
-            onChange={(event) => onDisplayNameChange(event.target.value)}
-            placeholder="например, Мия: нежная и игривая"
-            className="input"
-          />
+          {(control) => (
+            <TextInput
+              {...control}
+              value={displayName}
+              maxLength={DISPLAY_NAME_MAX}
+              readOnly={readOnly}
+              onChange={(event) => onDisplayNameChange(event.target.value)}
+              placeholder="например, Мия: нежная и игривая"
+            />
+          )}
         </Field>
         {between}
-      </div>
-      <div className="card card-body hub-persona-text">
-        <div className="hub-editor-head">
-          <label htmlFor="persona-system-block" className="field-label">Инструкция для ИИ</label>
-          <button type="button" className="btn btn-ghost btn-sm" ref={expand} aria-controls="persona-system-block" aria-pressed={wide} onClick={toggle}>
-            {wide ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
+      </Card>
+      <Card className="hub-persona-text">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="persona-system-block" className="ui-field__label text-16 font-semibold">Инструкция для ИИ</label>
+          <Button
+            ref={expand}
+            variant="ghost"
+            size="sm"
+            icon={wide ? Minimize2 : Maximize2}
+            aria-controls="persona-system-block"
+            aria-pressed={wide}
+            onClick={toggle}
+          >
             {wide ? "Свернуть" : "Развернуть"}
-          </button>
+          </Button>
         </div>
-        <textarea
-          id="persona-system-block"
+        <Textarea
           ref={editor}
+          id="persona-system-block"
+          className="persona-textarea"
+          value={systemBlock}
+          maxLength={SYSTEM_BLOCK_MAX}
+          readOnly={readOnly}
+          aria-invalid={textError !== undefined}
+          placeholder="Кто она, как пишет, о чём говорит и чего избегает…"
+          onChange={(event) => onSystemBlockChange(event.target.value)}
           onKeyDown={(event) => {
             if (wide && event.key === "Escape" && !event.nativeEvent.isComposing) {
               event.preventDefault();
               toggle();
             }
           }}
-          value={systemBlock}
-          maxLength={SYSTEM_BLOCK_MAX}
-          readOnly={readOnly}
-          aria-invalid={textError !== undefined}
-          onChange={(event) => onSystemBlockChange(event.target.value)}
-          placeholder="Кто она, как пишет, о чём говорит и чего избегает…"
-          className="textarea persona-textarea"
         />
-        <div className="persona-counter">
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-13 text-ink-3">
           <span>Характер, манера речи и ограничения персоны.</span>
           <span className="tabular-nums">{formatCount(systemBlock.length)} из {formatCount(SYSTEM_BLOCK_MAX)} знаков</span>
         </div>
-        {textError && <p className="field-error" role="alert">{textError}</p>}
-      </div>
+        {textError && <p className="ui-field__error" role="alert">{textError}</p>}
+      </Card>
     </div>
   );
 }
@@ -117,13 +124,11 @@ export function useLeaveGuard(dirty: boolean, name: string): ReactNode {
 
   if (blocker.state !== "blocked") return null;
   return (
-    <ConfirmModal
+    <Confirm
       title="Уйти без сохранения?"
       message={`Правки персоны «${name}» не сохранены. Если уйти, они пропадут.`}
       cancelLabel="Остаться"
       confirmLabel="Уйти без сохранения"
-      tone="danger"
-      initialFocus="cancel"
       isPending={false}
       onConfirm={() => blocker.proceed()}
       onClose={() => blocker.reset()}

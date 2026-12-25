@@ -1,7 +1,5 @@
 import type { SyncDiagnosis } from "@agency_hub_core/contracts";
-import { Link } from "react-router";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Disclosure, LinkButton, Notice } from "@agency_hub_core/ui";
 import { getDiagnosisHeadline } from "@/pages/settings/sync/syncBlockDisplay";
 
 const HEADLINES: Readonly<Record<string, string>> = {
@@ -13,10 +11,10 @@ export function SyncDiagnosisHeadline({ diagnosis }: { diagnosis: SyncDiagnosis 
   return (
     <Notice
       tone={diagnosis.severity === "warning" ? "warning" : "danger"}
-      action={<Link to="/system/onlyfans-api" className="btn btn-sm">Что делать</Link>}
+      action={<LinkButton size="sm" to="/system/onlyfans-api">Что делать</LinkButton>}
     >
       {HEADLINES[diagnosis.code] ?? getDiagnosisHeadline(diagnosis)}.
-      <Disclosure label="Подробнее"><p lang="en">{diagnosis.detail}</p></Disclosure>
+      <Disclosure summary="Подробнее"><p lang="en">{diagnosis.detail}</p></Disclosure>
     </Notice>
   );
 }

@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
-import { FindField } from "@/components/ui/FindField";
 import { datesFor } from "./report";
+import { IconButton, SearchInput, Tabs } from "@agency_hub_core/ui";
 import type { Account, Navigation } from "./directory";
 
 const DURATIONS = [
@@ -42,17 +42,14 @@ export function Period({ period, floor }: {
   const duration = DURATIONS.find((one) => one.value === preset)?.label ?? (span === 1 ? "1 день" : span + " дней");
   return (
     <div className="tf-toolbar">
-      <div className="tf-views" role="group" aria-label="Отчёты страницы">
-        {views.map(([key, title]) => (
-          <button type="button" key={key} aria-pressed={key === view}
-            onClick={() => {
-              if (key !== view) update({ ...clearFilters, view: key === "sources" ? null : key });
-            }}>{title}</button>
-        ))}
-      </div>
+      <Tabs label="Отчёты страницы" items={views.map(([key, label]) => ({
+        label, current: key === view, onSelect: () => {
+          if (key !== view) update({ ...clearFilters, view: key === "sources" ? null : key });
+        },
+      }))} />
       <div className="tf-dates">
-        <button type="button" aria-label="Предыдущий период" disabled={offset >= max || (!!floor && previous < floor)}
-          onClick={() => range(span, offset + 1)}><ChevronLeft size={16} /></button>
+        <IconButton size="sm" icon={ChevronLeft} label="Предыдущий период" disabled={offset >= max || (!!floor && previous < floor)}
+          onClick={() => range(span, offset + 1)} />
         <label title={utc ? "По времени UTC" : "По московскому времени"}>
           <b>{duration}</b><span>{dates.range}</span><ChevronDown size={14} aria-hidden />
           <select aria-label="Период трафика" value={preset} onChange={(event) => {
@@ -64,8 +61,8 @@ export function Period({ period, floor }: {
             {DURATIONS.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
           </select>
         </label>
-        <button type="button" aria-label="Следующий период" disabled={!offset}
-          onClick={() => range(span, offset - 1)}><ChevronRight size={16} /></button>
+        <IconButton size="sm" icon={ChevronRight} label="Следующий период" disabled={!offset}
+          onClick={() => range(span, offset - 1)} />
       </div>
     </div>
   );
@@ -75,5 +72,5 @@ export function Search({ initial, label, onChange }: { initial: string; label: s
   const [value, setValue] = useState(initial);
   const [prev, setPrev] = useState(initial);
   if (initial !== prev) { setPrev(initial); setValue(initial); }
-  return <FindField label={label} value={value} onChange={(text) => { setValue(text); onChange(text); }} />;
+  return <SearchInput placeholder={label} value={value} onChange={(text) => { setValue(text); onChange(text); }} />;
 }

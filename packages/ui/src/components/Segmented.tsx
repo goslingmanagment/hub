@@ -32,7 +32,7 @@ export function Segmented<V extends string | number>({ options, value, onChange,
   /** What the group chooses, for a screen reader: «Какие чаты». */
   label: string;
   size?: "sm" | "md";
-  className?: string;
+  className?: string | undefined;
 }) {
   const track = useRef<HTMLDivElement>(null);
   useGlide(track);

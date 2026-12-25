@@ -1,9 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, ExternalLink, Lock } from "lucide-react";
+import { CheckCircle2, Circle, Lock } from "lucide-react";
 import type { PageBrowserProfileResponse } from "@agency_hub_core/contracts";
 import type { PastedProxyOrder } from "@agency_hub_core/shared";
+import { Badge, Button, Card, Confirm, Disclosure, EmptyState, ErrorState, Field, LinkButton, Notice, Select, Skeleton, TextInput, type Tone } from "@agency_hub_core/ui";
 
 import {
   pageBrowserProfileScreenshotUrl,
@@ -19,43 +20,38 @@ import {
 } from "@/api/pageBrowserOnboarding";
 import { useAdminModels } from "@/api/adminPages";
 import { KernelApiError } from "@/api/sdk";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
 import { buildPageRoute } from "@/lib/navigation";
 import { ServerAdminCommand } from "@/components/shared/ServerAdminCommand";
-import { Card, Chip, LiveScreenshot, LoginForm, OpenLoginDialog, ToneChip } from "./loginParts.js";
+import { BrowserScreenLink, LiveScreenshot, LoginForm, LoginProblem, LoginWait, OpenLoginDialog, UnknownScreen } from "./loginParts.js";
 import { browserHalted, browserStatusOf, onboardingStepsOf, profileLoginViewOf, stopReasonCode, type StepState } from "./pageBrowserOnboardingView.js";
 import { ConnectSteps } from "./ConnectSteps.js";
 import { pageBrowserErrorText } from "./pageBrowserErrors.js";
-import { LoginProblem } from "./PageBrowserLoginPage.js";
 import { ProxyCheckPanel, ProxyPasteField, useProxyCheck } from "./proxyEntryParts.js";
-import { asSocks5Text, envLine, maskedLine, proxyPreviewOf } from "./proxyEntryView.js";
-import { stepProblemText, type LoginView } from "./pageBrowserLoginView.js";
+import { asSocks5Text, envLine, maskedLine, pastedProxyOf, proxyPreviewOf } from "./proxyEntryView.js";
+import { loginChipOf, stepProblemText, type LoginView } from "./pageBrowserLoginView.js";
 
 // A new page connected through its own server browser (Project Browser plan
 // §3.2 «Подключение новой страницы через браузер»; PR 16): the profile that
 // `deploy-page-browser.sh add-profile` made from the owner's draft, its
 // proxy (given in the draft; checked again or replaced here in one pasted
-// field — owner decision 2026-10-15), the exit IP its browser checks itself, the owner's login through PR 15's form, the account
-// read through the browser, the page created and bound. What is typed — the
-// proxy's password, the login, the password, the code — goes straight to
-// the API and is kept nowhere here.
+// field — owner decision 2026-10-15), the exit IP its browser checks itself,
+// the owner's login through PR 15's form, the account read through the
+// browser, the page created and bound. What is typed — the proxy's password,
+// the login, the password, the code — goes straight to the API and is kept
+// nowhere here.
 
-const errorText = (error: unknown) => pageBrowserErrorText(error);
-
-/** A step's card title: a check, a ring or a lock, then the words; the number is on the strip. */
-function StepTitle({ title, state }: { n?: number; title: string; state: StepState }) {
-  const icon = state === "done"
-    ? <CheckCircle2 size={18} aria-hidden />
-    : state === "locked" ? <Lock size={16} aria-hidden /> : <Circle size={18} aria-hidden />;
+/** A step's card: a check, a ring or a lock before its name; its number is on the strip above. */
+function StepCard({ title, state, chip, children }: { title: string; state: StepState; chip?: { label: string; tone: Tone } | undefined; children: ReactNode }) {
+  const Icon = state === "done" ? CheckCircle2 : state === "locked" ? Lock : Circle;
   return (
-    <span className={`step-title step-title-${state}`} data-step-state={state}>
-      {icon}
-      <span>{title}</span>
-    </span>
+    <Card
+      className={`step-card step-card-${state}`}
+      title={<><Icon size={state === "locked" ? 16 : 18} aria-hidden /> {title}</>}
+      actions={chip && <Badge tone={chip.tone}>{chip.label}</Badge>}
+    >
+      {children}
+    </Card>
   );
 }
 
@@ -76,7 +72,7 @@ function ProxyStep({ data, state, onExitIp }: { data: PageBrowserProfileResponse
   const ready = preview.kind === "parsed" && preview.problem === null && checkId !== null;
   const runCheck = () => {
     const source = pasting
-      ? (preview.kind === "parsed" ? { kind: "text" as const, proxy: { text, ...(order === null ? {} : { order }) } } : null)
+      ? (preview.kind === "parsed" ? { kind: "text" as const, proxy: pastedProxyOf(text, order) } : null)
       : { kind: "profile" as const, profileId: data.profile.profileId };
     if (source === null) return;
     void check.run(source).then((answer) => onExitIp(answer?.ok === true && answer.exit !== null ? answer.exit.ip : null));
@@ -86,13 +82,13 @@ function ProxyStep({ data, state, onExitIp }: { data: PageBrowserProfileResponse
     if (!ready || pending || checkId === null) return;
     setPending(true);
     setProblem(null);
-    const proxy = { text, ...(order === null ? {} : { order }) };
+    const proxy = pastedProxyOf(text, order);
     // The proxy's password leaves the field at once: it goes to the API, and
     // nothing keeps it after (no query cache).
     setText("");
     setOrder(null);
     sendPageBrowserProfileProxy(qc, data.profile.profileId, proxy, checkId)
-      .then(() => { setReplacing(false); check.reset(); }, (error: unknown) => setProblem(errorText(error)))
+      .then(() => { setReplacing(false); check.reset(); }, (error: unknown) => setProblem(pageBrowserErrorText(error)))
       .finally(() => setPending(false));
   };
   // First the check, then the save: the address it connected to is the one kept.
@@ -111,35 +107,39 @@ function ProxyStep({ data, state, onExitIp }: { data: PageBrowserProfileResponse
     />
   );
   return (
-    <Card title={<StepTitle n={1} title="Прокси" state={state} />} muted={state === "locked"}>
-      {data.proxy !== null && (
-        <p className="connect-env" data-proxy-saved>
-          <span className="font-mono">{data.proxy.masked !== null ? maskedLine(data.proxy.masked) : data.proxy.url}</span>
-        </p>
-      )}
-      {data.socksEndpoint !== null && (
-        <p className="field-hint">Браузер создан для SOCKS5 <span className="font-mono">{data.socksEndpoint}</span>: другую прокси он не пропустит.</p>
-      )}
-      {data.env !== null && (
-        <p className="field-hint">Окружение браузера: {envLine(data.env)}</p>
-      )}
-      {pasting && (
-        <form onSubmit={submit} className="connect-fields connect-step-body" autoComplete="off">
-          <ProxyPasteField id="pb-proxy" label={data.proxy === null ? "Прокси этой страницы" : "Новая прокси: тот же SOCKS5, другой логин или пароль"} text={text} onText={(value) => { setText(value); check.reset(); }} order={order} onOrder={setOrder} disabled={pending} />
+    <StepCard title="Прокси" state={state}>
+      <div className="space-y-1">
+        {data.proxy !== null && (
+          <p className="connect-env font-mono">{data.proxy.masked !== null ? maskedLine(data.proxy.masked) : data.proxy.url}</p>
+        )}
+        {data.socksEndpoint !== null && (
+          <p className="ui-field__hint">Браузер создан для SOCKS5 <span className="font-mono">{data.socksEndpoint}</span>: другую прокси он не пропустит.</p>
+        )}
+        {data.env !== null && <p className="ui-field__hint">Окружение браузера: {envLine(data.env)}</p>}
+      </div>
+      {pasting ? (
+        <form onSubmit={submit} autoComplete="off">
+          <ProxyPasteField
+            label={data.proxy === null ? "Прокси этой страницы" : "Новая прокси: тот же SOCKS5, другой логин или пароль"}
+            text={text}
+            onText={(value) => { setText(value); check.reset(); }}
+            order={order}
+            onOrder={setOrder}
+            disabled={pending}
+          />
           {checkPanel}
           <div className="connect-actions">
-            <button type="submit" className="btn btn-primary" disabled={!ready || pending}>{pending ? <><Spinner /> Сохраняем…</> : "Сохранить"}</button>
-            {data.proxy !== null && <button type="button" className="btn" onClick={() => { setReplacing(false); setText(""); check.reset(); }}>Отмена</button>}
-            {checkId === null && preview.kind === "parsed" && <span className="field-hint">Сохранить можно после успешной проверки этой прокси</span>}
+            <Button variant="primary" type="submit" loading={pending} disabled={!ready}>{pending ? "Сохраняем…" : "Сохранить"}</Button>
+            {data.proxy !== null && <Button onClick={() => { setReplacing(false); setText(""); check.reset(); }}>Отмена</Button>}
+            {checkId === null && preview.kind === "parsed" && <span className="ui-field__hint">Сохранить можно после успешной проверки этой прокси</span>}
           </div>
         </form>
-      )}
-      {!pasting && <div className="connect-step-body">{checkPanel}</div>}
+      ) : checkPanel}
       {editable && data.proxy !== null && !replacing && (
-        <div className="connect-step-body"><button type="button" className="btn btn-sm" onClick={() => { setReplacing(true); check.reset(); }}>Заменить прокси</button></div>
+        <Button size="sm" className="self-start" onClick={() => { setReplacing(true); check.reset(); }}>Заменить прокси</Button>
       )}
-      {problem !== null && <p role="alert" className="field-error">{problem}</p>}
-    </Card>
+      {problem !== null && <p role="alert" className="ui-field__error">{problem}</p>}
+    </StepCard>
   );
 }
 
@@ -148,43 +148,57 @@ function PinStep({ data, state, suggested }: { data: PageBrowserProfileResponse;
   const [ip, setIp] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const status = browserStatusOf(data.profile);
+  const stopCode = stopReasonCode(data.profile);
+  const { selfTest, stopReason } = data.profile.operator;
+  const selfTestFailed = selfTest !== null && !selfTest.ok;
   const value = ip === "" ? (suggested ?? data.profile.pinnedExitIp ?? "") : ip;
   // Pinned again while the login is open too: a browser that stopped on
   // another exit IP starts again with the new pin and checks it itself.
   const editable = state !== "locked" && data.login.state !== "closing";
-  const halted = data.profile.operator.stopReason === "exit_ip_changed";
   return (
-    <Card title={<StepTitle n={3} title="Выходной IP" state={state} />} aside={<ToneChip label={status.label} tone={status.tone} />} muted={state === "locked"}>
-      <p className="login-text" data-browser-status>{status.detail}</p>
-      {(stopReasonCode(data.profile) || (data.profile.operator.selfTest && !data.profile.operator.selfTest.ok)) && (
-        <Disclosure label="Подробнее">
-          {stopReasonCode(data.profile) && <p>Код остановки: <span className="font-mono">{stopReasonCode(data.profile)}</span></p>}
-          {data.profile.operator.selfTest && !data.profile.operator.selfTest.ok && <p>Проверка при запуске: <span className="font-mono">{data.profile.operator.selfTest.failed ?? "без кода"}</span></p>}
-        </Disclosure>
-      )}
-      {data.profile.pinnedExitIp !== null && (
-        <p className="login-text">Закреплён: <span className="font-mono text-ink">{data.profile.pinnedExitIp}</span></p>
-      )}
-      {editable && (
-        <form
-          className="connect-pin"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setProblem(null);
-            pin.mutate(value.trim(), { onError: (error) => setProblem(errorText(error)), onSuccess: () => setIp("") });
-          }}
-        >
-          <input value={value} onChange={(event) => setIp(event.target.value)} placeholder="203.0.113.7" className="input font-mono" aria-label="Выходной IP" />
-          <button type="submit" className="btn" disabled={value.trim() === "" || pin.isPending}>
-            {pin.isPending ? <><Spinner /> Закрепляем…</> : data.profile.pinnedExitIp === null ? "Закрепить" : halted ? "Закрепить и перезапустить" : "Закрепить другой"}
-          </button>
-        </form>
-      )}
-      <p className="field-hint">
-        Браузер выйдет в сеть, только если сам увидит через прокси этот IP. Иначе он остановится и ничего не отправит в Fansly.
-      </p>
-      {problem !== null && <p role="alert" className="field-error">{problem}</p>}
-    </Card>
+    <StepCard title="Выходной IP" state={state} chip={status}>
+      <div>
+        <p className="login-text">{status.detail}</p>
+        {(stopCode !== null || selfTestFailed) && (
+          <Disclosure summary="Подробнее">
+            {stopCode !== null && <p>Код остановки: <span className="font-mono">{stopCode}</span></p>}
+            {selfTestFailed && <p>Проверка при запуске: <span className="font-mono">{selfTest.failed ?? "без кода"}</span></p>}
+          </Disclosure>
+        )}
+        {data.profile.pinnedExitIp !== null && (
+          <p className="login-text">Закреплён: <span className="font-mono text-ink">{data.profile.pinnedExitIp}</span></p>
+        )}
+      </div>
+      <div className="space-y-1">
+        {editable && (
+          <form
+            className="flex-row gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setProblem(null);
+              pin.mutate(value.trim(), { onError: (error) => setProblem(pageBrowserErrorText(error)), onSuccess: () => setIp("") });
+            }}
+          >
+            <TextInput
+              className="font-mono"
+              value={value}
+              onChange={(event) => setIp(event.target.value)}
+              placeholder="203.0.113.7"
+              aria-label="Выходной IP"
+            />
+            <Button type="submit" loading={pin.isPending} disabled={value.trim() === ""}>
+              {pin.isPending
+                ? "Закрепляем…"
+                : data.profile.pinnedExitIp === null ? "Закрепить" : stopReason === "exit_ip_changed" ? "Закрепить и перезапустить" : "Закрепить другой"}
+            </Button>
+          </form>
+        )}
+        <p className="ui-field__hint">
+          Браузер выйдет в сеть, только если сам увидит через прокси этот IP. Иначе он остановится и ничего не отправит в Fansly.
+        </p>
+      </div>
+      {problem !== null && <p role="alert" className="ui-field__error">{problem}</p>}
+    </StepCard>
   );
 }
 
@@ -194,47 +208,40 @@ function LoginStep({ data, state, view }: { data: PageBrowserProfileResponse; st
   const finish = useFinishPageBrowserProfileLogin(profileId);
   const step = usePageBrowserProfileLoginStep(profileId);
   const [problem, setProblem] = useState<string | null>(null);
-  const failure = (error: unknown) => setProblem(errorText(error));
+  const failure = (error: unknown) => setProblem(pageBrowserErrorText(error));
+  const startLogin = () => start.mutate(undefined, { onError: failure });
+  const finishLogin = () => finish.mutate(undefined, { onError: failure });
   const halted = browserHalted(data.profile);
-  const screenLink = (
-    <a href={data.screenUrl} target="_blank" rel="noreferrer" className="btn">
-      <ExternalLink size={16} aria-hidden /> Открыть экран браузера
-    </a>
-  );
   let main: ReactNode;
   if (state === "locked") {
     main = <p className="login-text">Сначала прокси и выходной IP.</p>;
   } else if (state === "done") {
     main = (
-      <div className="login-form">
+      <>
         <p className="login-text">Вход выполнен, браузер вернулся к работе. Если Fansly вышел из аккаунта, откройте вход снова.</p>
-        <button type="button" className="btn connect-self-start" disabled={start.isPending} onClick={() => start.mutate(undefined, { onError: failure })}>
-          Открыть вход снова
-        </button>
-      </div>
+        <Button className="self-start" disabled={start.isPending} onClick={startLogin}>Открыть вход снова</Button>
+      </>
     );
   } else {
     switch (view.kind) {
       case "closed":
         main = (
-          <div className="login-form">
+          <>
             <p className="login-text">Браузер запустится, сам проверит выходной IP и откроет экран входа Fansly. Войдите в аккаунт новой страницы.</p>
             {view.problem !== null && <LoginProblem problem={view.problem ? `Браузер не готов: ${view.problem}.` : "Браузер не готов."} />}
-            <button type="button" className="btn btn-primary login-wide" disabled={view.problem !== null || start.isPending} onClick={() => start.mutate(undefined, { onError: failure })}>
-              {start.isPending ? <><Spinner /> Открываем…</> : "Начать вход"}
-            </button>
-          </div>
+            <Button variant="primary" loading={start.isPending} disabled={view.problem !== null} onClick={startLogin}>
+              {start.isPending ? "Открываем…" : "Начать вход"}
+            </Button>
+          </>
         );
         break;
       case "preparing":
-        main = (
-          <p role="status" className="login-status"><Spinner /> Браузер запускается: проверяет выходной IP и открывает экран входа Fansly…</p>
-        );
+        main = <LoginWait>Браузер запускается: проверяет выходной IP и открывает экран входа Fansly…</LoginWait>;
         break;
       case "unreachable":
-        main = halted
-          ? <LoginProblem problem="Браузер стоит и экран входа не открыл: причина и что сделать в шаге «Выходной IP»." />
-          : <LoginProblem problem="Hub не достучался до браузера. Подождите несколько секунд." />;
+        main = <LoginProblem problem={halted
+          ? "Браузер стоит и экран входа не открыл: причина и что сделать в шаге «Выходной IP»."
+          : "Hub не достучался до браузера. Подождите несколько секунд."} />;
         break;
       case "landing":
         main = <OpenLoginDialog step={step} onAnswer={(answer) => setProblem(stepProblemText(answer))} />;
@@ -244,47 +251,32 @@ function LoginStep({ data, state, view }: { data: PageBrowserProfileResponse; st
         break;
       case "success":
         main = (
-          <div className="login-form">
+          <>
             <p className="login-text">Fansly принял вход. Завершите его: браузер вернётся к работе, и Hub проверит аккаунт через него.</p>
-            <button type="button" className="btn btn-primary login-wide" disabled={finish.isPending} onClick={() => finish.mutate(undefined, { onError: failure })}>
-              {finish.isPending ? <><Spinner /> Завершаем…</> : "Завершить вход"}
-            </button>
-          </div>
+            <Button variant="primary" loading={finish.isPending} onClick={finishLogin}>{finish.isPending ? "Завершаем…" : "Завершить вход"}</Button>
+          </>
         );
         break;
       case "unknown":
-        main = (
-          <div className="login-form">
-            <p className="login-text">Браузер показывает экран, которого форма не знает: капча, проверка Fansly, новое соглашение или изменённая форма. Ничего не нажато.</p>
-            <p className="login-text">Откройте экран браузера и пройдите его сами: пароль экрана Hub подставит сам. Потом вернитесь сюда.</p>
-            {screenLink}
-          </div>
-        );
+        main = <UnknownScreen screenUrl={data.screenUrl} />;
         break;
       case "closing":
-        main = (
-          <p role="status" className="login-status"><Spinner /> Останавливаем браузер: профиль остаётся, страница не создаётся.</p>
-        );
+        main = <LoginWait>Останавливаем браузер: профиль остаётся, страница не создаётся.</LoginWait>;
         break;
     }
   }
-  const open = data.login.state === "login";
-  const chip = state !== "current" ? undefined : halted ? <ToneChip label="Браузер стоит" tone="danger" /> : <Chip view={view} />;
+  const chip = state !== "current" ? undefined : halted ? { label: "Браузер стоит", tone: "danger" as const } : loginChipOf(view);
   return (
-    <Card title={<StepTitle n={4} title="Вход в Fansly" state={state} />} aside={chip} muted={state === "locked"}>
+    <StepCard title="Вход в Fansly" state={state} chip={chip}>
       {main}
-      {open && (
-        <div className="login-actions connect-step-foot">
-          {view.kind !== "unknown" && screenLink}
-          {view.kind !== "success" && (
-            <button type="button" className="btn" disabled={finish.isPending} onClick={() => finish.mutate(undefined, { onError: failure })}>
-              Закрыть вход
-            </button>
-          )}
+      {data.login.state === "login" && (
+        <div className="login-actions step-foot">
+          {view.kind !== "unknown" && <BrowserScreenLink href={data.screenUrl} />}
+          {view.kind !== "success" && <Button disabled={finish.isPending} onClick={finishLogin}>Закрыть вход</Button>}
         </div>
       )}
       <LoginProblem problem={problem} />
-    </Card>
+    </StepCard>
   );
 }
 
@@ -304,66 +296,65 @@ function AccountStep({ data, state }: { data: PageBrowserProfileResponse; state:
   const modelName = models.data?.find((model) => model.slug === chosen)?.name ?? chosen;
   if (state === "locked") {
     return (
-      <Card title={<StepTitle n={5} title="Аккаунт и страница" state={state} />} muted>
+      <StepCard title="Аккаунт и страница" state={state}>
         <p className="login-text">После входа Hub прочитает аккаунт через браузер и создаст страницу.</p>
-      </Card>
+      </StepCard>
     );
   }
   const account = identity.ok === true ? `@${identity.username ?? "?"}${identity.displayName !== null ? ` (${identity.displayName})` : ""}` : null;
   return (
-    <Card title={<StepTitle n={5} title="Аккаунт и страница" state={state} />}>
-      <div className="login-form">
-        {identity.pending ? (
-          <p role="status" className="login-status"><Spinner /> Hub читает аккаунт через браузер…</p>
-        ) : identity.ok === true ? (
-          <div className="notice notice-success" data-identity="ok">
-            <CheckCircle2 size={18} aria-hidden />
-            <div className="notice-body">
-              Аккаунт: {account}
-              <Disclosure label="Подробнее"><p>Номер аккаунта: <span className="font-mono">{identity.accountId}</span></p></Disclosure>
-            </div>
-          </div>
-        ) : identity.ok === false ? (
-          <LoginProblem problem={`Проверка не прошла: ${identity.error}`} />
-        ) : (
-          <p className="login-text">Hub отправит через браузер один запрос: какой это аккаунт, и запишет ответ.</p>
-        )}
-        <button type="button" className="btn connect-self-start" disabled={verify.isPending || identity.pending}
-          onClick={() => { setProblem(null); verify.mutate(undefined, { onError: (error) => setProblem(errorText(error)) }); }}>
-          {verify.isPending ? <><Spinner /> Проверяем…</> : identity.ok === true ? "Проверить ещё раз" : "Проверить аккаунт"}
-        </button>
-        <form
-          className="login-form connect-step-foot"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setProblem(null);
-            setAskError(null);
-            setAsking(true);
-          }}
-        >
-          <div className="connect-env-grid">
-            <div>
-              <label htmlFor="pb-model" className="field-label">Модель</label>
-              <select id="pb-model" value={chosen} onChange={(event) => setModelSlug(event.target.value)} className="select">
+    <StepCard title="Аккаунт и страница" state={state}>
+      {identity.pending ? (
+        <LoginWait>Hub читает аккаунт через браузер…</LoginWait>
+      ) : identity.ok === true ? (
+        <Notice tone="success">
+          Аккаунт: {account}
+          <Disclosure summary="Подробнее"><p>Номер аккаунта: <span className="font-mono">{identity.accountId}</span></p></Disclosure>
+        </Notice>
+      ) : identity.ok === false ? (
+        <LoginProblem problem={`Проверка не прошла: ${identity.error}`} />
+      ) : (
+        <p className="login-text">Hub отправит через браузер один запрос: какой это аккаунт, и запишет ответ.</p>
+      )}
+      <Button
+        className="self-start"
+        loading={verify.isPending}
+        disabled={identity.pending}
+        onClick={() => { setProblem(null); verify.mutate(undefined, { onError: (error) => setProblem(pageBrowserErrorText(error)) }); }}
+      >
+        {verify.isPending ? "Проверяем…" : identity.ok === true ? "Проверить ещё раз" : "Проверить аккаунт"}
+      </Button>
+      <form
+        className="step-foot"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setProblem(null);
+          setAskError(null);
+          setAsking(true);
+        }}
+      >
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="Модель">
+            {(control) => (
+              <Select {...control} value={chosen} onChange={(event) => setModelSlug(event.target.value)}>
                 {(models.data ?? []).map((model) => <option key={model.slug} value={model.slug}>{model.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <span className="field-label">Название страницы</span>
-              <span className="connect-readonly">{label}</span>
-            </div>
-          </div>
-          <button type="submit" className="btn btn-primary login-wide" disabled={create.isPending || chosen === "" || identity.ok !== true}>
-            {create.isPending ? <><Spinner /> Создаём страницу…</> : "Создать страницу"}
-          </button>
-          <p className="field-hint">
-            Hub ещё раз прочитает аккаунт через браузер, создаст страницу, привяжет к ней этот браузер и включит сбор данных: всё одним шагом. Сессия Fansly остаётся только в профиле браузера.
-          </p>
-        </form>
-        {problem !== null && <LoginProblem problem={problem} />}
-      </div>
+              </Select>
+            )}
+          </Field>
+          <Field label="Название страницы">
+            {(control) => <TextInput {...control} className="bg-hover-soft font-mono" value={label} readOnly />}
+          </Field>
+        </div>
+        <Button variant="primary" type="submit" loading={create.isPending} disabled={chosen === "" || identity.ok !== true}>
+          {create.isPending ? "Создаём страницу…" : "Создать страницу"}
+        </Button>
+        <p className="ui-field__hint">
+          Hub ещё раз прочитает аккаунт через браузер, создаст страницу, привяжет к ней этот браузер и включит сбор данных: всё одним шагом. Сессия Fansly остаётся только в профиле браузера.
+        </p>
+      </form>
+      <LoginProblem problem={problem} />
       {asking && (
-        <ConfirmModal
+        <Confirm
           title={`Создать страницу ${label}?`}
           message="Hub создаст страницу, привяжет к ней этот браузер и включит сбор данных."
           facts={[
@@ -376,15 +367,14 @@ function AccountStep({ data, state }: { data: PageBrowserProfileResponse; state:
           tone="primary"
           error={askError}
           isPending={create.isPending}
-          // The request as before: the profile from the path, the model from the field, one attempt.
           onConfirm={() => create.mutate({ modelSlug: chosen, label }, {
-            onError: (error) => setAskError(errorText(error)),
+            onError: (error) => setAskError(pageBrowserErrorText(error)),
             onSuccess: () => navigate(buildPageRoute(label)),
           })}
           onClose={() => setAsking(false)}
         />
       )}
-    </Card>
+    </StepCard>
   );
 }
 
@@ -392,22 +382,26 @@ function GiveUp({ data, profileId }: { data: PageBrowserProfileResponse; profile
   const close = useClosePageBrowserProfile(profileId);
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
-  const givingUp = data.login.state === "closing";
+  const stopping = data.login.state === "closing" || close.isPending;
   const name = data.profile.name;
   return (
     <Card title="Если передумали">
-      <div className="login-form">
-        <p className="login-text">Hub остановит браузер. Профиль останется на сервере непривязанным.</p>
-        <button type="button" className="btn btn-danger-outline connect-self-start" disabled={givingUp || close.isPending || data.login.state === "off"} onClick={() => { setAskError(null); setAsking(true); }}>
-          {givingUp || close.isPending ? <><Spinner /> Останавливаем…</> : "Отказаться от подключения"}
-        </button>
-        <ServerAdminCommand
-          text="Чтобы удалить профиль с сервера, выполните на рабочей машине:"
-          command={`scripts/deploy-page-browser.sh remove-profile <host> --page ${name}`}
-        />
-      </div>
+      <p className="login-text">Hub остановит браузер. Профиль останется на сервере непривязанным.</p>
+      <Button
+        variant="danger-outline"
+        className="self-start"
+        loading={stopping}
+        disabled={data.login.state === "off"}
+        onClick={() => { setAskError(null); setAsking(true); }}
+      >
+        {stopping ? "Останавливаем…" : "Отказаться от подключения"}
+      </Button>
+      <ServerAdminCommand
+        text="Чтобы удалить профиль с сервера, выполните на рабочей машине:"
+        command={`scripts/deploy-page-browser.sh remove-profile <host> --page ${name}`}
+      />
       {asking && (
-        <ConfirmModal
+        <Confirm
           title={`Отказаться от подключения ${name}?`}
           message="Hub остановит браузер. Страница не создаётся, профиль останется на сервере непривязанным."
           facts={[
@@ -419,10 +413,9 @@ function GiveUp({ data, profileId }: { data: PageBrowserProfileResponse; profile
           tone="primary"
           error={askError}
           isPending={close.isPending}
-          // The request as before: the profile from the path, one attempt.
           onConfirm={() => close.mutate(undefined, {
             onSuccess: () => setAsking(false),
-            onError: (error) => setAskError(errorText(error)),
+            onError: (error) => setAskError(pageBrowserErrorText(error)),
           })}
           onClose={() => setAsking(false)}
         />
@@ -439,23 +432,26 @@ export function PageBrowserOnboardingPage() {
   const [exitIp, setExitIp] = useState<string | null>(null);
   if (onboarding.isPending) {
     return (
-      <div className="connect-page">
+      <>
         <PageHeader title="Подключить страницу Fansly" />
         <Skeleton width="60%" />
-      </div>
+      </>
     );
   }
   if (onboarding.isError || onboarding.data === undefined) {
     const status = onboarding.error instanceof KernelApiError ? onboarding.error.status : null;
     return (
-      <div className="connect-page">
+      <div className="stack">
         <PageHeader title="Подключить страницу Fansly" />
-        {status === 404
-          ? <StatusPanel title="Такого браузера нет" description="Профиль удалён или не создавался." />
-          : status === 409
-            ? <StatusPanel title="Браузер уже привязан к странице" description="Вход в него открывается с карточки страницы."
-                action={<Link to="/settings/pages" className="btn btn-sm">К моделям и страницам</Link>} />
-            : <NoAnswerPanel retry={onboarding.refetch} />}
+        {status === 404 ? (
+          <EmptyState title="Такого браузера нет">Профиль удалён или не создавался.</EmptyState>
+        ) : status === 409 ? (
+          <EmptyState title="Браузер уже привязан к странице" action={<LinkButton size="sm" to="/settings/pages">К моделям и страницам</LinkButton>}>
+            Вход в него открывается с карточки страницы.
+          </EmptyState>
+        ) : (
+          <ErrorState onRetry={onboarding.refetch} />
+        )}
       </div>
     );
   }
@@ -472,22 +468,15 @@ export function PageBrowserOnboardingPage() {
       />
       <ConnectSteps states={[steps.proxy, "done", steps.pin, steps.login, steps.account]} />
       <div className={live ? "connect-grid" : "connect-pending"}>
-        {live && (
-          <div className="connect-screen">
-            <Card title="Экран браузера" aside={<span className="login-card-note">обновляется раз в секунду</span>}>
-              <LiveScreenshot urlFor={(tick) => pageBrowserProfileScreenshotUrl(profileId, tick)} />
-            </Card>
-          </div>
-        )}
-        <div className="connect-steps-column">
+        {live && <LiveScreenshot urlFor={(tick) => pageBrowserProfileScreenshotUrl(profileId, tick)} />}
+        <div className="connect-cards">
           <ProxyStep data={data} state={steps.proxy} onExitIp={setExitIp} />
           <PinStep data={data} state={steps.pin} suggested={exitIp} />
           <LoginStep data={data} state={steps.login} view={view} />
           <AccountStep data={data} state={steps.account} />
-          <details className="connect-cancel">
-            <summary>Отказаться от подключения</summary>
+          <Disclosure summary="Отказаться от подключения" className="connect-wide connect-cancel">
             <GiveUp data={data} profileId={profileId} />
-          </details>
+          </Disclosure>
         </div>
       </div>
     </div>

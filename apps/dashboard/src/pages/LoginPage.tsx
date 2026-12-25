@@ -4,6 +4,7 @@ import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
 import { useLogin, useAuthMe } from "@/api/auth";
 import { KernelApiError } from "@/api/sdk";
 import { afterSignIn, contentopsExit, hasHub, opensContentopsOnly, isSigninContinuation, leavesTheConsole, resolveLoginReturnPath, resolveRoleHome, silentSignInTry, workboardExit, workboardHere } from "@/lib/navigation";
+import { Button, Field, Notice, TextInput } from "@agency_hub_core/ui";
 import { isChatterSite, isConsoleSite } from "@/lib/sites";
 
 /** Back to Workboard, or on to the other name, after the sign-in: outside the console's router, so a page load. */
@@ -13,15 +14,17 @@ function LeaveFor({ href }: { href: string }) {
   }, [href]);
   return (
     <div className="entry-screen">
-      <div role="status" className="text-14 text-ink-2">{isWorkboardPathOnly(href) ? "Открываем Workboard…" : "Входим…"}</div>
+      <div role="status" className="text-14 text-ink-2">
+        {leavesTheConsole(href) && !isSigninContinuation(href) ? "Открываем Workboard…" : "Входим…"}
+      </div>
     </div>
   );
 }
 
-function isWorkboardPathOnly(href: string): boolean {
-  return leavesTheConsole(href) && !isSigninContinuation(href);
-}
-
+// One door for two names. A sign-in on either is planted on the other on the
+// way (afterSignIn); a team lead or a chatter who signs in on the console's
+// name — or comes to it with a session — is taken to Workboard on the team's
+// name, signed in. Nobody is signed out here.
 export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -31,11 +34,6 @@ export function LoginPage() {
   const { data: auth, isLoading: authLoading } = authQuery;
   const submitting = useRef(false);
   const [leaving, setLeaving] = useState<string | null>(null);
-
-  // One door for two names. A sign-in on either is planted on the other on the
-  // way (afterSignIn); a team lead or a chatter who signs in on the console's
-  // name — or comes to it with a session — is taken to Workboard on the team's
-  // name, signed in. Nobody is signed out here.
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
@@ -92,52 +90,47 @@ export function LoginPage() {
     <div className="entry-screen">
       <EntryBrand workboard={isChatterSite()} />
       <div className="entry-card">
-        <h2 className="dialog-title">Вход в аккаунт</h2>
-        {authQuery.isError && !(authQuery.error instanceof KernelApiError && authQuery.error.status === 401) && <p role="alert" className="notice notice-warning mb-4">Не удалось проверить текущую сессию. Можно повторить вход.</p>}
+        <h2 className="entry-title">Вход в аккаунт</h2>
+        {authQuery.isError && !notSignedIn && (
+          <Notice tone="warning" role="alert" className="mb-4">Не удалось проверить текущую сессию. Можно повторить вход.</Notice>
+        )}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-busy={login.isPending}>
-          <div className="flex flex-col gap-2">
-            <label htmlFor="username" className="field-label">
-              Логин
-            </label>
-            <input
-              id="username"
-              name="username"
-              type="text"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              disabled={login.isPending}
-              value={username}
-              onChange={(e) => { setUsername(e.target.value); login.reset(); }}
-              required
-              className="input"
-            />
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <label htmlFor="password" className="field-label">
-              Пароль
-            </label>
-            <PasswordInput
-              id="password"
-              name="password"
-              autoComplete="current-password"
-              disabled={login.isPending}
-              value={password}
-              onChange={(e) => { setPassword(e.target.value); login.reset(); }}
-              required
-              className="input"
-            />
-          </div>
-
-          {login.isError && <p role="alert" className="field-error">{login.error instanceof KernelApiError && login.error.status === 401 ? "Неверный логин или пароль." : "Не удалось войти. Повторите попытку."}</p>}
-          <button
-            type="submit"
-            disabled={login.isPending || !username.trim() || !password}
-            className="btn btn-primary entry-submit"
-          >
+          <Field label="Логин">
+            {(control) => (
+              <TextInput
+                {...control}
+                name="username"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={login.isPending}
+                value={username}
+                onChange={(e) => { setUsername(e.target.value); login.reset(); }}
+                required
+              />
+            )}
+          </Field>
+          <Field label="Пароль">
+            {(control) => (
+              <PasswordInput
+                {...control}
+                name="password"
+                autoComplete="current-password"
+                disabled={login.isPending}
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); login.reset(); }}
+                required
+              />
+            )}
+          </Field>
+          {login.isError && (
+            <p role="alert" className="ui-field__error">
+              {login.error instanceof KernelApiError && login.error.status === 401 ? "Неверный логин или пароль." : "Не удалось войти. Повторите попытку."}
+            </p>
+          )}
+          <Button variant="primary" className="entry-submit" type="submit" disabled={login.isPending || !username.trim() || !password}>
             {login.isPending ? "Входим…" : "Войти"}
-          </button>
+          </Button>
         </form>
       </div>
       {/* A chatter has nobody else to ask: the owner makes the links (a new password, an invitation). */}

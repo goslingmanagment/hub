@@ -57,9 +57,9 @@ function Preview({ items, section }: { items: InboxItem[]; section: "risk" | "de
 export function HomeStrip() {
   const { count, items, pending, unknown } = useOwnerInbox();
   return (
-    <aside className="card owner-inbox" aria-label="Ждут вас">
+    <aside className="ui-card owner-inbox" aria-label="Ждут вас">
       <Link to={INBOX} className="inbox-title">
-        <h2 className="card-title">Ждут вас</h2>
+        <h2 className="ui-card__title">Ждут вас</h2>
         {(count > 0 || unknown) && <span className="hub-count">{count || ""}{unknown && "?"}</span>}
         <ArrowUpRight size={16} aria-hidden />
       </Link>

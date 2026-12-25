@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Button, Disclosure } from "@agency_hub_core/ui";
 
 /** Commands for whoever runs the server, kept out of the owner's way: folded under
  *  «Подробнее», each command with its own copy button. */
 export function ServerAdminCommand({ text, command }: { text: ReactNode; command: string | readonly string[] }) {
   const commands = typeof command === "string" ? [command] : command;
   return (
-    <Disclosure label="Подробнее">
+    <Disclosure summary="Подробнее">
       <p>{text}</p>
       {commands.map((line) => <CommandLine key={line} command={line} />)}
     </Disclosure>
@@ -24,7 +24,7 @@ function CommandLine({ command }: { command: string }) {
   return (
     <div className="flex flex-wrap items-start gap-2">
       <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-hover-soft px-3 py-2 font-mono text-13 text-ink" data-draft-command>{command}</pre>
-      <button type="button" className="btn btn-sm" onClick={copy}>{copied ? "Скопировано" : "Скопировать"}</button>
+      <Button size="sm" onClick={copy}>{copied ? "Скопировано" : "Скопировать"}</Button>
     </div>
   );
 }

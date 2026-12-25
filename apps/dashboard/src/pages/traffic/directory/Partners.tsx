@@ -1,9 +1,8 @@
 import type { OfLinkChannelsResponse } from "@agency_hub_core/contracts";
-import { ArrowUpRight, ChevronDown, ChevronRight, CircleDashed, UsersRound, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, CircleDashed, UsersRound, X } from "lucide-react";
 import { Link } from "react-router";
 import { useOfLinkChannels } from "@/api/ofLinks";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
+import { Disclosure, ErrorState, Select, TableSkeleton, Tabs } from "@agency_hub_core/ui";
 import { formatMills } from "@agency_hub_core/look/format";
 import { dayMonth } from "../trafficDays";
 import { amountText } from "../sourceView";
@@ -44,24 +43,24 @@ function Directory({ items, selected, report, update }: Workspace & { items: Par
     </button>
   );
   return (
-    <section className="card tr-directory" aria-label="Список подрядчиков">
+    <section className="ui-card tr-directory" aria-label="Список подрядчиков">
       <div className="tr-section-line"><h2>Подрядчики</h2><span title={report.dates.range}>Фаны</span></div>
       <div className="tr-roster">
         {ongoing.map(button)}
         {rest.map(button)}
         {!!former.length && (
-          <details className="tr-archive" open={former.some((item) => item.key === selected.key) || !ongoing.length}>
-            <summary><ChevronDown size={15} /> Завершили работу · {former.length}</summary>
+          <Disclosure className="tr-archive" summary={`Завершили работу · ${former.length}`}
+            defaultOpen={former.some((item) => item.key === selected.key) || !ongoing.length}>
             {former.map(button)}
-          </details>
+          </Disclosure>
         )}
       </div>
       <label className="tr-vendor-choice">Подрядчик
-        <select className="select" aria-label="Выбрать подрядчика" value={selected.key} onChange={(e) => choose(e.target.value)}>
+        <Select aria-label="Выбрать подрядчика" value={selected.key} onChange={(e) => choose(e.target.value)}>
           {items.map((entry) => <option key={entry.key} value={entry.key}>
             {entry.title}{!entry.active && !entry.noContract ? " · Архив" : ""}
           </option>)}
-        </select>
+        </Select>
       </label>
     </section>
   );
@@ -80,7 +79,7 @@ function Ledger({ partner, report }: DetailProps) {
   const request = useOfLinkChannels({ channelKey: partner.assignments[0]!.key, paid: true, payments: true });
   const channel = request.data?.channels.find((ch) => ch.channelKey === partner.assignments[0]!.key);
   const items = channel?.payments?.filter((payment) => payment.contractorKey === partner.key);
-  if (request.isError) return <NoAnswerPanel retry={() => void request.refetch()} />;
+  if (request.isError) return <ErrorState onRetry={() => void request.refetch()} />;
   if (request.isLoading || request.isPlaceholderData) return <TableSkeleton rows={3} columns={3} />;
   const known = partner.paid?.status === "known";
   const label = paymentNote(partner);
@@ -140,7 +139,7 @@ function Breakdown(props: DetailProps & { links: boolean }) {
     <div className="tr-channel-list">
       <div className="tr-section-line">
         <h3>{links ? "Ссылки" : "Источники"}</h3>
-        {picked ? <button className="link" type="button" onClick={() => update({ point: null })}>
+        {picked ? <button className="tr-link" type="button" onClick={() => update({ point: null })}>
           {picked.long}<X size={14} aria-label="Весь период" /></button> : <span>{report.dates.range}</span>}
       </div>
       {sources.map((source) => {
@@ -183,7 +182,7 @@ function Profile(props: DetailProps) {
   const firstInTerm = report.slots.findIndex((slot) => partner.assignments.some((one) =>
     one.terms.some((term) => activeOn(term, slot.date))));
   return (
-    <article className="card tr-profile">
+    <article className="ui-card tr-profile">
       <div className="tr-profile-head">
         <div className="tr-identity">
           <Portrait partner={partner} />
@@ -195,17 +194,14 @@ function Profile(props: DetailProps) {
         </div>
         <Lifetime {...props} />
       </div>
-      <div className="tr-profile-tabs" role="group" aria-label="Данные подрядчика">
-        {tabs.map((tab) => <button key={tab.key} type="button" aria-pressed={tab.key === pane}
-          onClick={() => update({ pane: tab.key, ...(tab.key === "payments" ? { point: null } : {}) })}>
-          {tab.label}{"count" in tab && <span>{tab.count}</span>}
-        </button>)}
-      </div>
+      <Tabs label="Данные подрядчика" items={tabs.map(({ key, ...tab }) => ({
+        ...tab, current: key === pane, onSelect: () => update({ pane: key, ...(key === "payments" ? { point: null } : {}) }),
+      }))} />
       {pane === "payments" ? <Ledger {...props} />
         : pane === "links" ? <Breakdown {...props} links />
         : !rows.length ? (
           <div className="tr-off-range">
-            <Empty title="В эти дни подрядчик не работал" description={since} />
+            <Empty title="В эти дни подрядчик не работал" description={since ?? undefined} />
             {partner.assignments.map((one) => <Link className="tr-link" key={one.key} to={one.href}>{one.title}<ArrowUpRight size={14} /></Link>)}
           </div>
         ) : <>
@@ -234,7 +230,7 @@ export function Partners(workspace: Workspace & { all: OfLinkChannelsResponse | 
   const key = params.get("partner");
   const partner = key ? items.find((one) => one.key === key) : items[0];
   const point = report.slots.findIndex((slot) => slot.date === params.get("point"));
-  if (!partner) return <div className="card"><Empty title={key ? "Подрядчик не найден" : "Подрядчики не найдены"} reset={reset} /></div>;
+  if (!partner) return <div className="ui-card"><Empty title={key ? "Подрядчик не найден" : "Подрядчики не найдены"} reset={reset} /></div>;
   return (
     <>
       <div className="tr-partners">

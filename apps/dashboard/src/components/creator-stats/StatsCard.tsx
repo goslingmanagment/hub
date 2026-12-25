@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 
+import { cx } from "@agency_hub_core/ui";
 import { ChartTable, type ChartTableColumn } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { formatCount, formatSignedPercent } from "@agency_hub_core/look/format";
 
@@ -9,7 +10,7 @@ import { changePercent, formatWatchTime, type Kpi } from "./creator-stats-model.
  * A block of «Статистика»: a title, one sentence of what it shows, the choice of
  * measure on the right (never a period: that is the header's), the body. Nothing
  * else: no badges of collection, no «?» — the explanations live in «Как это
- * считается» at the bottom of the tab.
+ * считается» at the bottom of the tab. `wide`: both columns of its grid.
  */
 export function StatsCard({ title, description, measure, wide = false, children, footer, id }: {
   title: string;
@@ -18,19 +19,19 @@ export function StatsCard({ title, description, measure, wide = false, children,
   wide?: boolean;
   children: ReactNode;
   footer?: ReactNode;
-  id?: string;
+  id: string;
 }) {
   return (
-    <section className={`card stats-card${wide ? " stats-wide" : ""}`} aria-labelledby={id} id={id ? `${id}-card` : undefined}>
-      <div className="card-header stats-card-header">
+    <section className={cx("ui-card stats-card", wide && "xl:col-span-2")} aria-labelledby={id} id={`${id}-card`}>
+      <div className="ui-card__head">
         <div className="min-w-0">
-          <h2 className="card-title" id={id}>{title}</h2>
-          {description && <p className="card-description">{description}</p>}
+          <h2 className="ui-card__title" id={id}>{title}</h2>
+          {description && <p className="ui-card__desc">{description}</p>}
         </div>
-        {measure && <div className="stats-card-measure">{measure}</div>}
+        {measure && <div className="ui-card__actions">{measure}</div>}
       </div>
       {children}
-      {footer}
+      {footer && <div className="ui-card__foot">{footer}</div>}
     </section>
   );
 }
@@ -44,21 +45,11 @@ export function ChartBody<Row>({ chart, rows, columns, rowKey, caption }: {
   caption: string;
 }) {
   return (
-    <div className="card-body">
+    <div className="ui-card__body">
       {chart}
-      <div className="stats-chart-table">
+      <div className="mt-3">
         <ChartTable rows={rows} columns={columns} rowKey={rowKey} caption={caption} />
       </div>
-    </div>
-  );
-}
-
-/** An empty block: what is empty, said with the page's name. */
-export function StatsEmpty({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="empty stats-empty">
-      <p className="empty-text">{children}</p>
-      {action && <div className="empty-actions">{action}</div>}
     </div>
   );
 }
@@ -79,7 +70,7 @@ export function formatSignedCount(value: number): string {
 export function KpiDelta({ kpi, unit = "count" }: { kpi: Kpi | null; unit?: "count" | "duration" }) {
   if (kpi === null || kpi.value === null || kpi.previous === null) {
     return (
-      <span className="delta delta-pct">
+      <span className="ui-delta ui-delta--none">
         <span aria-hidden="true">—</span>
         <span className="sr-only">нет сравнения</span>
       </span>
@@ -87,14 +78,14 @@ export function KpiDelta({ kpi, unit = "count" }: { kpi: Kpi | null; unit?: "cou
   }
   const change = kpi.value - kpi.previous;
   const pct = changePercent(kpi);
-  const tone = change > 0 ? "delta-up" : change < 0 ? "delta-down" : "";
+  const tone = change > 0 ? "ui-delta--better" : change < 0 ? "ui-delta--worse" : "";
   const amount = unit === "duration"
     ? `${change > 0 ? "+" : change < 0 ? MINUS : ""}${formatWatchTime(Math.abs(change))}`
     : formatSignedCount(change);
   return (
-    <span className="delta">
+    <span className="ui-delta">
       <span className={tone}>{amount}</span>
-      {pct !== null && <span className="delta-pct"> ({formatSignedPercent(pct)})</span>}
+      {pct !== null && <span className="ui-delta__pct"> ({formatSignedPercent(pct)})</span>}
     </span>
   );
 }

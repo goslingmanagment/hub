@@ -1,3 +1,4 @@
+import { Disclosure } from "@agency_hub_core/ui";
 import { Link } from "react-router";
 
 import { useCreatorStats } from "@/api/creator-stats";
@@ -19,16 +20,15 @@ import {
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
 import { SectionIndex } from "@/components/ui/SectionIndex";
+import { StatGridSkeleton } from "@/components/ui/StatGrid";
 import { PERIOD_LABELS } from "@agency_hub_core/ui/screenPeriod";
 import { buildPageCollectionRoute } from "@/lib/navigation";
 
 import {
   CardSkeleton,
-  HowCounted,
   QueryGate,
   StatsHeader,
   StatsNotices,
-  TilesSkeleton,
   incompleteGoesQuiet,
   incompleteText,
 } from "./StatsScreen.js";
@@ -53,7 +53,7 @@ export function StatsMainPage() {
   const notices = { pageLabel, freshness: reads, incomplete, substituted };
 
   return (
-    <div className="stats-screen">
+    <div className="stack">
       <StatsHeader
         window={window}
         compare
@@ -73,14 +73,14 @@ export function StatsMainPage() {
         pageLabel={pageLabel}
         neverCollected={neverCollected}
         skeleton={(
-          <div className="stats-stack">
-            <TilesSkeleton />
-            <div className="stats-grid"><CardSkeleton wide height={300} /><CardSkeleton /><CardSkeleton /></div>
+          <div className="stack">
+            <StatGridSkeleton />
+            <div className="stack xl:grid-cols-2"><CardSkeleton wide height={300} /><CardSkeleton /><CardSkeleton /></div>
           </div>
         )}
       >
         {(data) => (
-          <div className="stats-stack">
+          <div className="stack">
             <ReachPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
             <SectionIndex label="К графику" items={[
               { id: "stats-reach", label: "Охват" },
@@ -90,7 +90,7 @@ export function StatsMainPage() {
               { id: "stats-hours-card", label: "Последние 72 часа" },
             ]} />
             <MoneyStrip stats={data} pageLabel={pageLabel} periodKey={periodKey} check={check} />
-            <div className="stats-grid">
+            <div className="stack xl:grid-cols-2">
               <FollowersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
               <SubscriptionsPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
               <EngagementPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
@@ -100,7 +100,7 @@ export function StatsMainPage() {
           </div>
         )}
       </QueryGate>
-      <HowCounted>
+      <Disclosure>
         <p>Все числа на этой вкладке — данные самого Fansly. Hub читает их каждый час и каждый раз перечитывает последние 14 дней.</p>
         <p>Итоги за 7, 30 и 90 дней и сравнение с прошлым периодом считает Fansly. Его сводка берётся, только когда она ровно за эти дни; в первый час после полуночи по UTC её за новые сутки ещё нет, и итоги — сумма по дням, без сравнения. За 180 дней и год сводок нет вовсе: итог — сумма по дням, уникальных зрителей и платящих фанов нет. Столбцы за 180 дней и год — по неделям.</p>
         <p>Сутки Fansly считает по UTC, с 03:00 по Москве. Сегодняшний день ещё идёт: он входит в период, как у самого Fansly, но его столбец бледный, точка на линии полая, а число вырастет. Утром по Москве поэтому сравнение с прошлым периодом занижено. Графики по часам — по Москве.</p>
@@ -116,9 +116,9 @@ export function StatsMainPage() {
         <p>Доход здесь — число Fansly после возвратов. Сверка с Hub — по продажам без возвратов с обеих сторон: возвраты сверяются отдельно, на вкладке «Доход Fansly». Главный учёт денег — на Главной, по операциям Hub. Лайки здесь — числа; кто именно лайкнул, Fansly не отдаёт.</p>
         <p>
           Как собрана эта страница, читает ли её Hub и насколько глубоко —{" "}
-          <Link className="link" to={buildPageCollectionRoute(pageLabel)}>Сбор данных {pageLabel}</Link>.
+          <Link className="ui-link" to={buildPageCollectionRoute(pageLabel)}>Сбор данных {pageLabel}</Link>.
         </p>
-      </HowCounted>
+      </Disclosure>
     </div>
   );
 }

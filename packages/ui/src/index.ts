@@ -21,7 +21,7 @@
  * components/Palette.tsx, styles/place.css (the console imports that file and the tokens and components).
  */
 export { Avatar, type AvatarProps } from "./components/Avatar.js";
-export { Badge, StatusDot, type Tone } from "./components/Badge.js";
+export { Badge, StatusBadge, StatusDot, type Tone } from "./components/Badge.js";
 export { Bar } from "./components/Bar.js";
 export { Button, IconButton, LinkButton, type ButtonProps, type ButtonSize, type ButtonVariant, type IconButtonProps, type IconComponent, type LinkButtonProps } from "./components/Button.js";
 export { Card, Section, type CardProps, type SectionProps } from "./components/Card.js";
@@ -39,7 +39,7 @@ export { Fan, collidingFanNames, fanFallback, fanNameCollides, type FanLike, typ
 export { useGlide } from "./components/glide.js";
 export { HeatGrid, type HeatGridProps, type HeatGridRow, type HeatStep } from "./components/HeatGrid.js";
 export { Kbd } from "./components/Kbd.js";
-export { KeyValue } from "./components/KeyValue.js";
+export { KeyValue, type KeyValueItem } from "./components/KeyValue.js";
 export { Markdown } from "./components/Markdown.js";
 export { Menu, type MenuAction, type MenuEntry, type MenuProps, type TriggerProps } from "./components/Menu.js";
 export { Confirm, Modal, type ConfirmFact, type ConfirmProps, type ModalProps } from "./components/Modal.js";

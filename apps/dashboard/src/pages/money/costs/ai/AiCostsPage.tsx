@@ -2,14 +2,11 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { CHATTER_SHIFT_END_IDLE_MINUTES, CHATTER_SHIFT_MIN_MESSAGES, CHATTER_SHIFT_MIN_WORKED_MINUTES } from "@agency_hub_core/contracts";
 import { useAdminAiSpend } from "@/api/adminAiSpend";
 import { useAdminChatterUsage } from "@/api/adminUsage";
-import { QueryNotice } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Disclosure, ErrorState, QueryNotice, Segmented, TableSkeleton } from "@agency_hub_core/ui";
+import { StatGridSkeleton } from "@/components/ui/StatGrid";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AnchorNav } from "@/components/ui/PeriodStepper";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { formatDuration, usageRange, type UsagePeriod } from "@agency_hub_core/look/format";
 import { AiDetails, AiUnitPrices } from "./AiDetails.js";
 import { AiMoneyBlock } from "./AiMoneyBlock.js";
@@ -71,12 +68,12 @@ export function AiCostsPage() {
       <AiMoneyBlock />
       {data && <QueryNotice error={spend.isError} stale retry={spend.refetch} at={spend.dataUpdatedAt} />}
       {!data && spend.isError ? (
-        <NoAnswerPanel retry={spend.refetch} />
+        <ErrorState onRetry={spend.refetch} />
       ) : !data ? (
         <div role="status" className="space-y-6">
           <span className="sr-only">Загружаем траты…</span>
-          <StatCardSkeleton count={4} />
-          <div className="card"><TableSkeleton rows={4} columns={7} /></div>
+          <StatGridSkeleton count={4} />
+          <div className="ui-card"><TableSkeleton rows={4} columns={7} /></div>
         </div>
       ) : (
         <div className="stack">
@@ -86,17 +83,17 @@ export function AiCostsPage() {
           <AiUnitPrices features={data.features} />
         </div>
       )}
-      <div className="help-row">
+      <div className="flex flex-wrap gap-x-8 gap-y-2">
         {/* Stays mounted while a period loads: opened once, it stays open from period to period. */}
         {(data || spend.isPending) && (
-          <Disclosure label="Подробнее" lazy className="ai-details">
+          <Disclosure summary="Подробнее" lazy className="open:basis-full">
             {data ? <AiDetails data={data} usage={usage.data} /> : <TableSkeleton rows={4} columns={7} />}
           </Disclosure>
         )}
-        <Disclosure>
+        <Disclosure className="open:basis-full">
           <p>
             Цена каждого вызова — расчёт Hub по токенам и прайсу Anthropic, включая ошибки и отмены: Anthropic берёт деньги и
-            за них. Сверка с настоящим счётом — на вкладке <Link className="link" to="/money/costs/anthropic">«Сверка с Anthropic»</Link>.
+            за них. Сверка с настоящим счётом — на вкладке <Link className="ui-link" to="/money/costs/anthropic">«Сверка с Anthropic»</Link>.
           </p>
           <p>
             «По кнопке чаттера» — запрос из расширения. «Сам Hub» — факты из переписки и описания картинок. «Отправленное

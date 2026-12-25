@@ -4,14 +4,11 @@ import { Link, useParams } from "react-router";
 import { usePageSyncBlocks, useSyncEnginePages, useSyncHistoryRequests } from "@/api/adminSync";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { OtherPageChip } from "@/components/layout/PageFilterChip";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Card, EmptyState, ErrorState, LinkButton, Notice, QueryNotice, Skeleton, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
+import { capitalized } from "@agency_hub_core/ui/people/words";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatMomentAgo } from "@agency_hub_core/look/format";
+import { platformWord } from "@agency_hub_core/look/words";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute, decodeRouteSegment } from "@/lib/navigation";
 import { KernelApiError } from "@/api/sdk";
 import { browserAlertLines, browserBufferTroubleLines } from "@/pages/settings/engine/engineBrowserDisplay";
@@ -21,7 +18,7 @@ import { engineHasBrowser } from "@/pages/settings/engine/enginePageSummary";
 import { useEngineStatusOf } from "@/pages/settings/engine/useEngineStatusOf";
 import { SyncDiagnosisHeadline } from "./SyncDiagnosis.js";
 import { EngineRequestsTable, OPEN_REQUESTS_LIMIT } from "../history/EngineRequestsCard.js";
-import { freshOf, OfapiOffBanner, OfapiUnknownNotice, platformName, useOfapi } from "../shared.js";
+import { freshOf, OfapiOffBanner, OfapiUnknownNotice, useOfapi } from "../shared.js";
 import { collectionRow } from "./collectionRows.js";
 import { CoverageBlock } from "./CoverageBlock.js";
 import { EngineBlocksTable } from "./EngineBlocksTable.js";
@@ -32,7 +29,7 @@ import { LegacyBlocksTable } from "./LegacyBlocksTable.js";
 function EngineNotices({ page, state }: { page: SyncBlocksPage; state: EngineStatusState }) {
   const label = page.pageLabel;
   const browser = state.kind === "ready" ? state.status.browser : undefined;
-  const login = <Link to={buildPageSectionRoute(label, "browser-login")} className="btn btn-sm">Войти в Fansly</Link>;
+  const login = <LinkButton size="sm" to={buildPageSectionRoute(label, "browser-login")}>Войти в Fansly</LinkButton>;
   const notices: ReactNode[] = [];
   const blocks = engineBlockOrder().map((key) => page.blocks[key]).filter(isEngineBlock);
   const refused = blocks.some((block) => block.engine.stops.some(isCredentialsStop));
@@ -49,7 +46,7 @@ function EngineNotices({ page, state }: { page: SyncBlocksPage; state: EngineSta
         tone="danger"
         action={engineHasBrowser(state)
           ? login
-          : <Link to={`/settings/pages/connect?forPage=${encodeURIComponent(label)}`} className="btn btn-sm">Подключить страницу Fansly</Link>}
+          : <LinkButton size="sm" to={`/settings/pages/connect?forPage=${encodeURIComponent(label)}`}>Подключить страницу Fansly</LinkButton>}
       >
         {label}: Fansly не принимает вход. Из страницы ничего не читается.
       </Notice>,
@@ -73,11 +70,11 @@ function EngineNotices({ page, state }: { page: SyncBlocksPage; state: EngineSta
     .map((block) => ({ label: engineBlockLabel(block.block), text: engineAttentionText(block.engine) }))
     .filter((line) => line.text !== "")
     .map((line) => `${line.label}: ${line.text}.`);
-  const warnings = [...browserLines.map((line) => `${line.charAt(0).toUpperCase()}${line.slice(1)}.`), ...workLines];
+  const warnings = [...browserLines.map((line) => `${capitalized(line)}.`), ...workLines];
   if (warnings.length > 0 && notices.length < 2) {
     notices.push(
       <Notice key="work" tone="warning">
-        <span className="block">{warnings.map((line) => <span key={line} className="block">{line}</span>)}</span>
+        {warnings.map((line) => <span key={line} className="block">{line}</span>)}
       </Notice>,
     );
   }
@@ -89,24 +86,19 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
   const open = useSyncHistoryRequests({ pageLabel, state: "open", limit: OPEN_REQUESTS_LIMIT });
   const list = openHistoryRequests(open.data?.requests ?? []);
   return (
-    <section className="card" aria-labelledby="page-requests-title">
-      <div className="card-header">
-        <h2 id="page-requests-title" className="card-title">
-          Заявки на историю
-          {list.length > 0 && <span className="hub-count">{list.length}</span>}
-        </h2>
-        <Link to={`/system/history-requests?page=${encodeURIComponent(pageLabel)}`} className="link sys-header-link">Все заявки страницы</Link>
-      </div>
-      {open.isLoading && !open.data ? (
-        <div className="card-body"><Skeleton width={240} /></div>
-      ) : !open.data ? (
-        <p className="card-body text-ink-2">Заявки не загрузились.</p>
+    <Card
+      padding={list.length > 0 ? "none" : "md"}
+      title={<>Заявки на историю{list.length > 0 && <span className="hub-count">{list.length}</span>}</>}
+      actions={<Link to={`/system/history-requests?page=${encodeURIComponent(pageLabel)}`} className="ui-link text-14">Все заявки страницы</Link>}
+    >
+      {!open.data ? (
+        open.isLoading ? <Skeleton width={240} /> : <p className="text-ink-2">Заявки не загрузились.</p>
       ) : list.length === 0 ? (
-        <p className="card-body text-ink-2">Открытых заявок нет.</p>
+        <p className="text-ink-2">Открытых заявок нет.</p>
       ) : (
         <EngineRequestsTable requests={list.slice(0, 2)} showPage={false} />
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -154,16 +146,16 @@ function Body({ pageLabel }: { pageLabel: string }) {
   const isFansly = page?.platform === "fansly";
 
   const description = page
-    ? [platformName(page.platform), page.modelName, page.username ? `@${page.username}` : null].filter(Boolean).join(" · ")
+    ? [platformWord(page.platform), page.modelName, page.username ? `@${page.username}` : null].filter(Boolean).join(" · ")
     : undefined;
   const actions = (
     <>
       <OtherPageChip current={pageLabel} to={buildPageCollectionRoute} />
-      <Link to={buildPageRoute(pageLabel)} className="btn">Обзор страницы</Link>
+      <LinkButton to={buildPageRoute(pageLabel)}>Обзор страницы</LinkButton>
       {isFansly && (
-        <Link to={buildPageSectionRoute(pageLabel, row?.login ? "browser-login" : "account")} className={row?.login ? "btn btn-primary" : "btn"}>
-          {row?.login ? "Войти в Fansly" : "Аккаунт"}
-        </Link>
+        row?.login
+          ? <LinkButton variant="primary" to={buildPageSectionRoute(pageLabel, "browser-login")}>Войти в Fansly</LinkButton>
+          : <LinkButton to={buildPageSectionRoute(pageLabel, "account")}>Аккаунт</LinkButton>
       )}
     </>
   );
@@ -171,46 +163,33 @@ function Body({ pageLabel }: { pageLabel: string }) {
   return (
     <div className="space-y-6 sys-screen">
       <PageHeader title={pageLabel} description={description} actions={actions} fresh={freshOf(query, [engines])} />
-      {query.isLoading && !query.data && !notFound ? (
-        <div className="card"><TableSkeleton rows={5} columns={5} /></div>
-      ) : notFound ? (
-        <div className="card">
-          <StatusPanel
+      {notFound ? (
+        <Card padding="none">
+          <EmptyState
             title={`Страницы ${pageLabel} нет в списке сбора`}
-            action={<Link to="/system/collection" className="btn btn-sm">К сбору данных</Link>}
+            action={<LinkButton size="sm" to="/system/collection">К сбору данных</LinkButton>}
           />
-        </div>
+        </Card>
       ) : !page ? (
-        <div className="card">
-          <StatusPanel
-            tone="error"
-            title="Hub не ответил"
-            description="Числа не пришли. Это не ноль: данные могут быть, просто экран их не получил."
-            action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}
-          />
-        </div>
+        <Card padding="none">
+          {query.isLoading ? <TableSkeleton rows={5} columns={5} /> : <ErrorState onRetry={query.refetch} />}
+        </Card>
       ) : (
         <>
           {row?.word && page.platform !== "telegram" && (
-            <div className="card sys-status-line hub-sync-status" data-page-status>
+            <div className="ui-card hub-sync-status">
               <StatusBadge status={row.word} />
               {row.second && !row.login && (!isFansly || row.word.tone !== "warning") && <span className="text-ink-2">{row.second}</span>}
               {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
             </div>
           )}
-          {query.isError && (
-            <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-              {staleDataText(query.dataUpdatedAt)}
-            </Notice>
-          )}
+          <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
           {page.platform === "telegram" ? (
-            <div className="card">
-              <StatusPanel
-                title="Сбор не нужен"
-                description="Hub не собирает данные Telegram: расширение читает открытый чат само."
-                action={<Link to={buildPageRoute(pageLabel)} className="btn btn-sm">Открыть на Главной</Link>}
-              />
-            </div>
+            <Card padding="none">
+              <EmptyState title="Сбор не нужен" action={<LinkButton size="sm" to={buildPageRoute(pageLabel)}>Открыть на Главной</LinkButton>}>
+                Hub не собирает данные Telegram: расширение читает открытый чат само.
+              </EmptyState>
+            </Card>
           ) : page.platform === "onlyfans" ? (
             <OnlyFansBody page={page} />
           ) : (

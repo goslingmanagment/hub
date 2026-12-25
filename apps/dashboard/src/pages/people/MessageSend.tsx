@@ -3,7 +3,7 @@ import type { PeopleMessagePressBody } from "@agency_hub_core/contracts";
 import { PeopleMessageSendView } from "@agency_hub_core/ui/people/MessageSend";
 import { kernel } from "@/api/sdk";
 
-/** Сообщения людям (package S): the owner's press beside the invitation's text (packages/ui people/MessageSend.tsx draws it). */
+/** Сообщения людям: the owner's press beside the invitation's text (packages/ui people/MessageSend.tsx draws it). */
 export function PeopleMessageSend({ kind, who, text }: { kind: PeopleMessagePressBody["kind"]; who: { userId: number }; text: string }) {
   const recipient = useQuery({
     queryKey: ["system", "people-messages", "recipient", kind, null, who.userId],

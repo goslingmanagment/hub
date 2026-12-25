@@ -2,14 +2,12 @@ import { Link, useNavigate } from "react-router";
 import type { AssignedPage } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
 import { useAdminVerifyPage } from "@/api/adminPages";
-import { RowMenu, type RowMenuItem } from "@agency_hub_core/ui/console/RowMenu";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { cx, Disclosure, LinkButton, Menu, type MenuAction, Skeleton, StatusBadge } from "@agency_hub_core/ui";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
-import { platformWord as platformName } from "@agency_hub_core/look/words";
+import { platformWord } from "@agency_hub_core/look/words";
 import { errorCode, errorStatus, toastError } from "@agency_hub_core/ui/settingsFeedback";
-import type { PageCollection } from "./pageCollection.js";
 import { personHref } from "@/lib/workboard";
+import type { PageCollection } from "./pageCollection.js";
 
 export interface PageWorker {
   userId: number;
@@ -20,9 +18,8 @@ export interface PageWorker {
 const SHOWN_WORKERS = 3;
 
 /** «Кто работает»: up to three chatters with the page, the rest as «ещё N». */
-function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
-  if (workers === null) return <span className="muted">—</span>;
-  if (workers.length === 0) return <span className="muted">—</span>;
+function Workers({ workers }: { workers: readonly PageWorker[] }) {
+  if (workers.length === 0) return <span className="ui-table__muted">—</span>;
   const shown = workers.slice(0, SHOWN_WORKERS);
   const rest = workers.length - shown.length;
 
@@ -30,7 +27,7 @@ function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
     <div className="settings-workers">
       {shown.map((worker, index) => (
         <span key={worker.userId}>
-          <Link to={personHref(worker.userId, false, "pages")} className={worker.invited ? "settings-link is-quiet" : "settings-link"}>
+          <Link to={personHref(worker.userId, false, "pages")} className={cx("settings-link", worker.invited && "text-ink-2")}>
             {worker.username}
           </Link>
           {worker.invited && <span className="text-ink-2"> (приглашён)</span>}
@@ -38,14 +35,13 @@ function Workers({ workers }: { workers: readonly PageWorker[] | null }) {
         </span>
       ))}
       {rest > 0 && (
-        <details className="catalog-workers-more">
-          <summary>Ещё {rest}</summary>
+        <Disclosure size="sm" summary={`Ещё ${rest}`}>
           {workers.slice(SHOWN_WORKERS).map((worker) => (
-            <Link key={worker.userId} to={personHref(worker.userId, false, "pages")} className="settings-link">
+            <Link key={worker.userId} to={personHref(worker.userId, false, "pages")} className="settings-link block py-0.5">
               {worker.username}{worker.invited ? " (приглашён)" : ""}
             </Link>
           ))}
-        </details>
+        </Disclosure>
       )}
     </div>
   );
@@ -66,7 +62,7 @@ export function PageRow({
 }: {
   page: AssignedPage;
   collection: PageCollection;
-  workers: readonly PageWorker[] | null;
+  workers: readonly PageWorker[];
   editDisabled: boolean;
   highlighted: boolean;
   onEdit: () => void;
@@ -99,7 +95,7 @@ export function PageRow({
 
   const loginRoute = buildPageSectionRoute(page.label, "browser-login");
   const collectionRoute = buildPageCollectionRoute(page.label);
-  const menu: RowMenuItem[] = [];
+  const menu: MenuAction[] = [];
   if (page.platform === "fansly") {
     if (collection.action) menu.push({ label: "Аккаунт", onSelect: () => navigate(buildPageSectionRoute(page.label, "account")) });
     if (collection.action !== "login") menu.push({ label: "Войти в Fansly", onSelect: () => navigate(loginRoute) });
@@ -108,19 +104,16 @@ export function PageRow({
   if (page.platform !== "telegram" && collection.action !== "collection") {
     menu.push({ label: "Сбор данных страницы", onSelect: () => navigate(collectionRoute) });
   }
-  menu.push({
-    label: "Изменить",
-    onSelect: onEdit,
-    disabled: editDisabled,
-    hint: editDisabled ? "Список моделей не загрузился" : undefined,
-  });
-  menu.push({ label: "Отключить страницу", onSelect: onDelete, danger: true });
+  menu.push(
+    { label: "Изменить", onSelect: onEdit, disabled: editDisabled, note: editDisabled ? "Список моделей не загрузился" : undefined },
+    { label: "Отключить страницу", onSelect: onDelete, danger: true },
+  );
 
   return (
     <tr id={`page-${page.label}`} className={highlighted ? "settings-row-flash" : undefined}>
       <td>
         <Link to={buildPageRoute(page.label)} className="settings-link font-medium" title={`Обзор · ${page.label}`}>{page.label}</Link>
-        <div className="settings-second">{handle ? `@${handle} · ` : ""}{platformName(page.platform)}</div>
+        <div className="settings-second">{handle ? `@${handle} · ` : ""}{platformWord(page.platform)}</div>
       </td>
       <td className="status-col">
         {collection.word === null ? (
@@ -135,12 +128,12 @@ export function PageRow({
       <td><Workers workers={workers} /></td>
       <td>
         <div className="settings-actions">
-          {collection.action === "login" && <Link to={loginRoute} className="btn btn-sm">Войти в Fansly</Link>}
-          {collection.action === "collection" && <Link to={collectionRoute} className="btn btn-sm">Сбор данных страницы</Link>}
+          {collection.action === "login" && <LinkButton size="sm" to={loginRoute}>Войти в Fansly</LinkButton>}
+          {collection.action === "collection" && <LinkButton size="sm" to={collectionRoute}>Сбор данных страницы</LinkButton>}
           {page.platform === "fansly" && !collection.action && (
             <Link to={buildPageSectionRoute(page.label, "account")} className="hub-drill" aria-label={`Аккаунт ${page.label}`}>Аккаунт</Link>
           )}
-          <RowMenu label={`Действия со страницей ${page.label}`} items={menu} />
+          <Menu label={`Действия со страницей ${page.label}`} items={menu} />
         </div>
       </td>
     </tr>

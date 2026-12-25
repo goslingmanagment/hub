@@ -1,14 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
-import { toast } from "sonner";
 import type { PageChangeSetWire, PageChangeWire, PageManageState } from "@agency_hub_core/contracts";
 import { useApprovePageChange, useDiscardPageChange, useResolvePageChange, useUndoPageChange } from "@/api/page-changes";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Spinner } from "@agency_hub_core/ui/console/Skeleton";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Badge, Button, Disclosure, Field, Modal, Notice, Section, Segmented, Spinner, StatusBadge, Textarea, toast } from "@agency_hub_core/ui";
 import { formatAgo, formatDateTime } from "@agency_hub_core/look/format";
 import { PAGE_CHANGE_SET_STATUS, PAGE_CHANGE_STATUS, PAGE_CHANGE_STEP_STATE } from "@agency_hub_core/ui/statusWords";
 import { FIELD_LABEL, KIND_LABEL, SOURCE_LABEL, actorLabel, changeReasonLabel, secondsLabel, shortPost, stepLabel, triggerLabel, writeError } from "./pageManageWords.js";
@@ -36,8 +30,14 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 
 // ── the diff ─────────────────────────────────────────────────────────────────
 
-function Arrow() {
-  return <ArrowRight size={14} aria-label="станет" className="pm-arrow" />;
+/** A colour of the page's own, beside its name or its number. */
+export function Swatch({ color, children }: { color: string | null; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="pm-swatch" style={{ background: color ?? "transparent" }} aria-hidden="true" />
+      {children}
+    </span>
+  );
 }
 
 /** A list (tags, benefits): what stays plain, what comes green, what goes struck out. */
@@ -46,9 +46,11 @@ function ListDiff({ before, after }: { before: string[]; after: string[] }) {
   const wanted = new Set(after.map((item) => item.toLowerCase()));
   const removed = before.filter((item) => !wanted.has(item.toLowerCase()));
   return (
-    <span className="pm-chips">
-      {after.map((item) => <span key={`+${item}`} className={`badge ${had.has(item.toLowerCase()) ? "" : "pm-added"}`}>{had.has(item.toLowerCase()) ? item : `+ ${item}`}</span>)}
-      {removed.map((item) => <span key={`-${item}`} className="badge pm-removed" title="уберётся">{item}</span>)}
+    <span className="inline-flex flex-wrap gap-1.5">
+      {after.map((item) => had.has(item.toLowerCase())
+        ? <Badge key={item}>{item}</Badge>
+        : <Badge key={item} className="bg-good-soft text-good-text">+ {item}</Badge>)}
+      {removed.map((item) => <Badge key={item} className="bg-bad-soft text-bad-text line-through" title="уберётся">{item}</Badge>)}
       {after.length === 0 && removed.length === 0 && <span className="text-ink-3">пусто</span>}
     </span>
   );
@@ -59,7 +61,9 @@ function OrderDiff({ before, after, name }: { before: string[]; after: string[];
   const column = (ids: string[], label: string) => (
     <div>
       <p className="pm-col-label">{label}</p>
-      {ids.length === 0 ? <p className="text-ink-3">ничего</p> : <ol className="pm-order">{ids.map((id) => <li key={id}>{name(id)}</li>)}</ol>}
+      {ids.length === 0 ? <p className="text-ink-3">ничего</p> : (
+        <ol className="list-decimal space-y-0.5 pl-5">{ids.map((id) => <li key={id}>{name(id)}</li>)}</ol>
+      )}
     </div>
   );
   return <div className="pm-columns">{column(before, "Было")}{column(after, "Станет")}</div>;
@@ -67,20 +71,17 @@ function OrderDiff({ before, after, name }: { before: string[]; after: string[];
 
 /** A long text (a bio, a message): was and will be, side by side. */
 function TextDiff({ before, after }: { before: unknown; after: unknown }) {
-  return (
-    <div className="pm-columns">
-      <div><p className="pm-col-label">Было</p><p className="pm-text">{typeof before === "string" && before !== "" ? before : <span className="text-ink-3">пусто</span>}</p></div>
-      <div><p className="pm-col-label">Станет</p><p className="pm-text pm-text-after">{typeof after === "string" && after !== "" ? after : <span className="text-ink-3">пусто</span>}</p></div>
+  const column = (value: unknown, label: string, look: string) => (
+    <div>
+      <p className="pm-col-label">{label}</p>
+      <p className={look}>{typeof value === "string" && value !== "" ? value : <span className="text-ink-3">пусто</span>}</p>
     </div>
   );
+  return <div className="pm-columns">{column(before, "Было", "pm-text")}{column(after, "Станет", "pm-text pm-text-after")}</div>;
 }
 
-function Swatch({ color }: { color: string | null }) {
-  return color ? <span className="pm-swatch-line"><span className="pm-swatch" style={{ background: color }} aria-hidden="true" />{color}</span> : <span className="text-ink-3">—</span>;
-}
-
-function PostLink({ postId }: { postId: string }) {
-  return <a className="link" href={`https://fansly.com/post/${postId}`} target="_blank" rel="noreferrer" title={postId}>{shortPost(postId)}</a>;
+export function PostLink({ postId }: { postId: string }) {
+  return <a className="ui-link" href={`https://fansly.com/post/${postId}`} target="_blank" rel="noreferrer" title={postId}>{shortPost(postId)}</a>;
 }
 
 function scalar(field: string, value: unknown, names: Names): ReactNode {
@@ -91,7 +92,7 @@ function scalar(field: string, value: unknown, names: Names): ReactNode {
     case "delaySeconds":
     case "cooldownSeconds": return secondsLabel(typeof value === "number" ? value : null);
     case "hidden": return value === true ? "скрыта" : "видна";
-    case "color": return <Swatch color={typeof value === "string" ? value : null} />;
+    case "color": return typeof value === "string" ? <Swatch color={value}>{value}</Swatch> : <span className="text-ink-3">—</span>;
     default: return typeof value === "string" ? value : JSON.stringify(value);
   }
 }
@@ -103,8 +104,14 @@ function DiffValue({ kind, field, before, after, names }: { kind: Change["kind"]
   if (field === "about" || field === "content") return <TextDiff before={before} after={after} />;
   // A wanted tier filter of «any» is null on both sides of a new rule: say «любой» rather than a dash.
   const show = (value: unknown) => (field === "tierId" && value === null ? "любой" : scalar(field, value, names));
-  if (before === null) return <span className="pm-inline"><span className="pm-after">{show(after)}</span></span>;
-  return <span className="pm-inline"><span className="pm-before">{show(before)}</span><Arrow /><span className="pm-after">{show(after)}</span></span>;
+  if (before === null) return <span className="font-medium">{show(after)}</span>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="text-ink-2 line-through decoration-line-strong">{show(before)}</span>
+      <ArrowRight size={14} aria-label="станет" className="shrink-0 text-ink-3" />
+      <span className="font-medium">{show(after)}</span>
+    </span>
+  );
 }
 
 /** The diff lines of one change, each named only where the change has several fields. */
@@ -126,22 +133,29 @@ export function ChangeDiff({ change, names }: { change: Change; names: Names }) 
 function Warnings({ changes }: { changes: readonly Change[] }) {
   const warnings = [...new Set(changes.flatMap((change) => change.warnings))];
   if (warnings.length === 0) return null;
-  return <Notice tone="warning">{warnings.length === 1 ? warnings[0] : <ul className="pm-warnings">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}</Notice>;
+  return (
+    <Notice tone="warning">
+      {warnings.length === 1 ? warnings[0] : <ul className="list-disc pl-4.5">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+    </Notice>
+  );
 }
 
 function Steps({ change }: { change: Change }) {
   const busy = change.steps.some((step) => step.state !== "pending" && step.state !== "skipped");
   const done = change.steps.filter((step) => step.state === "applied" || step.state === "already_matched").length;
   return (
-    <Disclosure label={`Шаги: ${done > 0 ? `${done} из ${change.steps.length}` : change.steps.length}`} open={busy && change.status !== "applied" ? true : undefined}>
-      <ol className="pm-steps">
+    <Disclosure
+      summary={`Шаги: ${done > 0 ? `${done} из ${change.steps.length}` : change.steps.length}`}
+      open={busy && change.status !== "applied" ? true : undefined}
+    >
+      <ol className="grid gap-1.5">
         {change.steps.map((step) => (
-          <li key={step.id}>
-            <span className="pm-step-name">{stepLabel(step.route, step.intent)}</span>
+          <li key={step.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="min-w-50">{stepLabel(step.route, step.intent)}</span>
             <StatusBadge status={PAGE_CHANGE_STEP_STATE[step.state]} bare />
-            {step.stateReason && <span className="fan-cell-sub">{step.stateReason}</span>}
-            {step.state === "pending" && step.notBefore && <span className="fan-cell-sub">не раньше {formatDateTime(step.notBefore)}</span>}
-            {step.finishedAt && step.state !== "pending" && <span className="fan-cell-sub">{formatDateTime(step.finishedAt)}</span>}
+            {step.stateReason && <span className="cell-sub">{step.stateReason}</span>}
+            {step.state === "pending" && step.notBefore && <span className="cell-sub">не раньше {formatDateTime(step.notBefore)}</span>}
+            {step.finishedAt && step.state !== "pending" && <span className="cell-sub">{formatDateTime(step.finishedAt)}</span>}
           </li>
         ))}
       </ol>
@@ -163,42 +177,45 @@ function SetCard({ set, names, open }: { set: ChangeSet; names: Names; open: (di
   // A change in the state of its set (a draft, an approved, an applied set) says nothing of its own.
   const sharesStatus = set.changes.every((change) => change.status === set.status);
   const can = (action: ChangeSet["allowedActions"][number]) => set.allowedActions.includes(action);
+  const origin = set.source === "rollback" && set.parentChangeSetId !== null
+    ? `откат #${set.parentChangeSetId}`
+    : set.source === "owner_ui" || set.source === "agent_key" ? null : SOURCE_LABEL[set.source];
   return (
-    <article className="card pm-set" aria-labelledby={`pm-set-${set.id}`}>
-      <div className="card-header">
-        <div className="pm-set-title">
+    <article className="ui-card" aria-labelledby={`pm-set-${set.id}`}>
+      <div className="ui-card__head">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <StatusBadge status={status} />
-          <h3 id={`pm-set-${set.id}`} className="card-title">{title}</h3>
-          <span className="fan-cell-sub">#{set.id}</span>
+          <h3 id={`pm-set-${set.id}`} className="ui-card__title">{title}</h3>
+          <span className="cell-sub">#{set.id}</span>
         </div>
-        <div className="pm-actions">
-          {can("approve") && <button type="button" className="btn btn-primary btn-sm" onClick={() => open({ kind: "approve", set })}>Утвердить</button>}
-          {can("undo") && <button type="button" className="btn btn-sm" onClick={() => open({ kind: "undo", set })}>Откатить</button>}
-          {can("discard") && <button type="button" className="btn btn-ghost btn-sm" onClick={() => open({ kind: "discard", set })}>Отменить</button>}
+        <div className="ui-card__actions">
+          {can("approve") && <Button variant="primary" size="sm" onClick={() => open({ kind: "approve", set })}>Утвердить</Button>}
+          {can("undo") && <Button size="sm" onClick={() => open({ kind: "undo", set })}>Откатить</Button>}
+          {can("discard") && <Button variant="ghost" size="sm" onClick={() => open({ kind: "discard", set })}>Отменить</Button>}
         </div>
       </div>
-      <div className="card-body pm-set-body">
-        <div className="pm-set-meta">
-          <p className="pm-reason">{set.reason}</p>
-          <p className="fan-cell-sub">
-            Подготовил {actorLabel(set.preparedBy)}{set.source === "rollback" && set.parentChangeSetId !== null ? `, откат #${set.parentChangeSetId}` : set.source !== "owner_ui" && set.source !== "agent_key" ? `, ${SOURCE_LABEL[set.source]}` : ""} · {formatAgo(set.createdAt)}
+      <div className="ui-card__body grid gap-4">
+        <div>
+          <p>{set.reason}</p>
+          <p className="cell-sub">
+            Подготовил {actorLabel(set.preparedBy)}{origin && `, ${origin}`} · {formatAgo(set.createdAt)}
             {set.approvedBy && set.approvedAt && <> · утвердил {actorLabel(set.approvedBy)} {formatAgo(set.approvedAt)}</>}
             {set.finishedAt && set.status !== "discarded" && <> · закончено {formatAgo(set.finishedAt)}</>}
           </p>
-          {set.status === "discarded" && set.statusReason && <p className="fan-cell-sub">Отменено: {set.statusReason}</p>}
+          {set.status === "discarded" && set.statusReason && <p className="cell-sub">Отменено: {set.statusReason}</p>}
         </div>
         <Warnings changes={set.changes} />
-        <ul className="pm-changes">
+        <ul className="grid gap-3">
           {set.changes.map((change) => (
             <li key={change.id} className="pm-change">
-              <div className="pm-change-head">
-                <span className="pm-change-kind">{KIND_LABEL[change.kind]}</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold">{KIND_LABEL[change.kind]}</span>
                 {!sharesStatus && <StatusBadge status={PAGE_CHANGE_STATUS[change.status]} bare />}
                 {(change.status === "unknown" || change.status === "held") && can("resolve") && (
-                  <button type="button" className="btn btn-sm" onClick={() => open({ kind: "resolve", set, change })}>Разобрать</button>
+                  <Button size="sm" onClick={() => open({ kind: "resolve", set, change })}>Разобрать</Button>
                 )}
               </div>
-              {change.status !== "discarded" && changeReasonLabel(change.statusReason) && <p className="fan-cell-sub">{changeReasonLabel(change.statusReason)}</p>}
+              {change.status !== "discarded" && changeReasonLabel(change.statusReason) && <p className="cell-sub">{changeReasonLabel(change.statusReason)}</p>}
               <ChangeDiff change={change} names={names} />
               {change.steps.length > 0 && <Steps change={change} />}
             </li>
@@ -224,27 +241,25 @@ export function PageChangeSets({ pageLabel, sets, names, profileUrl, loading, fa
   const open = sets.filter(isOpen);
   const shown = view === "open" ? open : sets;
   return (
-    <section className="pm-sets" aria-labelledby="pm-sets-title">
-      <div className="pm-sets-head">
-        <h2 id="pm-sets-title" className="section-title">Изменения</h2>
-        <Segmented
-          label="Какие изменения показать"
-          value={view}
-          onChange={setView}
-          options={[{ value: "open", label: "Открытые", count: open.length }, { value: "all", label: "Все", count: sets.length }]}
-        />
-      </div>
+    <Section id="pm-sets" title="Изменения" actions={(
+      <Segmented
+        label="Какие изменения показать"
+        value={view}
+        onChange={setView}
+        options={[{ value: "open", label: "Открытые", count: open.length }, { value: "all", label: "Все", count: sets.length }]}
+      />
+    )}>
       {loading ? (
-        <div className="card"><div className="card-body"><Spinner /></div></div>
+        <div className="ui-card"><div className="ui-card__body"><Spinner /></div></div>
       ) : failed ? (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={retry}>Повторить</button>}>Список изменений не загрузился.</Notice>
+        <Notice tone="warning" role="alert" action={<Button size="sm" onClick={retry}>Повторить</Button>}>Список изменений не загрузился.</Notice>
       ) : shown.length === 0 ? (
-        <p className="fan-muted-line">{view === "open" ? "Открытых изменений нет." : "Изменений ещё не было."}</p>
+        <p className="text-14 text-ink-2">{view === "open" ? "Открытых изменений нет." : "Изменений ещё не было."}</p>
       ) : (
         shown.map((set) => <SetCard key={set.id} set={set} names={names} open={setDialog} />)
       )}
       {dialog && <ActionDialog pageLabel={pageLabel} dialog={dialog} names={names} profileUrl={profileUrl} onClose={() => setDialog(null)} />}
-    </section>
+    </Section>
   );
 }
 
@@ -290,23 +305,30 @@ function ActionDialog({ pageLabel, dialog, names, profileUrl, onClose }: { pageL
   }
 
   const text = {
-    approve: { title: `Утвердить набор #${set.id} для ${pageLabel}?`, message: "Hub запишет это на Fansly по шагам, с паузами. Тексты сразу увидят живые фаны.", confirm: "Утвердить", pendingLabel: "Утверждаем…", tone: "btn-primary" },
-    discard: { title: `Отменить набор #${set.id} для ${pageLabel}?`, message: "Ничего из него не уйдёт на Fansly.", confirm: "Отменить набор", pendingLabel: "Отменяем…", tone: "btn-danger" },
-    resolve: { title: `Разобрать: ${KIND_LABEL[dialog.kind === "resolve" ? dialog.change.kind : "pins"]}`, message: "Hub не знает, прошла ли запись. Посмотрите страницу на Fansly и скажите, что там.", confirm: "Записать", pendingLabel: "Записываем…", tone: "btn-primary" },
-    undo: { title: `Откатить набор #${set.id} на ${pageLabel}?`, message: "Hub подготовит черновик, который вернёт как было. Его тоже нужно будет утвердить.", confirm: "Подготовить откат", pendingLabel: "Готовим…", tone: "btn-primary" },
+    approve: { title: `Утвердить набор #${set.id} для ${pageLabel}?`, message: "Hub запишет это на Fansly по шагам, с паузами. Тексты сразу увидят живые фаны.", confirm: "Утвердить", pendingLabel: "Утверждаем…" },
+    discard: { title: `Отменить набор #${set.id} для ${pageLabel}?`, message: "Ничего из него не уйдёт на Fansly.", confirm: "Отменить набор", pendingLabel: "Отменяем…" },
+    resolve: { title: `Разобрать: ${KIND_LABEL[dialog.kind === "resolve" ? dialog.change.kind : "pins"]}`, message: "Hub не знает, прошла ли запись. Посмотрите страницу на Fansly и скажите, что там.", confirm: "Записать", pendingLabel: "Записываем…" },
+    undo: { title: `Откатить набор #${set.id} на ${pageLabel}?`, message: "Hub подготовит черновик, который вернёт как было. Его тоже нужно будет утвердить.", confirm: "Подготовить откат", pendingLabel: "Готовим…" },
   }[dialog.kind];
   const close = () => { if (!pending) onClose(); };
   const shownChanges = dialog.kind === "resolve" ? [dialog.change] : dialog.kind === "approve" ? set.changes : [];
 
   return (
-    <ModalShell title={text.title} onClose={close} size="short">
-      <div className="space-y-4">
-        <p className="dialog-text">{text.message}</p>
+    <Modal title={text.title} onClose={close} actions={error ? <Button onClick={close}>Закрыть</Button> : (
+      <>
+        <Button onClick={close} disabled={pending}>Назад</Button>
+        <Button variant={dialog.kind === "discard" ? "danger" : "primary"} loading={pending} disabled={!ready} onClick={() => void submit()}>
+          {pending ? text.pendingLabel : text.confirm}
+        </Button>
+      </>
+    )}>
+      <div className="grid gap-4">
+        <p className="ui-modal__text">{text.message}</p>
         {shownChanges.length > 0 && (
-          <ul className="pm-changes pm-dialog-changes">
+          <ul className="grid max-h-[50vh] gap-3 overflow-auto">
             {shownChanges.map((change) => (
               <li key={change.id} className="pm-change">
-                <span className="pm-change-kind">{KIND_LABEL[change.kind]}</span>
+                <span className="font-semibold">{KIND_LABEL[change.kind]}</span>
                 <ChangeDiff change={change} names={names} />
               </li>
             ))}
@@ -314,8 +336,8 @@ function ActionDialog({ pageLabel, dialog, names, profileUrl, onClose }: { pageL
         )}
         {(dialog.kind === "approve" || dialog.kind === "undo") && <Warnings changes={set.changes} />}
         {dialog.kind === "resolve" && (
-          <div className="pm-resolve">
-            {profileUrl && <a className="link" href={profileUrl} target="_blank" rel="noreferrer">Открыть страницу на Fansly</a>}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            {profileUrl && <a className="ui-link" href={profileUrl} target="_blank" rel="noreferrer">Открыть страницу на Fansly</a>}
             <Segmented
               label="Что на странице"
               value={outcome}
@@ -325,26 +347,22 @@ function ActionDialog({ pageLabel, dialog, names, profileUrl, onClose }: { pageL
           </div>
         )}
         {!error && (
-          <label className="block">
-            <span className="field-label">Причина</span>
-            <textarea className="textarea" rows={2} value={reason} maxLength={500} placeholder={dialog.kind === "approve" ? "например: проверил, всё верно" : ""} onChange={(event) => setReason(event.target.value)} data-autofocus />
-          </label>
+          <Field label="Причина">
+            {(control) => (
+              <Textarea
+                {...control}
+                rows={2}
+                value={reason}
+                maxLength={500}
+                placeholder={dialog.kind === "approve" ? "например: проверил, всё верно" : undefined}
+                onChange={(event) => setReason(event.target.value)}
+                data-autofocus
+              />
+            )}
+          </Field>
         )}
-        {error && <Notice tone="danger" role="alert" detail={error.detail}>{error.text}</Notice>}
+        {error && <Notice tone="danger" role="alert" title={error.text}>{error.detail}</Notice>}
       </div>
-      <div className="dialog-actions">
-        {error ? (
-          <button type="button" className="btn" onClick={close}>Закрыть</button>
-        ) : (
-          <>
-            <button type="button" className="btn" onClick={close} disabled={pending}>Назад</button>
-            <button type="button" className={`btn ${text.tone}`} disabled={pending || !ready} onClick={() => void submit()}>
-              {pending && <Spinner />}
-              {pending ? text.pendingLabel : text.confirm}
-            </button>
-          </>
-        )}
-      </div>
-    </ModalShell>
+    </Modal>
   );
 }

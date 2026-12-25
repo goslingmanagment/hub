@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { formatDayRange } from "@agency_hub_core/look/format";
 import { millsToNumber, sumMills } from "@agency_hub_core/shared";
+import { IconButton } from "@agency_hub_core/ui";
 import { Mark } from "./elements";
 import { Amount, type ReportProps } from "./MetricStrip";
 import type { Reading, Entry, Measure } from "./pageMetrics";
@@ -46,11 +47,9 @@ export function Calendar(props: ReportProps) {
       <div className="tf-by-day-head">
         <h2>{field.label}</h2>
         {dates.span > 7 ? <div className="tf-week-pick">
-          <button type="button" aria-label="Предыдущая неделя" disabled={start === 0} onClick={() => switchWeek(-7)}>
-            <ChevronLeft size={15} /></button>
+          <IconButton size="sm" icon={ChevronLeft} label="Предыдущая неделя" disabled={start === 0} onClick={() => switchWeek(-7)} />
           <span>{range}</span>
-          <button type="button" aria-label="Следующая неделя" disabled={start + 7 >= slots.length} onClick={() => switchWeek(7)}>
-            <ChevronRight size={15} /></button>
+          <IconButton size="sm" icon={ChevronRight} label="Следующая неделя" disabled={start + 7 >= slots.length} onClick={() => switchWeek(7)} />
         </div> : <span>{range}</span>}
       </div>
       {!single && <div className="tf-compact-days" role="group" aria-label="День недели">

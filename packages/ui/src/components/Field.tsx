@@ -31,11 +31,11 @@ export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
   return <input ref={ref} type={type} className={cx("ui-input", className)} {...rest} />;
 });
 
-/** A native list, styled: for 3–20 values. */
+/** A native list, styled: for 3–20 values. `className` goes to the box around it: its width, its place. */
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, children, ...rest }, ref) {
   return (
-    <span className="ui-select-wrap">
-      <select ref={ref} className={cx("ui-select", className)} {...rest}>{children}</select>
+    <span className={cx("ui-select-wrap", className)}>
+      <select ref={ref} className="ui-select" {...rest}>{children}</select>
       <ChevronDown size={16} strokeWidth={1.75} aria-hidden />
     </span>
   );

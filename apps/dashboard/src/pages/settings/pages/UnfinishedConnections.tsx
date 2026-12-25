@@ -1,27 +1,27 @@
 import { ChevronDown, Unplug } from "lucide-react";
-import { useState } from "react";
-import { Link } from "react-router";
+import { useState, type ReactNode } from "react";
 import { usePageBrowserDrafts } from "@/api/pageBrowserDrafts";
 import { usePageBrowserProfiles } from "@/api/pageBrowserOnboarding";
 import { ServerAdminCommand } from "@/components/shared/ServerAdminCommand";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Badge, Button, LinkButton, Menu, Notice, type Tone } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { browserDraftRoute, browserProfileRoute } from "@/lib/navigation";
-import type { Tone } from "@agency_hub_core/ui";
 import { browserStatusOf, onboardingChipOf } from "../../page-browser/pageBrowserOnboardingView.js";
 import { draftChipOf } from "../../page-browser/proxyEntryView.js";
 import { DeleteDraftConfirm } from "./PageConfirms.js";
 
-/** The connecting screens' chip tones in the dictionary's six (design-language.md §2.5). */
-const TONE: Readonly<Record<string, Tone>> = {
-  good: "success",
-  progress: "info",
-  neutral: "info",
-  warning: "warning",
-  danger: "danger",
-};
+function Connection({ name, note, status, children }: { name: string; note: string; status: { tone: Tone; label: string }; children: ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3">
+      <div className="min-w-0 flex-[1_1_200px]">
+        <p className="font-medium">{name}</p>
+        <p className="text-14 text-ink-2">{note}</p>
+      </div>
+      <Badge tone={status.tone}>{status.label}</Badge>
+      <div className="settings-actions">{children}</div>
+    </li>
+  );
+}
 
 /**
  * Fansly pages begun and not finished: drafts the server administrator has yet to
@@ -37,65 +37,55 @@ export function UnfinishedConnections() {
   const failed = (profiles.isError && !profiles.data) || (drafts.isError && !drafts.data);
   if (!failed && profileItems.length === 0 && draftItems.length === 0) return null;
   return (
-    <details className="card hub-proposals catalog-connections" open={failed || undefined}>
+    <details className="ui-card hub-proposals" open={failed || undefined}>
       <summary>
-        <Unplug size={17} aria-hidden /> Незавершённые подключения
+        <Unplug size={17} aria-hidden className="shrink-0 text-accent" /> Незавершённые подключения
         {profiles.data && drafts.data && <span className="hub-count">{profileItems.length + draftItems.length}</span>}
         <ChevronDown size={17} aria-hidden />
       </summary>
       {failed && (
-        <div className="card-body">
+        <div className="ui-card__body">
           <Notice
             tone="warning"
             role="alert"
-            action={<button type="button" className="btn btn-sm" onClick={() => { void profiles.refetch(); void drafts.refetch(); }}>Повторить</button>}
+            action={<Button size="sm" onClick={() => { void profiles.refetch(); void drafts.refetch(); }}>Повторить</Button>}
           >
             Список незавершённых подключений не загрузился.
           </Notice>
         </div>
       )}
       {(draftItems.length > 0 || profileItems.length > 0) && (
-        <ul className="settings-list" aria-label="Незавершённые подключения">
-          {draftItems.map((draft) => {
-            const chip = draftChipOf(draft);
-            return (
-              <li key={draft.name} className="settings-list-row" data-browser-draft={draft.name}>
-                <div className="settings-list-main">
-                  <p className="font-medium">{draft.name}</p>
-                  <p className="settings-second">{draft.page !== null ? "Черновик, существующая страница" : "Черновик"}</p>
-                </div>
-                <StatusBadge tone={TONE[chip.tone] ?? "info"}>{chip.label}</StatusBadge>
-                <div className="settings-actions">
-                  <Link to={browserDraftRoute(draft.name)} className="btn btn-sm">Изменить</Link>
-                  <RowMenu
-                    label={`Действия с черновиком ${draft.name}`}
-                    items={[{ label: "Удалить черновик", danger: true, onSelect: () => setDeleting(draft.name) }]}
-                  />
-                </div>
-              </li>
-            );
-          })}
-          {profileItems.map((profile) => {
-            const chip = onboardingChipOf(profile);
-            const browser = browserStatusOf(profile);
-            return (
-              <li key={profile.profileId} className="settings-list-row" data-browser-profile={profile.name}>
-                <div className="settings-list-main">
-                  <p className="font-medium">{profile.name}</p>
-                  <p className="settings-second">{browser.label}, создан {formatDateTime(profile.createdAt)}</p>
-                </div>
-                <StatusBadge tone={TONE[chip.tone] ?? "info"}>{chip.label}</StatusBadge>
-                <div className="settings-actions">
-                  <Link to={browserProfileRoute(profile.profileId)} className="btn btn-sm">Подключить</Link>
-                  <span className="settings-menu-gap" aria-hidden="true" />
-                </div>
-              </li>
-            );
-          })}
+        <ul className="divide-y divide-line-soft border-t border-line-soft" aria-label="Незавершённые подключения">
+          {draftItems.map((draft) => (
+            <Connection
+              key={draft.name}
+              name={draft.name}
+              note={draft.page !== null ? "Черновик, существующая страница" : "Черновик"}
+              status={draftChipOf(draft)}
+            >
+              <LinkButton size="sm" to={browserDraftRoute(draft.name)}>Изменить</LinkButton>
+              <Menu
+                label={`Действия с черновиком ${draft.name}`}
+                items={[{ label: "Удалить черновик", danger: true, onSelect: () => setDeleting(draft.name) }]}
+              />
+            </Connection>
+          ))}
+          {profileItems.map((profile) => (
+            <Connection
+              key={profile.profileId}
+              name={profile.name}
+              note={`${browserStatusOf(profile).label}, создан ${formatDateTime(profile.createdAt)}`}
+              status={onboardingChipOf(profile)}
+            >
+              <LinkButton size="sm" to={browserProfileRoute(profile.profileId)}>Подключить</LinkButton>
+              {/* As wide as a draft's menu: the buttons stand on one line. */}
+              <span className="w-9" />
+            </Connection>
+          ))}
         </ul>
       )}
       {draftItems.length > 0 && (
-        <div className="card-footer">
+        <div className="ui-card__foot block">
           <ServerAdminCommand
             text="Браузер по черновику создаёт администратор на рабочей машине: прокси и окружение вводить не нужно."
             command={draftItems.map((draft) => draft.command)}

@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import type { ConfigItem, ConfigUpdateBody, ConfigUpdateResponse } from "@agency_hub_core/contracts";
 import { useAdminConfig, useClearConfig, useUpdateConfig } from "@/api/adminConfig";
-import { KernelApiError } from "@/api/sdk";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
+import { Button, Disclosure, Notice, Switch, TextInput } from "@agency_hub_core/ui";
 import { CONFIG_COPY_RU } from "./configCopyRu.js";
 import { ConfigChoiceField } from "./ConfigChoiceField.js";
 import { CONFIG_MODE_CHOICES, configPageScope } from "./configurationChoices.js";
-import { errorStatus, isUnknownOutcome, rawError, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
+import { errorStatus, isConflict, isUnknownOutcome, rawError, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 
 type Scalar = string | number | boolean;
 
@@ -27,7 +26,7 @@ export function liveEditorKind(
     : null;
 }
 
-export function booleanPatchBody(
+function booleanPatchBody(
   item: Pick<ConfigItem, "key" | "overrideVersion">,
   target: boolean,
 ): ConfigUpdateBody {
@@ -73,7 +72,7 @@ export function configSnapshotChanged(snapshot: ConfigSnapshot, item: ConfigItem
     || snapshot.source !== next.source || snapshot.value !== next.value;
 }
 
-export function parseScalarInput(kind: ConfigItem["kind"], input: string):
+function parseScalarInput(kind: ConfigItem["kind"], input: string):
   | { valid: true; value: string | number }
   | { valid: false; message: string } {
   // The live API rejects every empty string override, including page allowlists.
@@ -94,7 +93,7 @@ export function parseScalarInput(kind: ConfigItem["kind"], input: string):
   return { valid: true, value };
 }
 
-export function prepareScalarSave(item: ConfigItem, snapshot: ConfigSnapshot, input: string):
+function prepareScalarSave(item: ConfigItem, snapshot: ConfigSnapshot, input: string):
   | { kind: "conflict" }
   | { kind: "invalid"; message: string }
   | { kind: "save"; body: ConfigUpdateBody } {
@@ -119,7 +118,7 @@ function savedValue(item: ConfigItem): string {
 }
 
 type PersistedConfigState = Pick<ConfigItem, "key" | "source" | "desired" | "overrideVersion">;
-export type ConfigWriteReceipt = ({
+type ConfigWriteReceipt = ({
   action: "save";
   key: string;
   value: Scalar;
@@ -130,11 +129,11 @@ export type ConfigWriteReceipt = ({
   previousVersion: number;
 }) & { observed?: boolean; verified?: PersistedConfigState };
 
-export function savedConfigReceipt(result: ConfigUpdateResponse["results"][number]): ConfigWriteReceipt {
+function savedConfigReceipt(result: ConfigUpdateResponse["results"][number]): ConfigWriteReceipt {
   return { action: "save", key: result.key, value: result.value, version: result.version };
 }
 
-export function configReceiptState(receipt: ConfigWriteReceipt, item: ConfigItem): "waiting" | "current" | "replaced" {
+function configReceiptState(receipt: ConfigWriteReceipt, item: ConfigItem): "waiting" | "current" | "replaced" {
   const verified = receipt.verified;
   const matchesVerified = verified && verified.key === item.key && verified.source === item.source
     && verified.overrideVersion === item.overrideVersion && verified.desired === item.desired;
@@ -196,15 +195,9 @@ function ReceiptReconciliation({ receipt, onVerified }: { receipt: ConfigWriteRe
     <div className="space-y-2 text-13 text-ink-2">
       <p role="status">{receipt.action === "save" ? `Сервер сохранил: ${displayValue(receipt.value)}.` : "Сервер убрал ручное значение."} Актуальное состояние ещё не подтверждено. Следующее изменение доступно после проверки.</p>
       {failed && <p role="alert" className="text-bad">Не удалось получить актуальное состояние. Сохранённое изменение не потеряно.</p>}
-      <button type="button" className={secondaryButton} disabled={query.isFetching} onClick={() => void refresh()}>
-        {query.isFetching ? "Проверяем…" : "Проверить состояние"}
-      </button>
+      <Button loading={query.isFetching} onClick={() => void refresh()}>{query.isFetching ? "Проверяем…" : "Проверить состояние"}</Button>
     </div>
   );
-}
-
-function isConflict(error: unknown): boolean {
-  return error instanceof KernelApiError && error.status === 409;
 }
 
 function useEditorMutations() {
@@ -222,31 +215,27 @@ function useEditorMutations() {
   };
 }
 
-const secondaryButton = "btn";
-const primaryButton = "btn btn-primary";
-const confirmButton = "btn btn-danger";
-
 function ChangeWarning({ item, action, before, after }: {
   item: ConfigItem;
   action: "save" | "revert";
   before: Scalar;
-  after?: Scalar;
+  after: Scalar | undefined;
 }) {
   const warning = CONFIG_COPY_RU[item.key]?.warning ?? item.costWarning;
   return (
-    <div className="notice notice-warning flex-col gap-1">
-      <p className="font-medium">
-        {action === "revert"
-          ? "Убрать ваше ручное значение и вернуть настройку сервера?"
-          : `${displayValue(before)} → ${displayValue(after ?? "")}`}
-      </p>
+    <Notice
+      tone="warning"
+      title={action === "revert"
+        ? "Убрать ваше ручное значение и вернуть настройку сервера?"
+        : `${displayValue(before)} → ${displayValue(after ?? "")}`}
+    >
       {action === "revert" && (
         <p>Hub возьмёт значение из настроек сервера. Оно может отличаться от исходного значения программы.</p>
       )}
       {item.destructive && <p>Снижение или очистка может безвозвратно удалить данные.</p>}
       {warning && <p>{warning}</p>}
       <p>Применяется без перезапуска, обычно в течение минуты.</p>
-    </div>
+    </Notice>
   );
 }
 
@@ -262,15 +251,13 @@ function MutationStatus({ pending, pendingApply, error, success, conflict }: {
     : pendingApply
       ? "Сохранено. Ждём, пока настройку подхватят все части Hub — обычно до минуты."
       : success;
-  const visibleError = error != null && !conflict;
-  if (!message && !visibleError) return null;
   return (
     <>
-      {message && <p role="status" aria-live="polite" className="text-13 text-ink-3">{message}</p>}
-      {visibleError && (
+      {message && <p role="status" className="text-13 text-ink-3">{message}</p>}
+      {error != null && !conflict && (
         <div role="alert" className="text-13 text-bad">
           <p>{saveFailureWords(error)}</p>
-          {saveFailureReason(error) !== null && <Disclosure label="Подробнее"><p>{saveFailureReason(error)}</p></Disclosure>}
+          {saveFailureReason(error) !== null && <Disclosure summary="Подробнее"><p>{saveFailureReason(error)}</p></Disclosure>}
         </div>
       )}
     </>
@@ -362,69 +349,61 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
   }
 
   return (
-    <div className="settings-editor space-y-2">
+    <div className="settings-editor">
       <div className="settings-editor-controls">
-        <div className="settings-editor-field">
-          {useChoices ? <ConfigChoiceField configKey={item.key} label={label} value={input} disabled={pending} invalid={draft !== null && !parsed.valid} isDraft={draft !== null} onChange={changeInput} /> : <input
-            type={item.kind === "string" ? "text" : "number"}
-            aria-label={`${label}${unit ? `, ${unit}` : ""} значение`}
-            aria-describedby={copy?.short ? `config-description-${item.key}` : undefined}
-            aria-invalid={draft !== null && !parsed.valid}
-            value={input}
-            disabled={pending}
-            onChange={(event) => changeInput(event.target.value)}
-            className={`input min-w-0 flex-1 ${item.kind === "string" ? "font-mono text-13" : "tabular-nums"}`}
-            style={unit ? { paddingRight: Math.min(106, 20 + unit.length * 6) } : undefined}
-          />}
+        <div className="relative min-w-0">
+          {useChoices ? (
+            <ConfigChoiceField configKey={item.key} label={label} value={input} disabled={pending} invalid={draft !== null && !parsed.valid} isDraft={draft !== null} onChange={changeInput} />
+          ) : (
+            <TextInput
+              type={item.kind === "string" ? "text" : "number"}
+              aria-label={`${label}${unit ? `, ${unit}` : ""} значение`}
+              aria-describedby={copy?.short ? `config-description-${item.key}` : undefined}
+              aria-invalid={draft !== null && !parsed.valid}
+              value={input}
+              disabled={pending}
+              onChange={(event) => changeInput(event.target.value)}
+              className={item.kind === "string" ? "font-mono text-13" : "tabular-nums"}
+              style={unit ? { paddingRight: Math.min(106, 20 + unit.length * 6) } : undefined}
+            />
+          )}
           {unit && <span className="settings-unit" aria-hidden="true">{unit}</span>}
         </div>
-        <button
-          type="button"
-          onClick={save}
-          disabled={pending || !dirty || !parsed.valid || needsReview}
-          className={confirm?.action === "save" ? confirmButton : primaryButton}
-        >
+        <Button variant={confirm?.action === "save" ? "danger" : "primary"} disabled={pending || !dirty || !parsed.valid || needsReview} onClick={save}>
           {confirm?.action === "save" ? "Подтвердить" : "Сохранить"}
-        </button>
+        </Button>
       </div>
       {(showCancel || item.source === "override") && (
-        <div className="settings-editor-actions">
-          {showCancel && (
-            <button type="button" onClick={resetDraft} disabled={pending} className={secondaryButton}>
-              Отмена
-            </button>
-          )}
+        <div className="flex flex-wrap gap-2">
+          {showCancel && <Button disabled={pending} onClick={resetDraft}>Отмена</Button>}
           {item.source === "override" && (
-            <button
-              type="button"
-              onClick={revert}
+            <Button
+              variant={confirm?.action === "revert" ? "danger" : "secondary"}
               disabled={pending || dirty || needsReview}
               title={dirty ? "Сначала сохраните или отмените ваш ввод" : "Убрать ручное значение и использовать настройку сервера"}
-              className={confirm?.action === "revert" ? confirmButton : secondaryButton}
+              onClick={revert}
             >
               {confirm?.action === "revert" ? "Подтвердить возврат" : "Вернуть настройку сервера"}
-            </button>
+            </Button>
           )}
         </div>
       )}
       {draft !== null && !parsed.valid && <p role="alert" className="text-13 text-bad">{parsed.message}</p>}
       {dirty && !needsReview && <p className="text-13 text-ink-3">Изменение ещё не сохранено.</p>}
       {needsReview && (
-        <div role="alert" className="notice notice-warning flex-col gap-2">
+        <Notice tone="warning" role="alert" className="settings-review">
           <p>Пока вы редактировали, настройку изменили. Сравните значения и выберите, что оставить.</p>
           <p>Сохранено на сервере: <strong className="break-all font-mono">{savedValue(item)}</strong></p>
           {draft !== null && <p>Ваше значение: <strong className="break-all font-mono">{displayValue(input)}</strong></p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={resetDraft} disabled={pending} className={secondaryButton}>Оставить значение сервера</button>
-            {draft !== null && (
-              <button type="button" onClick={keepDraft} disabled={pending} className={secondaryButton}>Продолжить с моим значением</button>
-            )}
+            <Button disabled={pending} onClick={resetDraft}>Оставить значение сервера</Button>
+            {draft !== null && <Button disabled={pending} onClick={keepDraft}>Продолжить с моим значением</Button>}
           </div>
           {draft !== null && <p>Выбор вашего значения пока ничего не меняет на сервере. Для применения нажмите «Сохранить».</p>}
-        </div>
+        </Notice>
       )}
       {confirm !== null && !needsReview && (
-        <ChangeWarning item={item} action={confirm.action} before={confirm.snapshot.value} {...(parsed.valid ? { after: parsed.value } : {})} />
+        <ChangeWarning item={item} action={confirm.action} before={confirm.snapshot.value} after={parsed.valid ? parsed.value : undefined} />
       )}
       {receipt.waiting && receipt.receipt && <ReceiptReconciliation receipt={receipt.receipt} onVerified={receipt.verified} />}
       <MutationStatus pending={mutations.pending} pendingApply={!receipt.waiting && item.pendingApply} error={mutations.error} success={receipt.success} conflict={conflict} />
@@ -432,14 +411,22 @@ export function ConfigEditor({ item, friendly = false }: { item: ConfigItem; fri
   );
 }
 
-/**
- * What a yes-or-no parameter does, whichever screen shows it: the second press on
- * what needs a confirmation, the version the write was armed with, a write that
- * cannot go on a stale confirmation. «Все параметры» and a business screen's own
- * switch run the same logic and send the same body.
- */
-export function useBooleanConfigToggle(item: ConfigItem, options: { alwaysConfirm?: boolean } = {}) {
-  const alwaysConfirm = options.alwaysConfirm === true;
+/** Words by the answer; a real conflict has its own panel. */
+function saveFailureWords(error: unknown): string {
+  const status = errorStatus(error);
+  if (status === 400) return "Hub не принял это значение: проверьте его и сохраните ещё раз.";
+  if (status === 403) return "Менять параметры может только владелец.";
+  if (isUnknownOutcome(error)) return `${UNKNOWN_OUTCOME} Обновите экран и проверьте значение.`;
+  return "Не удалось сохранить: Hub отказал. Значение прежнее.";
+}
+
+/** A refused value: the server names the allowed range, the screen keeps it folded. */
+function saveFailureReason(error: unknown): string | null {
+  return errorStatus(error) === 400 ? rawError(error) ?? null : null;
+}
+
+/** A yes-or-no parameter: a second press on what needs a confirmation, and no write on a stale one. */
+export function BooleanConfigEditor({ item, alwaysConfirm = false }: { item: ConfigItem; alwaysConfirm?: boolean }) {
   const mutations = useEditorMutations();
   const [confirm, setConfirm] = useState<(BooleanConfirm & { snapshot: ConfigSnapshot }) | null>(null);
   const receipt = useConfigReceipt(item);
@@ -447,8 +434,7 @@ export function useBooleanConfigToggle(item: ConfigItem, options: { alwaysConfir
     ? receipt.receipt.value === true : seedValue(item) === "true";
   const needsConfirm = alwaysConfirm || Boolean(item.costWarning) || item.destructive;
   const conflict = isConflict(mutations.error);
-  const staleConfirmation = confirm !== null && configSnapshotChanged(confirm.snapshot, item);
-  const needsReview = conflict || staleConfirmation;
+  const needsReview = conflict || (confirm !== null && configSnapshotChanged(confirm.snapshot, item));
   const pending = mutations.pending || receipt.waiting;
 
   function reset() {
@@ -489,77 +475,46 @@ export function useBooleanConfigToggle(item: ConfigItem, options: { alwaysConfir
     setConfirm(null);
   }
 
-  return { mutations, receipt, confirm, setConfirm, current, needsConfirm, conflict, staleConfirmation, needsReview, pending, reset, toggle, revert };
-}
-
-/** Words by the answer; a real conflict has its own panel. */
-function saveFailureWords(error: unknown): string {
-  const status = errorStatus(error);
-  if (status === 400) return "Hub не принял это значение: проверьте его и сохраните ещё раз.";
-  if (status === 403) return "Менять параметры может только владелец.";
-  if (isUnknownOutcome(error)) return `${UNKNOWN_OUTCOME} Обновите экран и проверьте значение.`;
-  return "Не удалось сохранить: Hub отказал. Значение прежнее.";
-}
-
-/** A refused value: the server names the allowed range, the screen keeps it folded. */
-function saveFailureReason(error: unknown): string | null {
-  return errorStatus(error) === 400 ? rawError(error) ?? null : null;
-}
-
-export function BooleanConfigEditor({ item, alwaysConfirm = false }: { item: ConfigItem; alwaysConfirm?: boolean }) {
-  const { mutations, receipt, confirm, current, conflict, needsReview, pending, reset, toggle, revert } = useBooleanConfigToggle(item, { alwaysConfirm });
-  const label = CONFIG_COPY_RU[item.key]?.title ?? item.label;
-
   return (
-    <div className="settings-editor space-y-2">
-      <div className="settings-editor-controls">
-        <div className="flex min-h-10 min-w-0 items-center gap-2">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={current}
-            aria-label={`${label} значение`}
-            aria-describedby={CONFIG_COPY_RU[item.key]?.short ? `config-description-${item.key}` : undefined}
-            onClick={toggle}
-            disabled={pending || needsReview}
-            className="switch"
-          />
-          <span className="text-14 text-ink">{current ? "Включено" : "Выключено"}</span>
-        </div>
+    <div className="settings-editor">
+      <div className="flex flex-wrap items-center gap-2">
+        <Switch
+          checked={current}
+          disabled={pending || needsReview}
+          onChange={toggle}
+          label={<><span className="sr-only">{CONFIG_COPY_RU[item.key]?.title ?? item.label}: </span>{current ? "Включено" : "Выключено"}</>}
+        />
         {confirm?.action === "save" && !needsReview && (
-          <button type="button" onClick={toggle} disabled={pending} className={confirmButton}>
+          <Button variant="danger" disabled={pending} onClick={toggle}>
             {confirm.target ? "Подтвердить включение" : "Подтвердить выключение"}
-          </button>
+          </Button>
         )}
       </div>
       {(item.source === "override" || (confirm !== null && !needsReview)) && (
-        <div className="settings-editor-actions">
+        <div className="flex flex-wrap gap-2">
           {item.source === "override" && (
-            <button
-              type="button"
-              onClick={revert}
+            <Button
+              variant={confirm?.action === "revert" ? "danger" : "secondary"}
               disabled={pending || needsReview}
               title="Убрать ручное значение и использовать настройку сервера"
-              className={confirm?.action === "revert" ? confirmButton : secondaryButton}
+              onClick={revert}
             >
               {confirm?.action === "revert" ? "Подтвердить возврат" : "Вернуть настройку сервера"}
-            </button>
+            </Button>
           )}
-          {confirm !== null && !needsReview && (
-            <button type="button" onClick={reset} disabled={pending} className={secondaryButton}>Отмена</button>
-          )}
+          {confirm !== null && !needsReview && <Button disabled={pending} onClick={reset}>Отмена</Button>}
         </div>
       )}
       {needsReview && (
-        <div role="alert" className="notice notice-warning flex-col gap-2">
+        <Notice tone="warning" role="alert" className="settings-review">
           <p>Пока вы выбирали действие, настройку изменили. Проверьте значения перед повторной попыткой.</p>
           <p>Сохранено на сервере: <strong>{savedValue(item)}</strong>.</p>
           {confirm?.action === "save" && <p>Вы выбрали: <strong>{displayValue(confirm.target)}</strong>.</p>}
-          <button type="button" onClick={reset} disabled={pending} className={secondaryButton}>Продолжить с текущей настройкой</button>
-        </div>
+          <Button disabled={pending} onClick={reset}>Продолжить с текущей настройкой</Button>
+        </Notice>
       )}
       {confirm !== null && !needsReview && (
-        <ChangeWarning item={item} action={confirm.action} before={current} {...(confirm.action === "save" ? { after: confirm.target } : {})} />
+        <ChangeWarning item={item} action={confirm.action} before={current} after={confirm.action === "save" ? confirm.target : undefined} />
       )}
       {receipt.waiting && receipt.receipt && <ReceiptReconciliation receipt={receipt.receipt} onVerified={receipt.verified} />}
       <MutationStatus pending={mutations.pending} pendingApply={!receipt.waiting && item.pendingApply} error={mutations.error} success={receipt.success} conflict={conflict} />

@@ -8,22 +8,16 @@ import { useAdminModels, useAdminPages, useAdminReorderModels } from "@/api/admi
 import { useAdminUsers } from "@/api/adminUsers";
 import { useOfapiStatusQuery } from "@/api/waiting";
 import { useListState } from "@/components/layout/ListHistory";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Card, Disclosure, EmptyState, ErrorState, LinkButton, Notice, SearchInput, Segmented, Select, Skeleton, staleDataText } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { buildPageSectionRoute } from "@/lib/navigation";
-import { engineStatusState } from "../engine/engineDisplay.js";
+import { toastError } from "@agency_hub_core/ui/settingsFeedback";
+import { useEngineStatusOf } from "../engine/useEngineStatusOf.js";
 import { CreateModelModal } from "../CreateModelModal.js";
 import { CreatePageModal } from "../CreatePageModal.js";
 import { EditModelModal } from "../EditModelModal.js";
 import { EditPageModal } from "../EditPageModal.js";
-import { toastError } from "@agency_hub_core/ui/settingsFeedback";
 import { AddPageWindow } from "./AddPageWindow.js";
 import { ForbiddenWordsWindow } from "./ForbiddenWordsWindow.js";
 import { ModelCard } from "./ModelCard.js";
@@ -56,14 +50,13 @@ function CatalogSkeleton() {
   return (
     <div className="stack" aria-hidden="true">
       {[3, 2].map((rows, index) => (
-        <div key={index} className="card">
-          <div className="card-header"><div className="space-y-2"><Skeleton width={140} /><Skeleton width={80} /></div></div>
-          <div className="card-body space-y-4">
+        <Card key={index} title={<Skeleton width={140} />} description={<Skeleton width={80} />}>
+          <div className="space-y-4">
             {Array.from({ length: rows }, (_, row) => (
               <div key={row} className="flex gap-6"><Skeleton width={120} /><Skeleton width={110} /><Skeleton width={160} /></div>
             ))}
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   );
@@ -80,6 +73,7 @@ export function ModelsPagesPage() {
   const connectionsQuery = useAdminConnections();
   const overviewQuery = useSyncOverview();
   const engineQuery = useSyncEnginePages();
+  const engineStatusOf = useEngineStatusOf();
   const usersQuery = useAdminUsers();
   const ofapiQuery = useOfapiStatusQuery("owner");
   const reorder = useAdminReorderModels();
@@ -110,11 +104,6 @@ export function ModelsPagesPage() {
   const lit = useAnchoredPage(pages !== undefined && !filtered);
   const workersOf = useMemo(() => workersByPage(usersQuery.data), [usersQuery.data]);
 
-  const engineStatusOf = (pageLabel: string) => {
-    if (engineQuery.data === undefined && engineQuery.isLoading) return { kind: "loading" } as const;
-    if (engineQuery.data === undefined && engineQuery.isError) return { kind: "error" } as const;
-    return engineStatusState(engineQuery.data?.pages.find((entry) => entry.pageLabel === pageLabel));
-  };
   const collectionOf = (page: AssignedPage) => pageCollection(page, {
     overview: overviewQuery.data,
     overviewFailed: overviewQuery.isError,
@@ -161,32 +150,21 @@ export function ModelsPagesPage() {
     <PageHeader
       actions={(
         <>
-          {models !== undefined && modelList.length === 0 && <span className="settings-header-reason">Сначала добавьте модель</span>}
-          <button type="button" className="btn" onClick={() => setShowCreateModel(true)}>
-            <Plus size={16} aria-hidden="true" /> Новая модель
-          </button>
-          <button type="button" className="btn btn-primary" disabled={addPageDisabled} onClick={() => setAdding({})}>
-            <Plus size={16} aria-hidden="true" /> Добавить страницу
-          </button>
+          {models !== undefined && modelList.length === 0 && <span className="text-14 text-ink-2">Сначала добавьте модель</span>}
+          <Button icon={Plus} onClick={() => setShowCreateModel(true)}>Новая модель</Button>
+          <Button variant="primary" icon={Plus} disabled={addPageDisabled} onClick={() => setAdding({})}>Добавить страницу</Button>
         </>
       )}
       fresh={pagesQuery.dataUpdatedAt ? { at: pagesQuery.dataUpdatedAt, onRefresh: refetchAll, refreshing } : undefined}
     />
   );
 
-  if (pagesQuery.isLoading && !pages) {
-    return <>{header}<CatalogSkeleton /></>;
-  }
+  if (pagesQuery.isLoading) return <>{header}<CatalogSkeleton /></>;
   if (!pages) {
     return (
       <>
         {header}
-        <StatusPanel
-          tone="error"
-          title="Hub не ответил"
-          description="Список страниц не пришёл. Это не значит, что страниц нет."
-          action={<button type="button" className="btn btn-sm" onClick={refetchAll}>Повторить</button>}
-        />
+        <div className="stack"><ErrorState onRetry={refetchAll}>Список страниц не пришёл. Это не значит, что страниц нет.</ErrorState></div>
       </>
     );
   }
@@ -210,12 +188,12 @@ export function ModelsPagesPage() {
   const count = (test: (page: AssignedPage) => boolean) => [...matching].filter(test).length;
   const visible = groups.flatMap((group, index) => {
     if (!filtered) return [{ group, index, total: group.pages.length }];
-    const rows = group.pages.filter((page) => matching.has(page) && (
-      cut === "all" || attention(page)
-    ));
+    const rows = group.pages.filter((page) => matching.has(page) && (cut === "all" || attention(page)));
     const emptyModel = !group.pages.length && !platform && cut === "all" && [group.name, group.slug].join(" ").toLowerCase().includes(term);
     return rows.length || emptyModel ? [{ group: { ...group, pages: rows }, index, total: group.pages.length }] : [];
   });
+
+  const forbidden = forbiddenQuery.data?.models.find((entry) => entry.modelSlug === forbiddenOf);
 
   // One quiet notice for every part that did not come (no more than two notices with the login one).
   const partial: string[] = [];
@@ -228,41 +206,40 @@ export function ModelsPagesPage() {
     <>
       {header}
       <div className="stack">
-        {(loginPages.length > 0 || partial.length > 0) && (
-          <div className="settings-notices">
-            {loginPages.length === 1 && (
-              <Notice
-                tone="danger"
-                action={<Link to={buildPageSectionRoute(loginPages[0]!, "browser-login")} className="btn btn-sm">Войти в Fansly</Link>}
-              >
-                {loginPages[0]}: Fansly просит войти заново. Новые сообщения не приходят.
-              </Notice>
-            )}
-            {loginPages.length > 1 && (
-              <Notice tone="danger">
-                Нужен вход на {loginPages.length} страницах:{" "}
-                {loginPages.map((label, index) => (
-                  <span key={label}>
-                    <Link to={buildPageSectionRoute(label, "browser-login")} className="link">{label}</Link>
-                    {index < loginPages.length - 1 ? ", " : "."}
-                  </span>
-                ))}
-              </Notice>
-            )}
-            {partial.length > 0 && (
-              <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={refetchAll}>Повторить</button>}>
-                {partial.join(" ")}
-              </Notice>
-            )}
-          </div>
-        )}
+        <div className="settings-notices">
+          {loginPages.length === 1 && (
+            <Notice
+              tone="danger"
+              action={<LinkButton size="sm" to={buildPageSectionRoute(loginPages[0]!, "browser-login")}>Войти в Fansly</LinkButton>}
+            >
+              {loginPages[0]}: Fansly просит войти заново. Новые сообщения не приходят.
+            </Notice>
+          )}
+          {loginPages.length > 1 && (
+            <Notice tone="danger">
+              Нужен вход на {loginPages.length} страницах:{" "}
+              {loginPages.map((label, index) => (
+                <span key={label}>
+                  <Link to={buildPageSectionRoute(label, "browser-login")} className="ui-link">{label}</Link>
+                  {index < loginPages.length - 1 ? ", " : "."}
+                </span>
+              ))}
+            </Notice>
+          )}
+          {partial.length > 0 && (
+            <Notice tone="warning" role="alert" action={<Button size="sm" onClick={refetchAll}>Повторить</Button>}>
+              {partial.join(" ")}
+            </Notice>
+          )}
+        </div>
 
         {!modelsUnavailable && modelList.length === 0 && (
-          <StatusPanel
+          <EmptyState
             title="Моделей пока нет"
-            description="Добавьте модель, потом подключите к ней страницы."
-            action={<button type="button" className="btn btn-primary btn-sm" onClick={() => setShowCreateModel(true)}>Новая модель</button>}
-          />
+            action={<Button variant="primary" size="sm" onClick={() => setShowCreateModel(true)}>Новая модель</Button>}
+          >
+            Добавьте модель, потом подключите к ней страницы.
+          </EmptyState>
         )}
 
         <UnfinishedConnections />
@@ -272,16 +249,20 @@ export function ModelsPagesPage() {
               { value: "all", label: "Все", count: matching.size },
               { value: "attention", label: "Есть проблемы", count: count(attention) },
             ]} />
-            <select className="select hub-platform-choice" aria-label="Площадка" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+            <Select className="hub-platform-choice" aria-label="Площадка" value={platform} onChange={(event) => setPlatform(event.target.value)}>
               <option value="">Все площадки</option>
               {platforms.map((option) => <option key={option.key} value={option.key}>{option.title}</option>)}
-            </select>
-            <FindField label="Модель, страница или логин" value={query} onChange={setQuery} />
+            </Select>
+            <SearchInput placeholder="Модель, страница или логин" value={query} onChange={setQuery} />
           </div>
         )}
         {filtered && visible.length === 0 && (
-          <SearchFallback title="Нет подходящих страниц" count={term ? found.length : 0}
-            widen={() => { setCut("all"); setPlatform(""); }} reset={reset} />
+          <SearchFallback
+            title="Нет подходящих страниц"
+            count={term ? found.length : 0}
+            widen={() => { setCut("all"); setPlatform(""); }}
+            reset={reset}
+          />
         )}
         {visible.map(({ group, index, total }) => (
           <ModelCard
@@ -294,7 +275,7 @@ export function ModelsPagesPage() {
             reorderPending={reorder.isPending}
             modelsUnavailable={modelsUnavailable}
             highlighted={lit}
-            collectionOf={(page) => collections.get(page.label) ?? collectionOf(page)}
+            collectionOf={(page) => collections.get(page.label)!}
             workersOf={workersOf}
             onMove={(direction) => void moveModel(index, direction)}
             onAddPage={() => setAdding({ modelSlug: group.slug })}
@@ -307,7 +288,7 @@ export function ModelsPagesPage() {
           />
         ))}
 
-        <Disclosure label="Подробнее">
+        <Disclosure summary="Подробнее">
           <p>Порядок моделей задаёт порядок в фильтре страницы и в списках консоли.</p>
           <p>В колонке «Кто работает» показаны чаттеры с доступом. Настроить доступ можно в разделе «Люди».</p>
           <p>Отключённая страница сохраняет собранную историю.</p>
@@ -319,25 +300,23 @@ export function ModelsPagesPage() {
           ofapi={ofapiQuery.status}
           onClose={() => setAdding(null)}
           onChooseOnlyFans={() => {
-            setCreate(adding.modelSlug ? { modelSlug: adding.modelSlug } : {});
+            setCreate(adding);
             setAdding(null);
           }}
         />
       )}
       {create && ofapiQuery.status === "on" && (
-        <CreatePageModal
-          models={modelList}
-          {...(create.modelSlug ? { initialModelSlug: create.modelSlug } : {})}
-          onClose={() => setCreate(null)}
-        />
+        <CreatePageModal models={modelList} initialModelSlug={create.modelSlug} onClose={() => setCreate(null)} />
       )}
       {showCreateModel && <CreateModelModal onClose={() => setShowCreateModel(false)} />}
-      {forbiddenOf !== null && (() => {
-        const entry = forbiddenQuery.data?.models.find((item) => item.modelSlug === forbiddenOf);
-        return entry ? (
-          <ForbiddenWordsWindow modelSlug={entry.modelSlug} modelName={entry.modelName} words={entry.words} onClose={() => setForbiddenOf(null)} />
-        ) : null;
-      })()}
+      {forbidden && (
+        <ForbiddenWordsWindow
+          modelSlug={forbidden.modelSlug}
+          modelName={forbidden.modelName}
+          words={forbidden.words}
+          onClose={() => setForbiddenOf(null)}
+        />
+      )}
       {editModel && <EditModelModal model={editModel} onClose={() => setEditModel(null)} />}
       {deleteModel && <DeleteModelConfirm model={deleteModel} onClose={() => setDeleteModel(null)} />}
       {editPage && !modelsUnavailable && modelList.length > 0 && (

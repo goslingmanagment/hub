@@ -12,303 +12,6 @@
  * over 150 ms and a drawer sliding over 200 ms.
  */
 @layer components {
-  /* ── The screen's column (the frame around it is packages/ui's: styles/place.css) ── */
-  .app-main {
-    min-width: 0;
-    padding: 24px var(--gutter) 48px;
-  }
-  .app-content {
-    max-width: var(--content-max);
-    margin: 0 auto;
-    min-width: 0;
-  }
-  @media (max-width: 767px) {
-    .app-main { padding: 16px 16px 32px; }
-  }
-
-  /* ── Screen header ───────────────────────────────────────────────────── */
-  /* The bar stays over the scroll, so what a screen shows (the page, the
-     period) is always in sight. It is a child of the screen, not of a header
-     box: a sticky element only sticks inside its parent. */
-  .page-crumbs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-secondary);
-  }
-  .page-crumbs a:hover { color: var(--color-text-primary); }
-  .page-crumbs svg { flex: 0 0 auto; color: var(--color-text-muted); }
-  .page-bar {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 32px;
-    min-height: var(--bar-height);
-    padding: 8px 0;
-    background: var(--color-bg);
-  }
-  .page-title {
-    min-width: 0;
-    font-size: 24px;
-    line-height: 32px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    color: var(--color-text-primary);
-  }
-  .page-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .page-actions:empty { display: none; }
-  /* Far right, always in the same place: the chip does not jump when a screen
-     has no period. One line to swap with the period if the owner prefers. */
-  .page-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-left: auto;
-    min-width: 0;
-  }
-  .page-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 32px;
-    margin-top: -4px;
-    margin-bottom: 24px;
-  }
-  .page-meta:empty { display: none; }
-  .page-subtitle {
-    min-width: 0;
-    max-width: 640px;
-    font-size: 15px;
-    line-height: 22px;
-    color: var(--color-text-secondary);
-  }
-  .page-window {
-    margin-left: auto;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-secondary);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .page-window:empty { display: none; }
-  .page-window-note { color: var(--color-text-muted); }
-  .page-fresh {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: inherit;
-    cursor: pointer;
-    transition: color 0.15s;
-  }
-  .page-fresh svg { color: var(--color-text-muted); }
-  .page-fresh:hover,
-  .page-fresh:hover svg { color: var(--color-text-primary); }
-  .page-fresh:disabled { cursor: default; opacity: 0.6; }
-
-  /* The page's word on a screen that shows every page anyway. */
-  .page-scope {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-muted);
-  }
-
-  @media (max-width: 767px) {
-    .page-bar { position: static; }
-    .page-controls { width: 100%; justify-content: flex-start; margin-left: 0; }
-    .page-controls .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
-    .page-window { margin-left: 0; text-align: left; }
-  }
-
-  /* ── Page chip: the filter of the page, first thing to find in a header ── */
-  .chip-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 36px;
-    padding: 0 12px;
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-button);
-    background: var(--color-card);
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 22px;
-    white-space: nowrap;
-    color: var(--color-text-primary);
-    transition: background-color 0.15s, color 0.15s, border-color 0.15s;
-  }
-  button.chip:hover { background: var(--color-hover); }
-  .chip svg { flex: 0 0 auto; color: var(--color-text-muted); }
-  /* A chip that is on cannot be mistaken for one that is off. */
-  .chip-on {
-    padding: 0 4px 0 0;
-    border-color: var(--color-accent-border);
-    background: var(--color-accent-soft);
-    color: var(--color-accent);
-  }
-  .chip-on svg { color: var(--color-accent); }
-  .chip-open {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 34px;
-    padding: 0 8px 0 12px;
-    color: inherit;
-    font-weight: inherit;
-  }
-  .chip-clear {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-inner);
-    transition: background-color 0.15s;
-  }
-  .chip-clear:hover { background: var(--color-accent-border); }
-
-  /* ── Menus: the chip's list, the account, "…" ─────────────────────────── */
-  .menu {
-    width: 320px;
-    max-height: 480px;
-    overflow-y: auto;
-    padding: 4px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-button);
-    background: var(--color-raised);
-    box-shadow: var(--shadow-float);
-    color: var(--color-text-primary);
-  }
-  .menu-floating { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; }
-  .menu-group {
-    padding: 8px 8px 4px;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-muted);
-  }
-  .menu-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 36px;
-    padding: 0 8px;
-    border-radius: var(--radius-inner);
-    font-size: 15px;
-    line-height: 22px;
-    text-align: left;
-    color: var(--color-text-primary);
-    transition: background-color 0.15s;
-  }
-  .menu-item:hover:not(:disabled),
-  .menu-item[data-active="true"] { background: var(--color-hover); }
-  .menu-item[aria-selected="true"],
-  .menu-item[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-accent); font-weight: 500; }
-  .menu-item:disabled { color: var(--color-text-muted); cursor: not-allowed; }
-  .menu-item-danger { color: var(--color-danger-text); }
-  .menu-item .platform-tag,
-  .menu-item-note { margin-left: auto; }
-  .menu-item-note { font-size: 14px; line-height: 20px; color: var(--color-text-muted); }
-  [role="menu"] .menu-item:not(:has(.menu-item-hint)) { white-space: nowrap; }
-  .menu-item-hint { display: block; font-size: 14px; line-height: 20px; color: var(--color-text-muted); }
-  .menu-check { flex: 0 0 auto; width: 16px; height: 16px; }
-  .menu-rule { height: 1px; margin: 4px 0; background: var(--color-border); }
-  .menu-search { padding: 4px; }
-
-  /* ── Section tabs (sibling screens) ──────────────────────────────────── */
-  .section-tabs {
-    display: flex;
-    gap: 24px;
-    margin-bottom: 24px;
-    border-bottom: 1px solid var(--color-border);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .section-tabs::-webkit-scrollbar { display: none; }
-  .section-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    min-height: 44px;
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 22px;
-    white-space: nowrap;
-    color: var(--color-text-secondary);
-    transition: color 0.15s;
-  }
-  .section-tab:hover { color: var(--color-text-primary); }
-  .section-tab[aria-current="page"],
-  .section-tab[aria-selected="true"] { color: var(--color-text-primary); }
-  .section-tab[aria-current="page"]::after,
-  .section-tab[aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2px;
-    background: var(--color-accent);
-  }
-  /* Another product's places at the row's end (Контент: ContentOps). */
-  .section-outside { display: inline-flex; align-items: center; gap: 16px; margin-left: auto; padding-left: 24px; flex-shrink: 0; }
-  /* The second row inside a tab: quieter, so two rows do not read as equals. */
-  .section-subnav {
-    display: flex;
-    gap: 4px;
-    margin: -8px 0 24px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .section-subnav::-webkit-scrollbar { display: none; }
-  .section-subtab {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    min-height: 32px;
-    padding: 0 12px;
-    border-radius: var(--radius-inner);
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 20px;
-    white-space: nowrap;
-    color: var(--color-text-secondary);
-    transition: background-color 0.15s, color 0.15s;
-  }
-  .section-subtab:hover { background: var(--color-hover); color: var(--color-text-primary); }
-  .section-subtab[aria-current="page"] { background: var(--color-active-bg); color: var(--color-text-primary); }
-
-  /* ── A screen of sections (components/layout/ScreenSections.tsx) ────── */
-  .screen-part-window {
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-  .screen-part-window:empty { display: none; }
-  .screen-parts-top { display: grid; gap: 12px; margin-bottom: 24px; }
-  .screen-part-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 
   /* ── Segmented control: a filter of one list, and the period ─────────── */
   .segmented {
@@ -347,8 +50,6 @@
     color: var(--color-text-muted);
     font-variant-numeric: tabular-nums;
   }
-  /* A period that steps: «День · Неделя · Месяц» and arrows. */
-  .period-stepper { display: inline-flex; align-items: center; gap: 4px; }
 
   /* ── Buttons ─────────────────────────────────────────────────────────── */
   .btn {
@@ -470,7 +171,6 @@
     line-height: 20px;
     color: var(--color-text-secondary);
   }
-  .stack { display: grid; gap: 24px; }
 
   /* ── KPI tiles: one strip with hairlines, not a row of frames ────────── */
   .stat-grid {
@@ -532,9 +232,6 @@
   .delta-up { color: var(--color-up); }
   .delta-down { color: var(--color-down); }
   .delta-pct { color: var(--color-text-secondary); }
-  /* A sum that opens its operations: a line on hover, not a wall of underlines. */
-  .money-link { color: inherit; text-underline-offset: 3px; }
-  .money-link:hover { text-decoration: underline; }
 
   /* ── Data tables ─────────────────────────────────────────────────────── */
   .table-wrap {
@@ -598,43 +295,8 @@
   .data-table .muted { color: var(--color-text-secondary); }
   .data-table .btn-sm { margin-block: -4px; }
   .data-table-dense td { padding-block: 8px; }
-  /* A long list keeps its header in view: under the sticky bar on the page,
-     at the top of a card that scrolls by itself. */
-  .data-table-sticky th {
-    position: sticky;
-    top: 0;
-    z-index: 4;
-    background: var(--color-card);
-    /* A collapsed border scrolls away with the body; the shadow stays. */
-    box-shadow: inset 0 -1px 0 var(--color-border);
-  }
-  .data-table-page th { top: var(--bar-height); }
-  @media (min-width: 1100px) {
-    .table-wrap:has(> .data-table-page) { overflow: visible; }
-  }
-  .sort { display: inline-flex; align-items: center; gap: 4px; }
-  .sort svg { color: var(--color-text-primary); }
-  th.is-sorted { color: var(--color-text-primary); }
-  .row-group td {
-    background: var(--color-hover-alt);
-    border-top: 1px solid var(--color-border);
-    font-weight: 500;
-  }
-  .data-table tbody tr.row-group:first-child td { border-top: 0; }
-  .row-total td { border-top: 1px solid var(--color-border-strong); font-weight: 600; }
   .data-table tbody tr.is-selected td { background: var(--color-accent-soft); }
-  .table-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 24px;
-    margin-bottom: 16px;
-  }
-  .table-toolbar-note { font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   input[type="checkbox"] { accent-color: var(--color-text-primary); }
-  /* A status column: the badge's fill hangs out, so dots and words line up. */
-  td.status-col .badge:not(.badge-success, .badge-info, .badge-bare) { margin-left: -8px; }
   /* On a phone a table scrolls sideways inside its wrapper rather than
      crushing every cell into a word per line. */
   @media (max-width: 767px) {
@@ -669,8 +331,6 @@
     border-radius: 50%;
     background: currentColor;
   }
-  /* An old badge that brings its own dot does not get a second one. */
-  .badge:has(> .status-dot)::before { display: none; }
   .badge-success { padding-inline: 0; background: transparent; color: var(--color-success-text); }
   .badge-success::before { background: var(--color-green); }
   .badge-warning { background: var(--color-warning-soft); color: var(--color-warning-text); }
@@ -684,29 +344,6 @@
   .badge-accent::before { background: var(--color-accent); }
   .badge-bare { padding-inline: 0; background: transparent; }
   .badge-off.badge-bare { font-weight: 400; color: var(--color-text-muted); }
-  .status-dot {
-    display: inline-block;
-    flex: 0 0 auto;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--color-text-muted);
-  }
-  .status-dot-ok { background: var(--color-green); }
-  .status-dot-warn { background: var(--color-warning); }
-  .status-dot-error { background: var(--color-danger); }
-
-  /* Platforms are plain text: no fill, no frame, no brand colours. */
-  .platform-tag {
-    display: inline-flex;
-    align-items: center;
-    flex-shrink: 0;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 20px;
-    white-space: nowrap;
-    color: var(--color-text-muted);
-  }
 
   /* ── Notices ─────────────────────────────────────────────────────────── */
   .notice {
@@ -743,9 +380,6 @@
   /* Switched off on purpose: grey, never red. */
   .notice-off { background: var(--color-hover); color: var(--color-text-secondary); }
   .notice-off .notice-body b { font-weight: 500; color: var(--color-text-primary); }
-  /* Under the header's tabs, one air gap before the screen. */
-  .screen-notices { display: grid; gap: 8px; margin-bottom: 24px; }
-  .screen-notices:empty { display: none; }
 
   /* ── Fields ──────────────────────────────────────────────────────────── */
   .field-label {
@@ -846,31 +480,6 @@
   .switch[aria-checked="true"] { background: var(--color-text-primary); }
   .switch[aria-checked="true"]::after { left: 18px; }
   .switch:disabled { opacity: 0.5; cursor: not-allowed; }
-  .switch-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 24px;
-    padding: 12px 0;
-  }
-  .switch-row + .switch-row { border-top: 1px solid var(--color-border-light); }
-  .switch-text { min-width: 0; }
-  .switch-text small {
-    display: block;
-    margin-top: 2px;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-secondary);
-  }
-  .switch-control {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 12px;
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-secondary);
-  }
 
   /* ── Disclosure: «Как это считается», «Подробнее» ────────────────────── */
   .help {
@@ -901,9 +510,6 @@
   }
   .help[open] > summary::before { transform: rotate(45deg); }
   .help > summary:hover { color: var(--color-text-primary); }
-  /* The closing explanations of a screen side by side; one opened takes the row. */
-  .help-row { display: flex; flex-wrap: wrap; gap: 8px 32px; }
-  .help-row > .help[open] { flex: 1 1 100%; }
   .help-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -961,8 +567,6 @@
     border-radius: 4px;
     background: var(--color-hover);
   }
-  /* The same rows while a list reads anew: no flashing to a spinner. */
-  .is-refreshing { opacity: 0.6; transition: opacity 0.15s; }
 
   /* ── Dialogs, drawers, toasts ────────────────────────────────────────── */
   .dialog-backdrop {
@@ -1035,15 +639,6 @@
   .dialog:focus,
   .drawer:focus { outline: none; }
   @keyframes hub-drawer-in { from { transform: translateX(16px); opacity: 0; } }
-  .drawer-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 16px 24px 12px;
-  }
-  .drawer-title { font-size: 17px; font-weight: 600; line-height: 24px; letter-spacing: -0.005em; }
-  .drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 24px; }
   .toast {
     display: flex;
     align-items: flex-start;
@@ -1122,6 +717,6 @@
 
   /* A phone: comfortable targets, nothing more. */
   @media (pointer: coarse) {
-    .btn, .chip, .segment { min-height: 40px; }
+    .btn, .segment { min-height: 40px; }
   }
 }

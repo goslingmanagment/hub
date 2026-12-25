@@ -74,7 +74,7 @@ export function useWaitingContext(matters: readonly Matter[]): WaitingContext {
       externalLink: (product: "Telegram" | "ContentOps") => <span className="wt-quiet">{product} · вне демо</span>,
     } : {}),
     ackChargeback: (id) => (
-      <Button size="sm" variant="secondary" disabled={ack.isPending} onClick={() => ack.mutate(id)}>
+      <Button size="sm" disabled={ack.isPending} onClick={() => ack.mutate(id)}>
         {ack.isPending && ack.variables === id ? "Отмечаем…" : "Проверено"}
       </Button>
     ),

@@ -1,5 +1,4 @@
-import { Fragment, useState } from "react";
-import { toast } from "sonner";
+import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { AGENT_CAPABILITIES, isServiceKeyCapabilities, type AgentKeyCapability, type AgentKeyItem } from "@agency_hub_core/contracts";
 import { useAdminPages } from "@/api/adminPages";
@@ -13,24 +12,13 @@ import {
   useUpdateAgentKeyCapabilities,
 } from "@/api/agentKeys";
 import { KernelApiError } from "@/api/sdk";
-import { ConfirmModal } from "@/components/shared/ConfirmModal";
-import { Field } from "@/components/shared/Field";
-import { ModalShell } from "@/components/shared/ModalShell";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
-import { FindField } from "@/components/ui/FindField";
-import { KeyValue } from "@/components/ui/KeyValue";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Button, Card, Checkbox, Confirm, cx, Disclosure, EmptyState, ErrorState, Field, KeyValue, Menu, Modal, Notice, QueryNotice, SearchInput, Segmented, Select, StatusBadge, TableSkeleton, TextInput, toast } from "@agency_hub_core/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { SearchFallback } from "@/components/ui/SearchFallback";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime, formatAgo } from "@agency_hub_core/look/format";
+import { platformWord } from "@agency_hub_core/look/words";
 import { AGENT_KEY_STATUS } from "@agency_hub_core/ui/statusWords";
-import { freshOf, platformName, RowChevron } from "../shared.js";
+import { freshOf, RowChevron } from "../shared.js";
 
 /**
  * «Агенты и ключи»: agent read keys, whose agent each is, their rights and last
@@ -112,7 +100,6 @@ const CAPABILITY_SHORT: Readonly<Record<AgentKeyCapability, string>> = {
   "act:owner": "Дверь владельца",
 };
 
-const INPUT = "input";
 /** The issuance form's choice of no agent: a service's own key. */
 const SERVICE_KEY = "__service";
 
@@ -126,29 +113,28 @@ function firstTwo(list: readonly string[]): string {
 }
 
 /** The capability checkboxes, shared by issuance and by «Изменить права»; the codes under «Подробнее». */
-function CapabilityCheckboxes({
-  value,
-  onChange,
-}: {
-  value: AgentKeyCapability[];
-  onChange: (next: AgentKeyCapability[]) => void;
-}) {
+function CapabilityFields({ value, onChange }: { value: AgentKeyCapability[]; onChange: (next: AgentKeyCapability[]) => void }) {
   return (
-    <div className="sys-checks">
-      {AGENT_CAPABILITIES.map((capability) => (
-        <label key={capability} className="sys-check">
-          <input type="checkbox" checked={value.includes(capability)} onChange={() => onChange(toggle(value, capability))} />
-          <span>{CAPABILITY_HELP[capability]}</span>
-        </label>
-      ))}
-      <Disclosure label="Подробнее">
-        <ul>
-          {AGENT_CAPABILITIES.map((capability) => (
-            <li key={capability}><span className="sys-code">{capability}</span> — {CAPABILITY_SHORT[capability]}</li>
-          ))}
-        </ul>
-      </Disclosure>
-    </div>
+    <fieldset>
+      <legend className="ui-field__label mb-2">Доступ к данным</legend>
+      <div className="grid gap-2">
+        {AGENT_CAPABILITIES.map((capability) => (
+          <Checkbox
+            key={capability}
+            label={CAPABILITY_HELP[capability]}
+            checked={value.includes(capability)}
+            onChange={() => onChange(toggle(value, capability))}
+          />
+        ))}
+        <Disclosure summary="Подробнее">
+          <ul>
+            {AGENT_CAPABILITIES.map((capability) => (
+              <li key={capability}><span className="sys-code">{capability}</span> — {CAPABILITY_SHORT[capability]}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      </div>
+    </fieldset>
   );
 }
 
@@ -203,22 +189,9 @@ function keyStatus(key: AgentKeyItem) {
 }
 
 export function AgentKeysPage() {
-  const keys = useAgentKeys();
-  const [creating, setCreating] = useState(false);
-  return (
-    <div className="space-y-6 sys-screen">
-      <PageHeader
-        actions={<button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>Выпустить ключ</button>}
-        fresh={freshOf(keys)}
-      />
-      <AgentKeysSection creating={creating} onCreating={setCreating} />
-    </div>
-  );
-}
-
-function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreating: (value: boolean) => void }) {
   const query = useAgentKeys();
-  const { data: keys, isLoading, isError } = query;
+  const { data: keys } = query;
+  const [creating, setCreating] = useState(false);
   const [issuedToken, setIssuedToken] = useState<{ token: string; name: string; note?: string } | null>(null);
   const [revoking, setRevoking] = useState<AgentKeyItem | null>(null);
   const [editing, setEditing] = useState<AgentKeyItem | null>(null);
@@ -239,14 +212,10 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
     const target = revoking;
     revoke.mutate(target.id, {
       onSuccess: (result) => {
-        toast.success(result.revoked
-          ? `Ключ «${target.name}» отозван`
-          : `Ключ «${target.name}» уже был отозван`);
+        toast.success(result.revoked ? `Ключ «${target.name}» отозван` : `Ключ «${target.name}» уже был отозван`);
         setRevoking(null);
       },
-      onError: () => {
-        toast.error("Не удалось отозвать ключ");
-      },
+      onError: () => toast.error("Не удалось отозвать ключ"),
     });
   }
 
@@ -263,160 +232,169 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
   const visible = cut === "all" ? matches : cut === "active" ? active : inactive;
 
   return (
-    <section className="card" aria-labelledby="agent-keys-title">
-      <div className="card-header">
-        <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
-        <Disclosure label="Права, срок и замена">
-          <p>Ключ агента из «Людей» даёт доступ только к отмеченным страницам и действиям. Без агента работают только сервисные ключи для входа через Hub и проверки ключей.</p>
-          <p>Срок продлевается при использовании, максимум до 365 дней с выпуска. У агента один ключ. Его права и страницы можно изменить на месте.</p>
-          <p>При замене новый ключ получает те же права и страницы. Старый работает ещё сутки и отключается сам.</p>
-        </Disclosure>
-      </div>
-      {items.length > 0 && (
-        <div className="hub-filters hub-key-filter">
-          <Segmented label="Отбор ключей" value={cut} onChange={setCut} options={[
-            { value: "all", label: "Все", count: matches.length },
-            { value: "active", label: "Действуют", count: active.length },
-            { value: "inactive", label: "Не действуют", count: inactive.length },
-          ]} />
-          <FindField label="Название, агент или страница" value={text} onChange={setText} />
-        </div>
-      )}
-      {isError && keys && (
-        <div className="card-body">
-          <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-            {staleDataText(query.dataUpdatedAt)}
-          </Notice>
-        </div>
-      )}
-      {isLoading && !keys ? (
-        <TableSkeleton rows={3} columns={5} />
-      ) : !keys ? (
-        <NoAnswerPanel retry={query.refetch} />
-      ) : items.length === 0 ? (
-        <StatusPanel title="Ключей пока нет" description="Выпустите ключ, когда агенту понадобится доступ к данным." />
-      ) : !visible.length ? (
-        <SearchFallback title="Нет подходящих ключей" count={term ? matches.length : 0}
-          widen={() => setCut("all")} reset={() => { setText(""); setCut("all"); }} />
-      ) : (
-        <div className="table-wrap">
-          <table className="data-table sys-keys">
-            <thead>
-              <tr>
-                <th>Название</th>
-                <th>Что может</th>
-                <th>Страницы</th>
-                <th>Срок</th>
-                <th>Состояние</th>
-                <th><span className="sr-only">Действия</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((key) => {
-                const isOpen = open === key.id;
-                const toggleRow = () => setOpen(isOpen ? null : key.id);
-                // A replacement in its day: the agent's two keys are equal, and Hub changes neither in place.
-                const pair = pairOf(key, items);
-                const menu = [
-                  ...(key.isActive && key.agent === null ? [{ label: "Указать агента", onSelect: () => setLinking(key) }] : []),
-                  ...(key.isActive ? [{
-                    label: "Изменить права", onSelect: () => setEditing(key),
-                    disabled: pair !== null, hint: pair ? "идёт замена: пока работает старый ключ, права не меняются" : undefined,
-                  }] : []),
-                  ...(key.isActive && key.agent !== null && key.agent.state !== "left" ? [{
-                    label: "Выпустить на замену", onSelect: () => setReplacing(key),
-                    disabled: pair !== null, hint: pair ? "замена уже идёт: у агента два действующих ключа" : undefined,
-                  }] : []),
-                  ...(key.revokedAt === null ? [{ label: "Отозвать", onSelect: () => setRevoking(key), danger: true }] : []),
-                ];
-                return (
-                  <Fragment key={key.id}>
-                    <tr className={`sys-click-row${key.isActive ? "" : " sys-mute"}`} data-agent-key={key.name} onClick={toggleRow}>
-                      <td className="sys-key-name">
-                        <RowChevron open={isOpen} label={isOpen ? `Свернуть: ${key.name}` : `Раскрыть: ${key.name}`} onToggle={toggleRow} />
-                        <span className="font-medium">{key.name}</span>
-                        <span className="cell-second">{agentLine(key)}</span>
-                      </td>
-                      <td>{firstTwo(key.capabilities.map((capability) => CAPABILITY_SHORT[capability] ?? capability))}</td>
-                      <td>{firstTwo(key.pageLabels)}</td>
-                      <td>
-                        <span className="sys-key-until">до {formatDateTime(key.expiresAt, { yearUnlessCurrent: true })}</span>
-                        <span className="cell-second">{key.isActive && key.replacedAt ? "заменён: отключится сам" : lastCallLine(key)}</span>
-                      </td>
-                      <td className="status-col"><StatusBadge status={keyStatus(key)} /></td>
-                      <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
-                        {menu.length > 0 && <RowMenu label={`Ещё: ${key.name}`} items={menu} />}
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr className="sys-detail-row">
-                        <td colSpan={6}>
-                          <div className="sys-detail">
-                            <div>
-                              <p className="sys-label">Что может</p>
-                              <ul className="sys-lines">
-                                {key.capabilities.length === 0
-                                  ? <li>Ничего: без отметок ключ ничего не может прочитать.</li>
-                                  : key.capabilities.map((capability) => <li key={capability}>{CAPABILITY_HELP[capability] ?? capability}</li>)}
-                              </ul>
-                            </div>
-                            <div>
-                              <p className="sys-label">Страницы</p>
-                              <p>{key.pageLabels.join(", ")}</p>
-                            </div>
-                            <div>
-                              <p className="sys-label">Чей ключ</p>
-                              <p>{key.agent ? `${agentLine(key)}, код ${key.agent.code}` : agentLine(key)}</p>
-                              {/* Other services know a key only by its agent (Hub's «кто этот ключ»): without one it is no agent there. */}
-                              {!key.agent && <p className="text-14 text-ink-2">ключ без агента: в сервисах не действует</p>}
-                            </div>
-                            {key.isActive && (key.replacedAt || pair) && (
-                              <div>
-                                <p className="sys-label">Замена</p>
-                                <p>
-                                  {key.replacedAt
-                                    ? `Ключу выпущена замена${pair ? ` («${pair.name}»)` : ""}. Этот работает до ${formatDateTime(key.expiresAt, { yearUnlessCurrent: true })} и отключится сам: срок больше не продлевается. Когда новый ключ поставлен, этот можно отозвать раньше.`
-                                    : `Выпущен на замену ключу «${pair!.name}»: тот работает до ${formatDateTime(pair!.expiresAt, { yearUnlessCurrent: true })}.`}
-                                </p>
-                                {pair && <p className="text-14 text-ink-2">Пока работают оба ключа, их права и страницы не меняются.</p>}
-                              </div>
-                            )}
-                            <div>
-                              <p className="sys-label">Последний вызов</p>
-                              <p>
-                                {key.lastCall
-                                  ? <>{formatDateTime(key.lastCall.at, { yearUnlessCurrent: true })} · <span className="sys-code">{key.lastCall.operation}</span></>
-                                  : "в журнале вызовов ничего нет"}
-                              </p>
-                            </div>
-                            <Disclosure label="Подробнее">
-                              <KeyValue
-                                rows={[
-                                  { label: "Начало ключа", value: <span className="sys-code">{key.keyPrefix}…</span> },
-                                  { label: "Права", value: <span className="sys-code">{key.capabilities.join(", ") || "—"}</span> },
-                                  { label: "Выпущен", value: formatDateTime(key.createdAt, { yearUnlessCurrent: true }) },
-                                ]}
-                              />
-                            </Disclosure>
-                          </div>
+    <div className="space-y-6 sys-screen">
+      <PageHeader
+        actions={<Button variant="primary" onClick={() => setCreating(true)}>Выпустить ключ</Button>}
+        fresh={freshOf(query)}
+      />
+      <Card
+        padding="none"
+        title="Ключи доступа"
+        actions={(
+          <Disclosure summary="Права, срок и замена">
+            <p>Ключ агента из «Людей» даёт доступ только к отмеченным страницам и действиям. Без агента работают только сервисные ключи для входа через Hub и проверки ключей.</p>
+            <p>Срок продлевается при использовании, максимум до 365 дней с выпуска. У агента один ключ. Его права и страницы можно изменить на месте.</p>
+            <p>При замене новый ключ получает те же права и страницы. Старый работает ещё сутки и отключается сам.</p>
+          </Disclosure>
+        )}
+      >
+        {items.length > 0 && (
+          <div className="hub-filters hub-key-filter">
+            <Segmented
+              label="Отбор ключей"
+              value={cut}
+              onChange={setCut}
+              options={[
+                { value: "all", label: "Все", count: matches.length },
+                { value: "active", label: "Действуют", count: active.length },
+                { value: "inactive", label: "Не действуют", count: inactive.length },
+              ]}
+            />
+            <SearchInput placeholder="Название, агент или страница" value={text} onChange={setText} />
+          </div>
+        )}
+        <QueryNotice className="mx-[var(--hub-pad)] mb-4" error={query.isError && keys !== undefined} stale retry={query.refetch} at={query.dataUpdatedAt} />
+        {!keys ? (
+          query.isLoading ? <TableSkeleton rows={3} columns={5} /> : <ErrorState onRetry={query.refetch} />
+        ) : items.length === 0 ? (
+          <EmptyState title="Ключей пока нет">Выпустите ключ, когда агенту понадобится доступ к данным.</EmptyState>
+        ) : !visible.length ? (
+          <SearchFallback
+            title="Нет подходящих ключей"
+            count={term ? matches.length : 0}
+            widen={() => setCut("all")}
+            reset={() => { setText(""); setCut("all"); }}
+          />
+        ) : (
+          <div className="ui-table-wrap">
+            <table className="ui-table sys-keys">
+              <thead>
+                <tr>
+                  <th>Название</th>
+                  <th>Что может</th>
+                  <th>Страницы</th>
+                  <th>Срок</th>
+                  <th>Состояние</th>
+                  <th><span className="sr-only">Действия</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((key) => {
+                  const isOpen = open === key.id;
+                  const toggleRow = () => setOpen(isOpen ? null : key.id);
+                  // A replacement in its day: the agent's two keys are equal, and Hub changes neither in place.
+                  const pair = pairOf(key, items);
+                  const menu = [
+                    ...(key.isActive && key.agent === null ? [{ label: "Указать агента", onSelect: () => setLinking(key) }] : []),
+                    ...(key.isActive ? [{
+                      label: "Изменить права", onSelect: () => setEditing(key),
+                      disabled: pair !== null, note: pair ? "идёт замена: пока работает старый ключ, права не меняются" : undefined,
+                    }] : []),
+                    ...(key.isActive && key.agent !== null && key.agent.state !== "left" ? [{
+                      label: "Выпустить на замену", onSelect: () => setReplacing(key),
+                      disabled: pair !== null, note: pair ? "замена уже идёт: у агента два действующих ключа" : undefined,
+                    }] : []),
+                    ...(key.revokedAt === null ? [{ label: "Отозвать", onSelect: () => setRevoking(key), danger: true }] : []),
+                  ];
+                  return (
+                    <Fragment key={key.id}>
+                      <tr className={cx("sys-click-row", !key.isActive && "sys-mute")} onClick={toggleRow}>
+                        <td className="sys-key-name">
+                          <RowChevron open={isOpen} label={isOpen ? `Свернуть: ${key.name}` : `Раскрыть: ${key.name}`} onToggle={toggleRow} />
+                          <span className="font-medium">{key.name}</span>
+                          <span className="cell-second">{agentLine(key)}</span>
+                        </td>
+                        <td>{firstTwo(key.capabilities.map((capability) => CAPABILITY_SHORT[capability] ?? capability))}</td>
+                        <td>{firstTwo(key.pageLabels)}</td>
+                        <td>
+                          <span className="sys-key-until">до {formatDateTime(key.expiresAt, { yearUnlessCurrent: true })}</span>
+                          <span className="cell-second">{key.isActive && key.replacedAt ? "заменён: отключится сам" : lastCallLine(key)}</span>
+                        </td>
+                        <td className="status-col"><StatusBadge status={keyStatus(key)} /></td>
+                        <td className="sys-actions" onClick={(event) => event.stopPropagation()}>
+                          {menu.length > 0 && <Menu label={`Ещё: ${key.name}`} items={menu} />}
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                      {isOpen && (
+                        <tr className="sys-detail-row">
+                          <td colSpan={6}>
+                            <div className="sys-detail">
+                              <div>
+                                <p className="sys-label">Что может</p>
+                                <ul className="sys-lines">
+                                  {key.capabilities.length === 0
+                                    ? <li>Ничего: без отметок ключ ничего не может прочитать.</li>
+                                    : key.capabilities.map((capability) => <li key={capability}>{CAPABILITY_HELP[capability] ?? capability}</li>)}
+                                </ul>
+                              </div>
+                              <div>
+                                <p className="sys-label">Страницы</p>
+                                <p>{key.pageLabels.join(", ")}</p>
+                              </div>
+                              <div>
+                                <p className="sys-label">Чей ключ</p>
+                                <p>{key.agent ? `${agentLine(key)}, код ${key.agent.code}` : agentLine(key)}</p>
+                                {/* Other services know a key only by its agent (Hub's «кто этот ключ»): without one it is no agent there. */}
+                                {!key.agent && <p className="text-14 text-ink-2">ключ без агента: в сервисах не действует</p>}
+                              </div>
+                              {key.isActive && (key.replacedAt || pair) && (
+                                <div>
+                                  <p className="sys-label">Замена</p>
+                                  <p>
+                                    {key.replacedAt
+                                      ? `Ключу выпущена замена${pair ? ` («${pair.name}»)` : ""}. Этот работает до ${formatDateTime(key.expiresAt, { yearUnlessCurrent: true })} и отключится сам: срок больше не продлевается. Когда новый ключ поставлен, этот можно отозвать раньше.`
+                                      : `Выпущен на замену ключу «${pair!.name}»: тот работает до ${formatDateTime(pair!.expiresAt, { yearUnlessCurrent: true })}.`}
+                                  </p>
+                                  {pair && <p className="text-14 text-ink-2">Пока работают оба ключа, их права и страницы не меняются.</p>}
+                                </div>
+                              )}
+                              <div>
+                                <p className="sys-label">Последний вызов</p>
+                                <p>
+                                  {key.lastCall
+                                    ? <>{formatDateTime(key.lastCall.at, { yearUnlessCurrent: true })} · <span className="sys-code">{key.lastCall.operation}</span></>
+                                    : "в журнале вызовов ничего нет"}
+                                </p>
+                              </div>
+                              <Disclosure summary="Подробнее">
+                                <KeyValue
+                                  items={[
+                                    { label: "Начало ключа", value: <span className="sys-code">{key.keyPrefix}…</span> },
+                                    { label: "Права", value: <span className="sys-code">{key.capabilities.join(", ") || "—"}</span> },
+                                    { label: "Выпущен", value: formatDateTime(key.createdAt, { yearUnlessCurrent: true }) },
+                                  ]}
+                                />
+                              </Disclosure>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       {creating && (
         <CreateAgentKeyModal
           create={create}
           keys={items}
-          onClose={() => onCreating(false)}
+          onClose={() => setCreating(false)}
           onIssued={(token, name) => {
-            onCreating(false);
+            setCreating(false);
             setIssuedToken({ token, name });
           }}
         />
@@ -443,7 +421,7 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
       {linking && <LinkAgentKeyModal agentKey={linking} onClose={() => setLinking(null)} />}
 
       {revoking && (
-        <ConfirmModal
+        <Confirm
           title={`Отозвать ключ «${revoking.name}»?`}
           message={revoking.isActive && revoking.agent !== null && !revoking.replacedAt && pairOf(revoking, items) === null
             // The agent's one working key: revoking it first is downtime, a replacement is not.
@@ -455,29 +433,76 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
           ]}
           confirmLabel="Отозвать"
           pendingLabel="Отзываем…"
-          initialFocus="cancel"
           isPending={revoke.isPending}
           onConfirm={handleRevoke}
           onClose={() => setRevoking(null)}
         />
       )}
-    </section>
+    </div>
   );
 }
 
-function CreateAgentKeyModal({
-  create,
-  keys,
-  onClose,
-  onIssued,
-}: {
+/** A window with a form. While its write runs there is nothing useful to go back to, so no way out closes it. */
+function FormModal({ title, size, submitLabel, pending, canSubmit, onSubmit, onClose, children }: {
+  title: string;
+  size?: "wide";
+  submitLabel: string;
+  pending: boolean;
+  canSubmit: boolean;
+  onSubmit: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const formId = useId();
+  const close = () => {
+    if (!pending) onClose();
+  };
+  return (
+    <Modal
+      title={title}
+      size={size}
+      onClose={close}
+      actions={(
+        <>
+          <Button onClick={close} disabled={pending}>Отмена</Button>
+          <Button variant="primary" type="submit" form={formId} disabled={!canSubmit || pending}>{submitLabel}</Button>
+        </>
+      )}
+    >
+      <form
+        id={formId}
+        className="space-y-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSubmit && !pending) onSubmit();
+        }}
+      >
+        {children}
+      </form>
+    </Modal>
+  );
+}
+
+const goodTerm = (days: number) => Number.isInteger(days) && days >= 1 && days <= 365;
+
+function TermField({ days, onChange }: { days: number; onChange: (days: number) => void }) {
+  return (
+    <Field label="Срок, дней" className="sm:w-1/3">
+      {(control) => (
+        <TextInput {...control} type="number" min={1} max={365} value={days} onChange={(event) => onChange(Number(event.target.value))} />
+      )}
+    </Field>
+  );
+}
+
+function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
   create: ReturnType<typeof useCreateAgentKey>;
   /** The keys of the list: an agent who holds a working one gets no second key beside it. */
   keys: readonly AgentKeyItem[];
   onClose: () => void;
   onIssued: (token: string, name: string) => void;
 }) {
-  const { data: pages, isLoading: pagesLoading, isError: pagesError, refetch: refetchPages, isFetching: pagesFetching } = useAdminPages();
+  const pages = useAdminPages();
   const agents = useKeyAgents();
   const [name, setName] = useState("");
   const [agentCode, setAgentCode] = useState("");
@@ -485,12 +510,23 @@ function CreateAgentKeyModal({
   const [pageLabels, setPageLabels] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState(90);
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canSubmit) return;
+  // Without an agent only a service's own key: sign-in and «who is this key» alone.
+  const serviceKey = isServiceKeyCapabilities(capabilities);
+  // One working key per agent: Hub refuses a second beside it, so the form says where a new key comes from instead.
+  const held = agentCode === "" || agentCode === SERVICE_KEY ? null : heldBy(agentCode, keys);
+  const canSubmit = name.trim().length > 0
+    && agentCode !== "" && (agentCode !== SERVICE_KEY || serviceKey)
+    && held === null
+    && capabilities.length > 0
+    && pageLabels.length > 0
+    && !pages.isError
+    && pageLabels.every((label) => pages.data?.some((page) => page.label === label))
+    && goodTerm(expiresInDays);
+
+  function submit() {
     create.mutate({
       name: name.trim(),
-      ...(agentCode === "" || agentCode === SERVICE_KEY ? {} : { agentCode }),
+      ...(agentCode === SERVICE_KEY ? {} : { agentCode }),
       capabilities,
       pageLabels,
       expiresInDays,
@@ -502,109 +538,67 @@ function CreateAgentKeyModal({
     });
   }
 
-  // Without an agent only a service's own key: sign-in and «who is this key» alone.
-  const serviceKey = isServiceKeyCapabilities(capabilities);
-  // One working key per agent: Hub refuses a second beside it, so the form says where a new key comes from instead.
-  const held = agentCode === "" || agentCode === SERVICE_KEY ? null : heldBy(agentCode, keys);
-  const canSubmit = name.trim().length > 0
-    && agentCode !== "" && (agentCode !== SERVICE_KEY || serviceKey)
-    && held === null
-    && capabilities.length > 0
-    && pageLabels.length > 0
-    && Boolean(pages) && !pagesError
-    && pageLabels.every((label) => pages?.some((page) => page.label === label))
-    && Number.isInteger(expiresInDays) && expiresInDays >= 1 && expiresInDays <= 365
-    && !create.isPending;
-
-  // Belt to the parent-owned braces: while a key is being minted there is nothing
-  // useful to go back to, and every dismissal path (Cancel, Escape, backdrop)
-  // routes through here.
-  const closeUnlessPending = () => {
-    if (!create.isPending) {
-      onClose();
-    }
-  };
-
   return (
-    <ModalShell title="Новый ключ агента" onClose={closeUnlessPending} closeLabel="Закрыть">
-      <form className="space-y-6" onSubmit={handleSubmit}>
-        <Field label="Название">
-          <input
+    <FormModal
+      title="Новый ключ агента"
+      size="wide"
+      submitLabel={create.isPending ? "Выпускаем…" : "Выпустить"}
+      pending={create.isPending}
+      canSubmit={canSubmit}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <Field label="Название">
+        {(control) => (
+          <TextInput
+            {...control}
             value={name}
             maxLength={200}
             onChange={(event) => setName(event.target.value)}
             placeholder="Например, аудит кастомов"
-            className={INPUT}
           />
-        </Field>
+        )}
+      </Field>
 
-        <Field label="Чей ключ">
-          <AgentSelect agents={agents} value={agentCode} onChange={setAgentCode} allowNone />
-          {agentCode === SERVICE_KEY && capabilities.length > 0 && !serviceKey && (
-            <p className="field-hint mt-1">Без агента выпускается только ключ сервиса: вход через хаб и проверка чужих ключей. Выберите агента.</p>
-          )}
-          {held && (
-            <p className="field-hint mt-1" role="status">
-              У этого агента уже есть действующий ключ «{held.name}», а ключ у агента один. Права и страницы меняются у него на
-              месте; новый ключ выпускают ему на замену: «Выпустить на замену» в меню ключа.
-            </p>
-          )}
-        </Field>
+      <Field
+        label="Чей ключ"
+        hint={held ? (
+          <span role="status">
+            У этого агента уже есть действующий ключ «{held.name}», а ключ у агента один. Права и страницы меняются у него на
+            месте; новый ключ выпускают ему на замену: «Выпустить на замену» в меню ключа.
+          </span>
+        ) : agentCode === SERVICE_KEY && capabilities.length > 0 && !serviceKey
+          ? "Без агента выпускается только ключ сервиса: вход через хаб и проверка чужих ключей. Выберите агента."
+          : undefined}
+      >
+        {(control) => <AgentSelect {...control} agents={agents} value={agentCode} onChange={setAgentCode} allowNone />}
+      </Field>
 
-        <fieldset>
-          <legend className="field-label">Доступ к данным</legend>
-          <CapabilityCheckboxes value={capabilities} onChange={setCapabilities} />
-        </fieldset>
+      <CapabilityFields value={capabilities} onChange={setCapabilities} />
 
-        <fieldset>
-          <legend className="field-label">Страницы</legend>
-          <p className="field-hint mb-2 mt-0">Только отмеченные: страница, добавленная позже, доступа не получит.</p>
-          {pagesLoading && !pages && <p className="text-14 text-ink-3">Загружаем страницы…</p>}
-          {pagesError && <div role="alert" className="notice notice-danger mb-2">
-            <span>
-              Страницы не загрузились. Выбор сохранён; обновите список перед выпуском ключа.
-              <button type="button" disabled={pagesFetching} onClick={() => void refetchPages()} className="link ml-2">Повторить</button>
-            </span>
-          </div>}
-          {pages && pages.length === 0 && <p className="text-14 text-ink-3">Сначала добавьте страницу.</p>}
-          <div className="max-h-40 space-y-1 overflow-y-auto">
-            {(pages ?? []).map((page) => (
-              <label key={page.label} className="flex items-center gap-2 text-14 text-ink">
-                <input
-                  type="checkbox"
-                  checked={pageLabels.includes(page.label)}
-                  onChange={() => setPageLabels((current) => toggle(current, page.label))}
-                />
-                <span>{page.label}</span>
-                <span className="text-ink-2">{platformName(page.platform)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Срок, дней">
-            <input
-              type="number"
-              min={1}
-              max={365}
-              value={expiresInDays}
-              onChange={(event) => setExpiresInDays(Number(event.target.value))}
-              className={INPUT}
+      <fieldset>
+        <legend className="ui-field__label">Страницы</legend>
+        <p className="ui-field__hint mb-2">Только отмеченные: страница, добавленная позже, доступа не получит.</p>
+        {pages.isLoading && <p className="text-14 text-ink-3">Загружаем страницы…</p>}
+        {pages.isError && (
+          <ListFailed query={pages}>Страницы не загрузились. Выбор сохранён; обновите список перед выпуском ключа.</ListFailed>
+        )}
+        {pages.data?.length === 0 && <p className="text-14 text-ink-3">Сначала добавьте страницу.</p>}
+        <div className="grid max-h-40 gap-1 overflow-y-auto">
+          {pages.data?.map((page) => (
+            <Checkbox
+              key={page.label}
+              className="text-14"
+              label={<>{page.label} <span className="text-ink-2">{platformWord(page.platform)}</span></>}
+              checked={pageLabels.includes(page.label)}
+              onChange={() => setPageLabels((current) => toggle(current, page.label))}
             />
-          </Field>
+          ))}
         </div>
+      </fieldset>
 
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={closeUnlessPending} disabled={create.isPending} className="btn">
-            Отмена
-          </button>
-          <button type="submit" disabled={!canSubmit} className="btn btn-primary">
-            {create.isPending ? "Выпускаем…" : "Выпустить"}
-          </button>
-        </div>
-      </form>
-    </ModalShell>
+      <TermField days={expiresInDays} onChange={setExpiresInDays} />
+    </FormModal>
   );
 }
 
@@ -613,24 +607,14 @@ function CreateAgentKeyModal({
  * not editable here: they change in place too, from the CLI (`agent-keys:pages`).
  * A new key is issued only to replace one.
  */
-function EditAgentKeyCapabilitiesModal({
-  agentKey,
-  onClose,
-}: {
-  agentKey: AgentKeyItem;
-  onClose: () => void;
-}) {
+function EditAgentKeyCapabilitiesModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onClose: () => void }) {
   const update = useUpdateAgentKeyCapabilities();
   const [capabilities, setCapabilities] = useState<AgentKeyCapability[]>(agentKey.capabilities);
-
-  const unchanged = capabilities.length === agentKey.capabilities.length
-    && capabilities.every((capability) => agentKey.capabilities.includes(capability));
   const added = capabilities.filter((capability) => !agentKey.capabilities.includes(capability));
   const removed = agentKey.capabilities.filter((capability) => !capabilities.includes(capability));
+  const changed = added.length > 0 || removed.length > 0;
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (unchanged || update.isPending) return;
+  function submit() {
     update.mutate({ id: agentKey.id, capabilities }, {
       onSuccess: () => {
         toast.success(`Права ключа «${agentKey.name}» изменены`);
@@ -642,47 +626,31 @@ function EditAgentKeyCapabilitiesModal({
     });
   }
 
-  const closeUnlessPending = () => {
-    if (!update.isPending) {
-      onClose();
-    }
-  };
-
   return (
-    <ModalShell title={`Права ключа «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть">
-      <form className="space-y-6" onSubmit={handleSubmit}>
-        <p className="text-14 text-ink-2">
-          Новые права действуют со следующего запроса агента: выпускать ключ заново не нужно. Страницы ключа
-          здесь не меняются: {agentKey.pageLabels.join(", ")}. Их тоже добавляют и убирают на месте, без нового ключа:
-          командой <code className="sys-code">agent-keys:pages</code> на сервере, скажите агенту. Новый ключ нужен только
-          на замену старому.
-        </p>
-
-        <fieldset>
-          <legend className="field-label">Доступ к данным</legend>
-          <CapabilityCheckboxes value={capabilities} onChange={setCapabilities} />
-        </fieldset>
-
-        {!unchanged && (
-          <div className="sys-summary-box">
-            {added.length > 0 && <p>Добавится: {added.map((capability) => CAPABILITY_HELP[capability]).join("; ")}</p>}
-            {removed.length > 0 && <p>Уберётся: {removed.map((capability) => CAPABILITY_HELP[capability]).join("; ")}</p>}
-            {capabilities.length === 0 && (
-              <p>Без отметок ключ останется рабочим, но ничего не сможет прочитать.</p>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={closeUnlessPending} disabled={update.isPending} className="btn">
-            Отмена
-          </button>
-          <button type="submit" disabled={unchanged || update.isPending} className="btn btn-primary">
-            {update.isPending ? "Сохраняем…" : "Сохранить"}
-          </button>
+    <FormModal
+      title={`Права ключа «${agentKey.name}»`}
+      size="wide"
+      submitLabel={update.isPending ? "Сохраняем…" : "Сохранить"}
+      pending={update.isPending}
+      canSubmit={changed}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <p className="text-14 text-ink-2">
+        Новые права действуют со следующего запроса агента: выпускать ключ заново не нужно. Страницы ключа
+        здесь не меняются: {agentKey.pageLabels.join(", ")}. Их тоже добавляют и убирают на месте, без нового ключа:
+        командой <code className="sys-code">agent-keys:pages</code> на сервере, скажите агенту. Новый ключ нужен только
+        на замену старому.
+      </p>
+      <CapabilityFields value={capabilities} onChange={setCapabilities} />
+      {changed && (
+        <div className="sys-summary-box">
+          {added.length > 0 && <p>Добавится: {added.map((capability) => CAPABILITY_HELP[capability]).join("; ")}</p>}
+          {removed.length > 0 && <p>Уберётся: {removed.map((capability) => CAPABILITY_HELP[capability]).join("; ")}</p>}
+          {capabilities.length === 0 && <p>Без отметок ключ останется рабочим, но ничего не сможет прочитать.</p>}
         </div>
-      </form>
-    </ModalShell>
+      )}
+    </FormModal>
   );
 }
 
@@ -690,12 +658,7 @@ function EditAgentKeyCapabilitiesModal({
  * «Выпустить на замену»: a new key in place of the agent's working one. Nothing of the grant is chosen here: the new
  * key is the same agent's with the same rights and pages, and the old one works one more day and ends by itself.
  */
-function ReplaceAgentKeyModal({
-  agentKey,
-  replace,
-  onClose,
-  onIssued,
-}: {
+function ReplaceAgentKeyModal({ agentKey, replace, onClose, onIssued }: {
   agentKey: AgentKeyItem;
   replace: ReturnType<typeof useReplaceAgentKey>;
   onClose: () => void;
@@ -704,13 +667,8 @@ function ReplaceAgentKeyModal({
   const [name, setName] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(90);
   const sameName = name.trim() === agentKey.name;
-  const canSubmit = name.trim().length > 0 && !sameName
-    && Number.isInteger(expiresInDays) && expiresInDays >= 1 && expiresInDays <= 365
-    && !replace.isPending;
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canSubmit) return;
+  function submit() {
     replace.mutate({ id: agentKey.id, name: name.trim(), expiresInDays }, {
       onSuccess: (result) => onIssued(
         result.token,
@@ -723,90 +681,65 @@ function ReplaceAgentKeyModal({
     });
   }
 
-  // While the key is being minted there is nothing useful to go back to (as at issuance).
-  const closeUnlessPending = () => {
-    if (!replace.isPending) onClose();
-  };
-
   return (
-    <ModalShell title={`Замена ключа «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть" size="short">
-      <form className="space-y-6" onSubmit={handleSubmit}>
-        <div className="space-y-2 text-14 text-ink-2">
-          <p>
-            Новый ключ будет у того же агента{agentKey.agent ? ` (${agentKey.agent.displayName})` : ""}, с теми же правами и
-            страницами: {agentKey.pageLabels.join(", ")}.
-          </p>
-          <p>
-            Старый ключ не отзывается: он проработает ещё сутки и отключится сам. За это время поставьте новый ключ там, где
-            стоит старый; после этого старый можно отозвать раньше. Пока работают оба, права и страницы у них не меняются.
-          </p>
-        </div>
-
-        <Field label="Название нового ключа">
-          <input
+    <FormModal
+      title={`Замена ключа «${agentKey.name}»`}
+      submitLabel={replace.isPending ? "Выпускаем…" : "Выпустить на замену"}
+      pending={replace.isPending}
+      canSubmit={name.trim().length > 0 && !sameName && goodTerm(expiresInDays)}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <div className="space-y-2 text-14 text-ink-2">
+        <p>
+          Новый ключ будет у того же агента{agentKey.agent ? ` (${agentKey.agent.displayName})` : ""}, с теми же правами и
+          страницами: {agentKey.pageLabels.join(", ")}.
+        </p>
+        <p>
+          Старый ключ не отзывается: он проработает ещё сутки и отключится сам. За это время поставьте новый ключ там, где
+          стоит старый; после этого старый можно отозвать раньше. Пока работают оба, права и страницы у них не меняются.
+        </p>
+      </div>
+      <Field label="Название нового ключа" hint={sameName ? <>Название должно отличаться: «{agentKey.name}» остаётся у старого ключа.</> : undefined}>
+        {(control) => (
+          <TextInput
+            {...control}
             value={name}
             maxLength={200}
             onChange={(event) => setName(event.target.value)}
             placeholder={`Например, ${agentKey.name} (новый)`}
-            className={INPUT}
           />
-          {sameName && <p className="field-hint mt-1">Название должно отличаться: «{agentKey.name}» остаётся у старого ключа.</p>}
-        </Field>
+        )}
+      </Field>
+      <TermField days={expiresInDays} onChange={setExpiresInDays} />
+    </FormModal>
+  );
+}
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Срок, дней">
-            <input
-              type="number"
-              min={1}
-              max={365}
-              value={expiresInDays}
-              onChange={(event) => setExpiresInDays(Number(event.target.value))}
-              className={INPUT}
-            />
-          </Field>
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={closeUnlessPending} disabled={replace.isPending} className="btn">Отмена</button>
-          <button type="submit" disabled={!canSubmit} className="btn btn-primary">
-            {replace.isPending ? "Выпускаем…" : "Выпустить на замену"}
-          </button>
-        </div>
-      </form>
-    </ModalShell>
+/** A list the form chooses from did not arrive. */
+function ListFailed({ query, children }: { query: { isFetching: boolean; refetch: () => unknown }; children: ReactNode }) {
+  return (
+    <Notice tone="danger" role="alert" action={<Button size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>Повторить</Button>}>
+      {children}
+    </Notice>
   );
 }
 
 /** The agents a key may belong to; `allowNone` — a service's own key, no agent. */
-function AgentSelect({
-  agents,
-  value,
-  onChange,
-  allowNone = false,
-}: {
+function AgentSelect({ agents, value, onChange, allowNone = false, ...control }: {
+  id: string;
   agents: ReturnType<typeof useKeyAgents>;
   value: string;
   onChange: (code: string) => void;
   allowNone?: boolean;
 }) {
-  if (agents.isError) {
-    return (
-      <div role="alert" className="notice notice-danger">
-        <span>
-          Список агентов не загрузился.
-          <button type="button" disabled={agents.isFetching} onClick={() => void agents.refetch()} className="link ml-2">Повторить</button>
-        </span>
-      </div>
-    );
-  }
+  if (agents.isError) return <ListFailed query={agents}>Список агентов не загрузился.</ListFailed>;
   return (
-    <select className={INPUT} value={value} onChange={(event) => onChange(event.target.value)} disabled={!agents.data}>
+    <Select {...control} value={value} onChange={(event) => onChange(event.target.value)} disabled={!agents.data}>
       <option value="" disabled>{agents.data ? "Выберите агента" : "Загружаем агентов…"}</option>
-      {(agents.data ?? []).map((agent) => (
-        <option key={agent.code} value={agent.code}>{agent.displayName} ({agent.code})</option>
-      ))}
+      {agents.data?.map((agent) => <option key={agent.code} value={agent.code}>{agent.displayName} ({agent.code})</option>)}
       {allowNone && <option value={SERVICE_KEY}>Ключ сервиса, без агента</option>}
-    </select>
+    </Select>
   );
 }
 
@@ -816,9 +749,7 @@ function LinkAgentKeyModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onCl
   const link = useLinkAgentKey();
   const [agentCode, setAgentCode] = useState("");
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (agentCode === "" || link.isPending) return;
+  function submit() {
     link.mutate({ agentCode, keyId: agentKey.id }, {
       onSuccess: () => {
         toast.success(`Ключ «${agentKey.name}» теперь у агента`);
@@ -830,36 +761,24 @@ function LinkAgentKeyModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onCl
     });
   }
 
-  const closeUnlessPending = () => {
-    if (!link.isPending) onClose();
-  };
-
   return (
-    <ModalShell title={`Чей ключ «${agentKey.name}»`} onClose={closeUnlessPending} closeLabel="Закрыть" size="short">
-      <form className="space-y-6" onSubmit={handleSubmit}>
-        <p className="text-14 text-ink-2">
-          Ключ остаётся тем же: его не нужно выпускать заново, права и страницы не меняются. Он появится в карточке агента в «Людях».
-        </p>
-        <Field label="Агент">
-          <AgentSelect agents={agents} value={agentCode} onChange={setAgentCode} />
-        </Field>
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={closeUnlessPending} disabled={link.isPending} className="btn">Отмена</button>
-          <button type="submit" disabled={agentCode === "" || link.isPending} className="btn btn-primary">
-            {link.isPending ? "Сохраняем…" : "Сохранить"}
-          </button>
-        </div>
-      </form>
-    </ModalShell>
+    <FormModal
+      title={`Чей ключ «${agentKey.name}»`}
+      submitLabel={link.isPending ? "Сохраняем…" : "Сохранить"}
+      pending={link.isPending}
+      canSubmit={agentCode !== ""}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <p className="text-14 text-ink-2">
+        Ключ остаётся тем же: его не нужно выпускать заново, права и страницы не меняются. Он появится в карточке агента в «Людях».
+      </p>
+      <Field label="Агент">{(control) => <AgentSelect {...control} agents={agents} value={agentCode} onChange={setAgentCode} />}</Field>
+    </FormModal>
   );
 }
 
-function TokenRevealModal({
-  token,
-  name,
-  note,
-  onClose,
-}: {
+function TokenRevealModal({ token, name, note, onClose }: {
   token: string;
   name: string;
   /** What else the owner has to know while the key is on the screen: a replacement's old key and when it ends. */
@@ -880,34 +799,22 @@ function TokenRevealModal({
   }
 
   return (
-    <ModalShell title={`Ключ «${name}»`} onClose={onClose} closeLabel="Закрыть" explicitCloseOnly size="short">
-      <div className="space-y-4">
-        <Notice tone="warning">
-          Ключ показывается один раз. Hub хранит только его отпечаток: потерянный ключ выпускают заново,
-          восстановить его нельзя.
-        </Notice>
-        {note && <p className="text-14 text-ink-2">{note}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="sys-token">
-            {token}
-          </code>
-          <button type="button" onClick={handleCopy} className="btn btn-primary">
-            {copied ? "Скопировано" : "Скопировать"}
-          </button>
-        </div>
-        <Disclosure label="Подробнее">
-          <p>
-            Сохраните ключ в переменной <code className="sys-code">HUB_AGENT_KEY</code> или в файле{" "}
-            <code className="sys-code">~/.config/hub/credentials</code> — консоль Hub найдёт его сама.
-          </p>
-        </Disclosure>
+    <Modal title={`Ключ «${name}»`} onClose={onClose} explicitCloseOnly actions={<Button onClick={onClose}>Готово</Button>}>
+      <Notice tone="warning">
+        Ключ показывается один раз. Hub хранит только его отпечаток: потерянный ключ выпускают заново,
+        восстановить его нельзя.
+      </Notice>
+      {note && <p className="text-14 text-ink-2">{note}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="sys-token">{token}</code>
+        <Button variant="primary" onClick={handleCopy}>{copied ? "Скопировано" : "Скопировать"}</Button>
       </div>
-
-      <div className="mt-6 flex items-center justify-end">
-        <button type="button" onClick={onClose} className="btn">
-          Готово
-        </button>
-      </div>
-    </ModalShell>
+      <Disclosure summary="Подробнее">
+        <p>
+          Сохраните ключ в переменной <code className="sys-code">HUB_AGENT_KEY</code> или в файле{" "}
+          <code className="sys-code">~/.config/hub/credentials</code> — консоль Hub найдёт его сама.
+        </p>
+      </Disclosure>
+    </Modal>
   );
 }

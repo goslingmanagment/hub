@@ -6,7 +6,7 @@ import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";
 import { inclusiveTransactionWindow } from "@/lib/transactionNavigation";
 import { usePageRevenue } from "@/api/pages";
 import { IncomeKinds, incomeKindRows } from "@/components/money/IncomeKinds";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { LinkButton, Skeleton } from "@agency_hub_core/ui";
 import { buildFansRoute, buildPageCollectionRoute, buildPageRoute } from "@/lib/navigation";
 import { buildRevenueTransactionsRoute, buildSubscriberRoute } from "@/lib/overviewNavigation";
 import { formatCount, formatWindowRange } from "@agency_hub_core/look/format";
@@ -16,7 +16,7 @@ import { isAlertState } from "@/components/shared/syncUxDisplay";
 import type { PageRow } from "./presentation.js";
 
 /** Counts that only the switched-off API kept fresh: an OnlyFans page's, while it is off. */
-export function frozenAudience(platform: string | null | undefined, ofapi: OfapiStatus): boolean {
+function frozenAudience(platform: string | null | undefined, ofapi: OfapiStatus): boolean {
   return platform === "onlyfans" && ofapi === "off";
 }
 
@@ -147,7 +147,7 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
   if (!active) return <p className="row-detail-note">Страница удалена. Её доход сохранён, операции открываются по сумме в строке.</p>;
   if (query.isLoading) {
     return (
-      <div role="status" className="row-detail-skeleton">
+      <div role="status" className="grid gap-3 p-4">
         <span className="sr-only">Загружаем виды дохода…</span>
         {[180, 140, 160].map((width) => <Skeleton key={width} width={width} />)}
       </div>
@@ -157,7 +157,7 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
     return (
       <p className="row-detail-note">
         Виды дохода не пришли.{" "}
-        <button type="button" className="link" onClick={() => void query.refetch()}>Повторить</button>
+        <button type="button" className="ui-link" onClick={() => void query.refetch()}>Повторить</button>
       </p>
     );
   }
@@ -170,7 +170,7 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
       {query.isError && (
         <p className="row-detail-note">
           Не удалось обновить.{" "}
-          <button type="button" className="link" onClick={() => void query.refetch()}>Повторить</button>
+          <button type="button" className="ui-link" onClick={() => void query.refetch()}>Повторить</button>
         </p>
       )}
       <IncomeKinds
@@ -214,10 +214,10 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
     <tr className="row-detail">
       <td colSpan={columns}>
         <div className="row-detail-body" id={`sources-${page.pageId}`}>
-          <div className="row-detail-head">
-            <h3 className="row-detail-title">Виды дохода</h3>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="text-15 font-semibold">Виды дохода</h3>
             {window && (
-              <p className="row-detail-dates">
+              <p className="text-13 text-ink-2 md:text-14">
                 {window.from && window.to ? formatWindowRange(window.from, window.to) : "Вся сохранённая история"}
                 {(period === "7d" || period === "30d") && window.comparisonFrom && window.comparisonTo &&
                   `, прошлый период: ${formatWindowRange(window.comparisonFrom, window.comparisonTo)}`}
@@ -231,20 +231,20 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
           {(active || checkSync) && (
             <div className="flex flex-wrap items-center gap-2">
               {active && (
-                <Link id={`source-page-${page.pageId}`} className="btn btn-sm" to={buildPageRoute(page.pageLabel, { period })} state={{ backTo }}>
+                <LinkButton size="sm" id={`source-page-${page.pageId}`} to={buildPageRoute(page.pageLabel, { period })} state={{ backTo }}>
                   Только эта страница
-                </Link>
+                </LinkButton>
               )}
               {active && isOwner && (platform === "fansly" || platform === "onlyfans") && (
-                <Link id={`source-traffic-${page.pageId}`} className="btn btn-sm" to={scopedTraffic("/traffic/sources", page.pageLabel)}>
+                <LinkButton size="sm" id={`source-traffic-${page.pageId}`} to={scopedTraffic("/traffic/sources", page.pageLabel)}>
                   Трафик страницы
-                </Link>
+                </LinkButton>
               )}
-              {all && <Link className="btn btn-sm" to={all}>Все операции за период</Link>}
+              {all && <LinkButton size="sm" to={all}>Все операции за период</LinkButton>}
               {checkSync && (
-                <Link id={`source-sync-${page.pageId}`} className="btn btn-ghost btn-sm" to={buildPageCollectionRoute(page.pageLabel)}>
+                <LinkButton variant="ghost" size="sm" id={`source-sync-${page.pageId}`} to={buildPageCollectionRoute(page.pageLabel)}>
                   Сбор данных страницы
-                </Link>
+                </LinkButton>
               )}
             </div>
           )}

@@ -1,7 +1,6 @@
 import type { SyncBlockStatus, SyncBlocksPage, SyncDiagnosis } from "@agency_hub_core/contracts";
 import { formatRelativeTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import type { PageStatus } from "./SyncPageParts.js";
 import { SYNC_BLOCK_LABELS, syncCadenceText, syncStreamLabel } from "./syncVocabulary.js";
 
 type SyncBlockKey = SyncBlockStatus["block"];
@@ -11,6 +10,14 @@ type SyncReasonCarrier = Pick<SyncBlockStatus, "statusReason" | "error"> |
   Pick<SyncBlockSubstream, "statusReason" | "error">;
 
 export type { SyncBlockKey, SyncBlockState };
+
+/** A page in one line: what it is (`kind`) and why, in a few words. The word on screen comes from `collectionWord` by `kind`. */
+export interface PageStatus {
+  kind: string;
+  label: string;
+  tone: "success" | "warning" | "danger" | "info" | "neutral";
+  reason: string | null;
+}
 
 // The OnlyFans screen of System («Сбор данных → OnlyFans»): the pages the
 // legacy page-sync executor serves, in the console's language. The server
@@ -125,7 +132,7 @@ function getDisplayBlockState(blockOrState: SyncBlockStatus | SyncBlockState): S
   return isHealthyQueueWaitingBlock(blockOrState) ? "up_to_date" : blockOrState.state;
 }
 
-export function getBlockStateLabel(blockOrState: SyncBlockStatus | SyncBlockState): string {
+function getBlockStateLabel(blockOrState: SyncBlockStatus | SyncBlockState): string {
   return BLOCK_STATE_LABELS[getDisplayBlockState(blockOrState)];
 }
 
@@ -215,7 +222,7 @@ function getDependencyStreams(item: SyncReasonCarrier): string[] {
   return getWaitingStreams(item);
 }
 
-export function isDependencyWait(item: SyncReasonCarrier): boolean {
+function isDependencyWait(item: SyncReasonCarrier): boolean {
   return getReasonCode(item) === "unmet_dependency";
 }
 
@@ -535,7 +542,7 @@ export function formatSubstreamStateLabel(substream: SyncBlockSubstream): string
   return getBlockStateLabel(substream.state);
 }
 
-export function needsVisualAttention(block: SyncBlockStatus): boolean {
+function needsVisualAttention(block: SyncBlockStatus): boolean {
   if (isDependencyWait(block)) {
     return false;
   }

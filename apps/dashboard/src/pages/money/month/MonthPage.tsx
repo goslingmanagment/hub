@@ -4,15 +4,11 @@ import { Link, useSearchParams } from "react-router";
 import { MOSCOW_TIME_ZONE, businessDateToUtcStart, millsToWholeCents, toBusinessDate } from "@agency_hub_core/shared";
 import type { TeamLedgerMonthCard } from "@agency_hub_core/contracts";
 import { kernel, KernelApiError } from "@/api/sdk";
-import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
+import { Button, Disclosure, EmptyState, ErrorState, LinkButton, Notice, Skeleton, TableSkeleton } from "@agency_hub_core/ui";
 import { Initials } from "@/components/ui/Initials";
-import { Disclosure } from "@agency_hub_core/ui/console/Disclosure";
 import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PeriodStepper } from "@/components/ui/PeriodStepper";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { formatDateTime, formatMills } from "@agency_hub_core/look/format";
 import { incomeOf, monthCheck } from "./check";
 import { monthCut, monthWindow, stepMonth } from "./window";
@@ -107,7 +103,7 @@ export function MonthPage() {
         fresh={fresh}
         actions={(
           <>
-            {month !== current && <button type="button" className="btn btn-ghost btn-sm" onClick={() => go(current)}>Текущий месяц</button>}
+            {month !== current && <Button variant="ghost" size="sm" onClick={() => go(current)}>Текущий месяц</Button>}
             <PeriodStepper
               label={monthWords(month)}
               prevLabel="Предыдущий месяц"
@@ -120,31 +116,23 @@ export function MonthPage() {
         )}
       />
       {card.isLoading ? (
-        <div className="card"><TableSkeleton rows={6} columns={4} /></div>
+        <div className="ui-card"><TableSkeleton rows={6} columns={4} /></div>
       ) : card.isError ? (
-        <div className="card">
-          {card.error instanceof KernelApiError && card.error.status === 503
-            ? <StatusPanel title="Ledger не ответил" description="Карточка месяца не пришла. Это не ноль: деньги есть, экран их не получил." action={<button type="button" className="btn btn-sm" onClick={() => void card.refetch()}>Повторить</button>} />
-            : <NoAnswerPanel retry={card.refetch} />}
-        </div>
+        card.error instanceof KernelApiError && card.error.status === 503 ? (
+          <ErrorState className="ui-card" title="Ledger не ответил" onRetry={card.refetch}>
+            Карточка месяца не пришла. Это не ноль: деньги есть, экран их не получил.
+          </ErrorState>
+        ) : <ErrorState className="ui-card" onRetry={card.refetch} />
       ) : !data?.served || !data.card ? (
-        <div className="card">
-          <StatusPanel
-            title="Ledger ещё не отдаёт месяц"
-            description="Карточку месяца ledger пока не показывает Hub. Доход страниц за месяц есть на Главной."
-            action={<Link className="btn btn-sm" to={`/?period=30d`}>На Главную</Link>}
-          />
-        </div>
+        <EmptyState className="ui-card" title="Ledger ещё не отдаёт месяц" action={<LinkButton size="sm" to="/?period=30d">На Главную</LinkButton>}>
+          Карточку месяца ledger пока не показывает Hub. Доход страниц за месяц есть на Главной.
+        </EmptyState>
       ) : data.card.pagesNetMills === null && data.card.earnedMills === null ? (
-        <div className="card">
-          <StatusPanel
-            title="Ledger ещё не считал этот месяц"
-            description={data.card.reason ?? "Карточки этого месяца у ledger нет. Доход страниц за месяц есть на Главной."}
-            action={<Link className="btn btn-sm" to={`/?period=30d`}>На Главную</Link>}
-          />
-        </div>
+        <EmptyState className="ui-card" title="Ledger ещё не считал этот месяц" action={<LinkButton size="sm" to="/?period=30d">На Главную</LinkButton>}>
+          {data.card.reason ?? "Карточки этого месяца у ledger нет. Доход страниц за месяц есть на Главной."}
+        </EmptyState>
       ) : (
-        <Card month={month} card={data.card} hub={hub} cut={cut} hubAtCut={hubAtCut} />
+        <MonthCard month={month} card={data.card} hub={hub} cut={cut} hubAtCut={hubAtCut} />
       )}
     </div>
   );
@@ -158,7 +146,7 @@ interface HubIncome {
   refetch: () => unknown;
 }
 
-function Card({ month, card, hub, cut, hubAtCut }: {
+function MonthCard({ month, card, hub, cut, hubAtCut }: {
   month: string;
   card: TeamLedgerMonthCard;
   /** Hub's own income of the whole month: what Главная has for it now. */
@@ -185,14 +173,14 @@ function Card({ month, card, hub, cut, hubAtCut }: {
       {card.status === "unknown" && (
         <Notice tone="warning" role="status">
           Ledger пока не подтвердил расчёт. Суммы предварительные.
-          {card.reason && <details className="hub-evidence"><summary>Причина в Ledger</summary><p>{card.reason}</p></details>}
+          {card.reason && <Disclosure summary="Причина в Ledger"><p className="whitespace-pre-wrap">{card.reason}</p></Disclosure>}
         </Notice>
       )}
       <div className="month-summary">
-        <section className="card month-tile" aria-labelledby="month-earned-title">
-          <h2 id="month-earned-title" className="card-title">Доля агентства</h2>
+        <section className="ui-card month-tile" aria-labelledby="month-earned-title">
+          <h2 id="month-earned-title" className="ui-card__title">Доля агентства</h2>
           <p className="month-value">{money(card.earnedMills)}</p>
-          <p className="card-description">По курсу вывода</p>
+          <p className="ui-card__desc">По курсу вывода</p>
           {chartable && (
             <div className="month-flow" aria-hidden>
               {states.map(({ key, amount }) => amount ? <span key={key} data-fund={key} style={{ flexGrow: amount }} /> : null)}
@@ -206,15 +194,15 @@ function Card({ month, card, hub, cut, hubAtCut }: {
               </div>
             ))}
           </dl>
-          <Disclosure label="Что означают статусы">
+          <Disclosure summary="Что означают статусы">
             {states.map(({ key, label, means }) => <p key={key}><b>{label}.</b> {means}</p>)}
           </Disclosure>
         </section>
 
-        <section className="card month-tile" aria-labelledby="month-turnover-title">
-          <h2 id="month-turnover-title" className="card-title">Оборот</h2>
+        <section className="ui-card month-tile" aria-labelledby="month-turnover-title">
+          <h2 id="month-turnover-title" className="ui-card__title">Оборот</h2>
           <p className="month-value">{money(card.turnoverMills)}</p>
-          <p className="card-description">Доход страниц и оплаты вне площадок</p>
+          <p className="ui-card__desc">Доход страниц и оплаты вне площадок</p>
           <dl className="month-states month-turnover">
             <div>
               <dt>Доход страниц<small>После комиссии площадок</small></dt>
@@ -231,7 +219,7 @@ function Card({ month, card, hub, cut, hubAtCut }: {
                 : likeMills === null ? (
                   <span>
                     Не удалось сверить доход страниц с Hub.{" "}
-                    <button type="button" className="link" onClick={() => void like.refetch()}>Повторить</button>
+                    <button type="button" className="ui-link" onClick={() => void like.refetch()}>Повторить</button>
                   </span>
                 ) : check?.kind === "differs" ? (
                   <>
@@ -261,29 +249,31 @@ function Card({ month, card, hub, cut, hubAtCut }: {
       </div>
 
       {card.models.length > 0 && (
-        <section className="card" aria-labelledby="month-models-title">
-          <div className="card-header"><h2 id="month-models-title" className="card-title">По моделям <span className="hub-count">{card.models.length}</span></h2></div>
-          <div className="table-wrap">
-            <table className="data-table month-models">
+        <section className="ui-card" aria-labelledby="month-models-title">
+          <div className="ui-card__head">
+            <h2 id="month-models-title" className="ui-card__title">По моделям <span className="hub-count">{card.models.length}</span></h2>
+          </div>
+          <div className="ui-table-wrap">
+            <table className="ui-table month-models">
               <thead>
                 <tr>
                   <th scope="col">Модель</th>
-                  <th scope="col" className="num">Доход страниц</th>
-                  <th scope="col" className="num">Вне площадок</th>
-                  <th scope="col" className="num">Доля агентства</th>
-                  <th scope="col" className="num">Пришло</th>
-                  <th scope="col" className="num">В пути</th>
+                  <th scope="col" className="ui-table__num">Доход страниц</th>
+                  <th scope="col" className="ui-table__num">Вне площадок</th>
+                  <th scope="col" className="ui-table__num">Доля агентства</th>
+                  <th scope="col" className="ui-table__num">Пришло</th>
+                  <th scope="col" className="ui-table__num">В пути</th>
                 </tr>
               </thead>
               <tbody>
                 {card.models.map((line) => (
                   <tr key={line.model}>
                     <td><span className="hub-person"><Initials name={line.model} />{line.model}</span></td>
-                    <td className="num"><span className="month-field" aria-hidden>Доход страниц</span>{formatMills(line.pagesNetMills)}</td>
-                    <td className="num"><span className="month-field" aria-hidden>Вне площадок</span>{formatMills(line.offPlatformMills)}</td>
-                    <td className="num"><span className="month-field" aria-hidden>Доля агентства</span><b>{formatMills(line.earnedMills)}</b></td>
-                    <td className="num"><span className="month-field" aria-hidden>Пришло</span>{formatMills(line.arrivedMills)}</td>
-                    <td className="num"><span className="month-field" aria-hidden>В пути</span>{formatMills(line.ridingMills)}</td>
+                    <td className="ui-table__num"><span className="month-field" aria-hidden>Доход страниц</span>{formatMills(line.pagesNetMills)}</td>
+                    <td className="ui-table__num"><span className="month-field" aria-hidden>Вне площадок</span>{formatMills(line.offPlatformMills)}</td>
+                    <td className="ui-table__num"><span className="month-field" aria-hidden>Доля агентства</span><b>{formatMills(line.earnedMills)}</b></td>
+                    <td className="ui-table__num"><span className="month-field" aria-hidden>Пришло</span>{formatMills(line.arrivedMills)}</td>
+                    <td className="ui-table__num"><span className="month-field" aria-hidden>В пути</span>{formatMills(line.ridingMills)}</td>
                   </tr>
                 ))}
               </tbody>

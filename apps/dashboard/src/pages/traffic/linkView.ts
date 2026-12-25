@@ -1,32 +1,13 @@
 import type { OfLink, OfLinkHistoryResponse } from "@agency_hub_core/contracts";
-import { addDays, mondayOf, moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
-import { formatDayRange, formatMills, formatWeekdayDay } from "@agency_hub_core/look/format";
+import { moscowDayOf, type MoscowDay } from "@agency_hub_core/look/moscow";
+import { formatMills, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { linkStateView } from "@/pages/marketing/ofLinksView";
-import { arrivalOf, clicksWord, dayHint, dayMonth, daySlots, fansWord, unreadWords, weekFigure, weekText, type DaySlot } from "./trafficDays.js";
+import { arrivalOf, CHART_WEEKS, chartView, clicksWord, dayHint, dayMonth, daySlots, type ChartView, type DayMetric } from "./trafficDays.js";
 
 // The page of one link: what its header, its figures, its chart and its table
 // of days show, from the link's latest read (`ofLinksGet`) and its days
 // (`ofLinksHistoryGet`). Pure: the days come from the history's own range.
-
-export const LINK_WEEKS = 8;
-
-export type LinkMetric = "fans" | "clicks" | "money";
-
-/** Eight Moscow weeks ending with the current one: Monday seven weeks back to today. */
-export function linkRange(today: MoscowDay): { from: MoscowDay; to: MoscowDay } {
-  return { from: addDays(mondayOf(today), -7 * (LINK_WEEKS - 1)), to: today };
-}
-
-export interface LinkWeek {
-  /** «3–9 нояб.». */
-  label: string;
-  /** «12 фанов», «40 кликов», «$120.00»; «нет чтения» when no day of it is known. */
-  sum: string;
-  /** «2 дня без чтения» under the week's dates; null when every finished day was read. */
-  note: string | null;
-  running: boolean;
-}
 
 export interface LinkDayRow {
   date: MoscowDay;
@@ -41,16 +22,6 @@ export interface LinkDayRow {
   missing: string | null;
 }
 
-export interface LinkChartView {
-  slots: DaySlot[];
-  values: Array<number | null>;
-  hints: Array<string | null>;
-  max: number;
-  weeks: LinkWeek[];
-  /** Every day of the range, newest first. */
-  table: LinkDayRow[];
-}
-
 /** One day of the history as it is drawn: a no_baseline day of an older link is unknown. */
 function dayFigures(day: OfLinkHistoryResponse["days"][number], madeInside: boolean) {
   const fans = arrivalOf(day.fans, day.flags, madeInside);
@@ -63,48 +34,40 @@ function dayFigures(day: OfLinkHistoryResponse["days"][number], madeInside: bool
   };
 }
 
-export function linkChartView(history: OfLinkHistoryResponse, metric: LinkMetric): LinkChartView {
-  const count = LINK_WEEKS * 7;
-  const slots = daySlots(history.range.from, count, history.range.to);
+/** The link's days on the grid of the eight weeks. It exists from the day it was made: before it there is nothing to read. */
+function linkDays(history: OfLinkHistoryResponse) {
   const madeInside = history.linkCreatedAt !== null && history.linkCreatedAt >= history.range.fromAt;
-  const byDate = new Map(history.days.map((day) => [day.businessDate, dayFigures(day, madeInside)]));
-  const figures = slots.map((slot) => byDate.get(slot.date) ?? { fans: null, clicks: null, spenders: null, money: null });
-  const values = figures.map((day, index) => (slots[index]!.when === "future" ? null : day[metric]));
-  const sumWord = (sum: number) => (metric === "fans" ? fansWord(sum) : metric === "clicks" ? clicksWord(sum) : formatMills(sum));
-  // The link exists from the day it was made: before it there is nothing to read (and nothing unread).
   const madeOn = history.linkCreatedAt === null ? null : moscowDayOf(history.linkCreatedAt);
-  const unread = slots.map((slot, index) => slot.when === "past" && figures[index]!.fans === null && (madeOn === null || slot.date >= madeOn));
-  const weeks = Array.from({ length: LINK_WEEKS }, (_, week) => {
-    const part = slots.slice(week * 7, week * 7 + 7);
-    const figure = weekFigure(part, values.slice(week * 7, week * 7 + 7), unread.slice(week * 7, week * 7 + 7));
-    return {
-      label: formatDayRange(part[0]!.date, part[6]!.date),
-      sum: weekText(figure.sum === null ? figure : { ...figure, unread: 0, running: false }, sumWord),
-      note: figure.sum === null ? null : unreadWords(figure),
-      running: figure.running,
-    };
-  });
-  const table = slots
-    .map((slot, index) => ({ slot, day: figures[index]! }))
-    .filter(({ slot }) => slot.when !== "future" && (madeOn === null || slot.date >= madeOn))
-    .reverse()
-    .map(({ slot, day }) => ({
-      date: slot.date,
-      label: formatWeekdayDay(slot.date),
-      clicks: day.clicks === null ? "—" : day.clicks.toLocaleString("ru-RU"),
-      fans: day.fans === null ? "—" : day.fans.toLocaleString("ru-RU"),
-      spenders: day.spenders === null ? "—" : day.spenders.toLocaleString("ru-RU"),
-      money: day.money === null ? "—" : formatMills(day.money),
-      missing: day.fans !== null ? null : slot.when === "today" ? "день идёт" : "нет чтения",
-    }));
-  return {
-    slots,
-    values,
-    hints: slots.map((slot, index) => dayHint(slot, figures[index]!)),
-    max: Math.max(metric === "money" ? 1000 : 2, ...values.map((value) => value ?? 0)),
-    weeks,
-    table,
-  };
+  const byDate = new Map(history.days.map((day) => [day.businessDate, dayFigures(day, madeInside)]));
+  return daySlots(history.range.from, CHART_WEEKS * 7, history.range.to).map((slot) => ({
+    slot,
+    existed: madeOn === null || slot.date >= madeOn,
+    figures: byDate.get(slot.date) ?? { fans: null, clicks: null, spenders: null, money: null },
+  }));
+}
+
+export function linkChart(history: OfLinkHistoryResponse, metric: DayMetric): ChartView {
+  const days = linkDays(history);
+  return chartView({
+    slots: days.map(({ slot }) => slot),
+    values: days.map(({ slot, figures }) => (slot.when === "future" ? null : figures[metric])),
+    hints: days.map(({ slot, figures }) => dayHint(slot, figures)),
+    unread: days.map(({ figures, existed }) => existed && figures.fans === null),
+  }, metric);
+}
+
+/** Every day of the range, newest first. */
+export function linkTable(history: OfLinkHistoryResponse): LinkDayRow[] {
+  const count = (value: number | null) => (value === null ? "—" : value.toLocaleString("ru-RU"));
+  return linkDays(history).filter(({ slot, existed }) => slot.when !== "future" && existed).reverse().map(({ slot, figures }) => ({
+    date: slot.date,
+    label: formatWeekdayDay(slot.date),
+    clicks: count(figures.clicks),
+    fans: count(figures.fans),
+    spenders: count(figures.spenders),
+    money: figures.money === null ? "—" : formatMills(figures.money),
+    missing: figures.fans !== null ? null : slot.when === "today" ? "день идёт" : "нет чтения",
+  }));
 }
 
 export interface LinkFigure {
@@ -117,11 +80,6 @@ export interface LinkFigure {
 export type LinkSourceFact =
   | { kind: "bound"; channelKey: string; title: string; /** «Maple Media с 6 ноября». */ contractor: string | null }
   | { kind: "none" };
-
-/** The page of one source (Трафик → Источники → a source). */
-export function sourcePath(channelKey: string): string {
-  return `/traffic/source/${encodeURIComponent(channelKey)}`;
-}
 
 export interface LinkHead {
   name: string;

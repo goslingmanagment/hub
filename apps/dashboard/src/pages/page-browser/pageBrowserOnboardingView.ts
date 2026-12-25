@@ -1,6 +1,7 @@
 import type { PageBrowserProfileResponse, PageBrowserProfileSummary } from "@agency_hub_core/contracts";
+import type { Tone } from "@agency_hub_core/ui";
 
-import { browserProblemText, formViewOf, type LoginView, type Tone } from "./pageBrowserLoginView.js";
+import { browserProblemText, formViewOf, type LoginView } from "./pageBrowserLoginView.js";
 
 // What the onboarding page of a new page's browser shows (Project Browser
 // PR 16): its steps — the proxy, the exit IP, the login, the account and the
@@ -10,7 +11,7 @@ import { browserProblemText, formViewOf, type LoginView, type Tone } from "./pag
 
 export type StepState = "done" | "current" | "locked";
 
-export interface OnboardingSteps {
+interface OnboardingSteps {
   proxy: StepState;
   pin: StepState;
   login: StepState;
@@ -98,24 +99,24 @@ export function browserStatusOf(profile: PageBrowserProfileSummary): { label: st
   if (operator.exitOpen && operator.exitIp !== null) {
     const test = operator.selfTest === null ? "" : operator.selfTest.ok ? " Проверка при запуске пройдена." : " Проверка при запуске не прошла.";
     const pinned = profile.pinnedExitIp === operator.exitIp ? ": это закреплённый IP." : ".";
-    return { label: "Выход открыт", tone: "good", detail: `Браузер сам проверил свой выходной IP: ${operator.exitIp}${pinned}${test}` };
+    return { label: "Выход открыт", tone: "success", detail: `Браузер сам проверил свой выходной IP: ${operator.exitIp}${pinned}${test}` };
   }
   if (operator.stopReason === "owner_stop") return { label: "Остановлен", tone: "off", detail: "Браузер остановлен. Профиль и сессия в нём сохранены." };
-  return { label: "Запускается", tone: "progress", detail: "Браузер запускается и сам проверит свой выходной IP." };
+  return { label: "Запускается", tone: "info", detail: "Браузер запускается и сам проверит свой выходной IP." };
 }
 
 /** The onboarding's chip in the list of profiles. */
 export function onboardingChipOf(profile: PageBrowserProfileSummary): { label: string; tone: Tone } {
   switch (profile.onboarding) {
     case "login":
-      return { label: "Идёт вход", tone: "progress" };
+      return { label: "Идёт вход", tone: "info" };
     case "open":
-      return { label: "Вход выполнен", tone: "good" };
+      return { label: "Вход выполнен", tone: "success" };
     case "closing":
-      return { label: "Останавливаем", tone: "progress" };
+      return { label: "Останавливаем", tone: "info" };
     case "off":
       if (!profile.proxySet) return { label: "Нужен прокси", tone: "warning" };
       if (profile.pinnedExitIp === null) return { label: "Нужен выходной IP", tone: "warning" };
-      return { label: "Готов ко входу", tone: "neutral" };
+      return { label: "Готов ко входу", tone: "info" };
   }
 }

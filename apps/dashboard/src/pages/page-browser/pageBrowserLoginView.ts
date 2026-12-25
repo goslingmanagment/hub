@@ -1,4 +1,5 @@
 import type { PageBrowserLoginResponse, PageBrowserLoginStepResponse } from "@agency_hub_core/contracts";
+import type { Tone } from "@agency_hub_core/ui";
 
 // What the owner's login page of a page's server browser shows (Project
 // Browser plan §4.8; PR 15): one view per moment of the login, its words,
@@ -23,9 +24,6 @@ export type LoginView =
   | { kind: "unknown" }
   /** Closed by the owner: the engine brings the automation back. */
   | { kind: "closing" };
-
-/** `waiting`: the owner's turn (the accent); `off`: closed on purpose. */
-export type Tone = "neutral" | "progress" | "good" | "warning" | "danger" | "waiting" | "off";
 
 const PROBLEMS: Record<string, string> = {
   "no browser profile is bound to the page": "к странице не привязан браузер",
@@ -82,23 +80,23 @@ export function formViewOf(screen: NonNullable<PageBrowserLoginResponse["screen"
 export function loginChipOf(view: LoginView): { label: string; tone: Tone } {
   switch (view.kind) {
     case "landing":
-      return { label: "Окно входа ещё закрыто", tone: "progress" };
+      return { label: "Окно входа ещё закрыто", tone: "info" };
     case "closed":
       return { label: "Вход закрыт", tone: "off" };
     case "preparing":
-      return { label: "Готовим браузер", tone: "progress" };
+      return { label: "Готовим браузер", tone: "info" };
     case "unreachable":
       return { label: "Браузер не отвечает", tone: "danger" };
     case "form":
       if (view.screen === "error") return { label: "Fansly показал ошибку", tone: "danger" };
-      if (view.screen === "login") return { label: "Ждёт логин и пароль", tone: "waiting" };
-      return view.codeFrom === "email" ? { label: "Ждёт код из письма", tone: "waiting" } : { label: "Ждёт код из приложения", tone: "waiting" };
+      if (view.screen === "login") return { label: "Ждёт логин и пароль", tone: "accent" };
+      return view.codeFrom === "email" ? { label: "Ждёт код из письма", tone: "accent" } : { label: "Ждёт код из приложения", tone: "accent" };
     case "success":
-      return { label: "Вход выполнен", tone: "good" };
+      return { label: "Вход выполнен", tone: "success" };
     case "unknown":
       return { label: "Незнакомый экран", tone: "warning" };
     case "closing":
-      return { label: "Снимаем паузу", tone: "progress" };
+      return { label: "Снимаем паузу", tone: "info" };
   }
 }
 

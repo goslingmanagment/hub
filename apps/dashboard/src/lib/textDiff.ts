@@ -4,13 +4,13 @@
  * Only reads: what is shown before a persona is saved (design/screens/settings.md §3.4).
  */
 
-export type DiffLine =
+type DiffLine =
   | { kind: "same"; text: string; before: number; after: number }
   | { kind: "removed"; text: string; before: number }
   | { kind: "added"; text: string; after: number };
 
 /** Every line of both texts, in order, each marked as kept, removed or added. */
-export function diffLines(before: string, after: string): DiffLine[] {
+function diffLines(before: string, after: string): DiffLine[] {
   const a = before.split("\n");
   const b = after.split("\n");
   // Trim the common head and tail: a long text with one changed paragraph stays cheap.

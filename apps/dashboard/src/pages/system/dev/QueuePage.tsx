@@ -1,14 +1,11 @@
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useAdminQueueJobs } from "@/api/dev";
-import { staleDataText } from "@agency_hub_core/ui/console/QueryNotice";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
-import { FindField } from "@/components/ui/FindField";
-import { Notice } from "@agency_hub_core/ui/console/Notice";
+import { Card, ErrorState, QueryNotice, SearchInput, Segmented, StatusBadge, TableSkeleton } from "@agency_hub_core/ui";
+import type { StatusWord } from "@agency_hub_core/ui/statusWords";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { freshOf, MomentCell } from "../shared.js";
+import { JsonBlock } from "./EventDetailPanel.js";
 import { useLogPage } from "./useLogPage";
 
 const STATE_FILTERS = [
@@ -20,33 +17,17 @@ const STATE_FILTERS = [
 ] as const;
 type StateFilter = typeof STATE_FILTERS[number]["value"];
 
-const STATES: Record<string, { label: string; badge: string }> = {
-  created: { label: "Создана", badge: "badge badge-bare badge-info" },
-  retry: { label: "Повтор", badge: "badge badge-warning" },
-  active: { label: "Выполняется", badge: "badge badge-bare badge-info" },
-  completed: { label: "Завершена", badge: "badge badge-bare badge-success" },
-  failed: { label: "Ошибка", badge: "badge badge-danger" },
-  cancelled: { label: "Отменена", badge: "badge badge-off" },
-  expired: { label: "Истекла", badge: "badge badge-warning" },
+const STATES: Record<string, StatusWord> = {
+  created: { word: "Создана", tone: "info" },
+  retry: { word: "Повтор", tone: "warning" },
+  active: { word: "Выполняется", tone: "info" },
+  completed: { word: "Завершена", tone: "success" },
+  failed: { word: "Ошибка", tone: "danger" },
+  cancelled: { word: "Отменена", tone: "off" },
+  expired: { word: "Истекла", tone: "warning" },
 };
 
 const COLUMNS = ["Задача", "Состояние", "Создана", "Запущена", "Завершена", "Повторов"];
-
-function JobState({ state }: { state: string }) {
-  const known = STATES[state];
-  return <span className={known?.badge ?? "badge badge-off"} data-job-state={state}>{known?.label ?? state}</span>;
-}
-
-function JsonBlock({ title, value }: { title: string; value: unknown }) {
-  return (
-    <div>
-      <p className="sys-label">{title}</p>
-      <pre className="sys-json">
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    </div>
-  );
-}
 
 /** System → «Очередь задач»: the server's latest background jobs; a row
  *  opens its input and result right under it. */
@@ -59,16 +40,10 @@ export function QueuePage() {
   const stateFilter: StateFilter = STATE_FILTERS.some((entry) => entry.value === raw) ? raw as StateFilter : "all";
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const params = {
-    ...(stateFilter === "all" ? {} : { state: stateFilter }),
-    limit: 100,
-  };
-
-  const query = useAdminQueueJobs(params);
-  const { data, isLoading, isError } = query;
+  const query = useAdminQueueJobs({ ...(stateFilter === "all" ? {} : { state: stateFilter }), limit: 100 });
+  const { data } = query;
   const filter = needle.trim().toLowerCase();
-  const jobs = (data ?? []).map((job, index) => ({ job, rowId: job.id != null ? String(job.id) : `index-${index}` }))
-    .filter(({ job }) => `${job.name ?? ""} ${job.id ?? ""}`.toLowerCase().includes(filter));
+  const jobs = (data ?? []).filter((job) => `${job.name} ${job.id}`.toLowerCase().includes(filter));
   const page = useLogPage(stateFilter + "|" + filter, jobs.length);
 
   const header = (
@@ -86,16 +61,16 @@ export function QueuePage() {
             void navigate({ search: query.toString(), hash: "queue" }, { state: location.state });
           }}
         />
-        <FindField label="Задача или ID" value={needle} onChange={setNeedle} />
+        <SearchInput placeholder="Задача или ID" value={needle} onChange={setNeedle} />
       </div>
     </>
   );
 
-  if (isLoading || !data) {
+  if (!data) {
     return (
       <div className="space-y-6 sys-screen">
         {header}
-        <div className="card">{isLoading ? <TableSkeleton rows={8} columns={6} /> : <NoAnswerPanel retry={query.refetch} />}</div>
+        <Card padding="none">{query.isLoading ? <TableSkeleton rows={8} columns={6} /> : <ErrorState onRetry={query.refetch} />}</Card>
       </div>
     );
   }
@@ -103,17 +78,13 @@ export function QueuePage() {
   return (
     <div className="space-y-6 sys-screen">
       {header}
-      {isError && (
-        <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
-          {staleDataText(query.dataUpdatedAt)}
-        </Notice>
-      )}
-      <section className="card" aria-label="Задачи">
-        <div className="table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
-          <table className="data-table hub-records data-table-dense sys-queue">
+      <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
+      <Card padding="none" aria-label="Задачи">
+        <div className="ui-table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
+          <table className="ui-table hub-records ui-table--dense sys-queue">
             <thead>
               <tr>
-                {COLUMNS.map((col) => <th key={col} className={col === "Повторов" ? "num" : undefined}>{col}</th>)}
+                {COLUMNS.map((col) => <th key={col} className={col === "Повторов" ? "ui-table__num" : undefined}>{col}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -124,12 +95,12 @@ export function QueuePage() {
                   </td>
                 </tr>
               )}
-              {jobs.slice(page.start, page.end).map(({ job, rowId }) => {
-                const isExpanded = expandedId === rowId;
-                const toggle = () => setExpandedId(isExpanded ? null : rowId);
+              {jobs.slice(page.start, page.end).map((job) => {
+                const isExpanded = expandedId === job.id;
+                const toggle = () => setExpandedId(isExpanded ? null : job.id);
 
                 return (
-                  <Fragment key={rowId}>
+                  <Fragment key={job.id}>
                     <tr
                       className="sys-click-row"
                       onClick={toggle}
@@ -142,18 +113,18 @@ export function QueuePage() {
                         }
                       }}
                     >
-                      <td><span className="sys-code sys-code-strong">{job.name ?? "—"}</span></td>
-                      <td className="status-col"><JobState state={job.state} /></td>
-                      <td data-field="Создана" className="muted"><MomentCell at={job.createdOn} /></td>
-                      <td data-field="Запущена" className="muted"><MomentCell at={job.startedOn} /></td>
-                      <td data-field="Завершена" className="muted"><MomentCell at={job.completedOn} /></td>
-                      <td data-field="Повторов" className="num">{job.retryCount ?? 0}</td>
+                      <td><span className="sys-code sys-code-strong">{job.name}</span></td>
+                      <td className="status-col"><StatusBadge status={STATES[job.state] ?? { word: job.state, tone: "off" }} /></td>
+                      <td data-field="Создана" className="ui-table__muted"><MomentCell at={job.createdOn} /></td>
+                      <td data-field="Запущена" className="ui-table__muted"><MomentCell at={job.startedOn} /></td>
+                      <td data-field="Завершена" className="ui-table__muted"><MomentCell at={job.completedOn} /></td>
+                      <td data-field="Повторов" className="ui-table__num">{job.retryCount}</td>
                     </tr>
                     {isExpanded && (
-                      <tr data-job-detail={rowId} className="sys-detail-row">
+                      <tr className="sys-detail-row">
                         <td colSpan={COLUMNS.length} className="sys-event-cell">
                           <div className="sys-event-detail">
-                            {job.id != null && <span className="sys-code">ID · {job.id}</span>}
+                            <span className="sys-code">ID · {job.id}</span>
                             {job.data != null && <JsonBlock title="Данные" value={job.data} />}
                             {job.output != null && <JsonBlock title="Результат" value={job.output} />}
                             {job.data == null && job.output == null && (
@@ -170,7 +141,7 @@ export function QueuePage() {
           </table>
         </div>
         {page.footer}
-      </section>
+      </Card>
     </div>
   );
 }

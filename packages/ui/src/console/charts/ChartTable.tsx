@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Disclosure } from "../Disclosure.js";
+import { Disclosure } from "../../components/Disclosure.js";
 
 export interface ChartTableColumn<Row> {
   key: string;
@@ -25,19 +25,19 @@ export function ChartTable<Row>({ rows, columns, rowKey, caption, initiallyOpen,
 }) {
   const [open] = useState(initiallyOpen);
   return (
-    <Disclosure label="Числа таблицей" lazy open={open}>
+    <Disclosure summary="Числа таблицей" lazy open={open}>
       {summary}
-      <div className="table-wrap">
-        <table className="data-table data-table-dense" aria-label={caption}>
+      <div className="ui-table-wrap">
+        <table className="ui-table ui-table--dense" aria-label={caption}>
           <thead>
             <tr>
-              {columns.map((column) => <th key={column.key} scope="col" className={column.num ? "num" : undefined}>{column.label}</th>)}
+              {columns.map((column) => <th key={column.key} scope="col" className={column.num ? "ui-table__num" : undefined}>{column.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={rowKey(row)}>
-                {columns.map((column) => <td key={column.key} className={column.num ? "num" : undefined}>{column.value(row)}</td>)}
+                {columns.map((column) => <td key={column.key} className={column.num ? "ui-table__num" : undefined}>{column.value(row)}</td>)}
               </tr>
             ))}
           </tbody>

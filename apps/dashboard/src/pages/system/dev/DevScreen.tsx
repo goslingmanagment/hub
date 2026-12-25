@@ -1,4 +1,4 @@
-import { PeriodControl } from "@agency_hub_core/ui/console/PeriodControl";
+import { ScreenPeriodControl } from "@agency_hub_core/ui";
 import { ScreenSections } from "@/components/layout/ScreenSections";
 import { ConfigurationTab } from "@/pages/settings/ConfigurationTab";
 
@@ -17,7 +17,7 @@ const SECTIONS = {
   // The period of these two is the screen's own (`?period=`), drawn here: the other sections have none.
   extension: () => (
     <div>
-      <div className="screen-part-controls"><PeriodControl /></div>
+      <div className="screen-part-controls"><ScreenPeriodControl /></div>
       <ClientHealthPage />
     </div>
   ),

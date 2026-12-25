@@ -1,41 +1,28 @@
 @layer components {
   /* The account header, tabs and key figures stay in the same position in
      each report. The highlighted figure also controls the share and change. */
-  .tc-report .tr-report { gap: 18px; --tf-head: light-dark(#f7f8fb,#232630); --tf-muted: var(--ui-text-3); }
-  .tf-toolbar, .tf-views, .tf-dates, .tf-dates label, .tf-dates button, .tf-reading, .tf-previous, .tf-change,
-  .tf-source-tools, .tf-filters, .tf-filters button, .tf-search, .tf-find, .tf-label, .tf-share,
+  .tf-toolbar, .tf-dates, .tf-dates label, .tf-reading, .tf-previous, .tf-change,
+  .tf-source-tools, .tf-filters, .tf-filters button, .tf-search, .tf-label, .tf-share,
   .tf-detail-head, .tf-related, .tf-day-summary, .tf-lifetime, .tf-partner-head, .tf-graph-head, .tf-focus,
-  .tf-focus label, .tf-vs, .tf-day-filter, .tf-week-pick, .tf-week-pick button,
+  .tf-focus label, .tf-vs, .tf-day-filter, .tf-week-pick,
   .tf-by-day-head, .tf-matrix-source, .tf-matrix-foot, .tf-matrix-foot span { display: flex; align-items: center; }
   .tf-toolbar, .tf-source-tools, .tf-partner-head, .tf-graph-head, .tf-day-filter, .tf-by-day-head, .tf-matrix-foot {
     justify-content: space-between; gap: 12px;
   }
-  .tf-waiting { background: var(--tf-head); border-radius: 12px; }
-  .tf-waiting div { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 16px; }
-  .tf-waiting button { min-height: 34px; }
   .tf-toolbar { border-bottom: var(--tr-rule); flex-wrap: wrap; }
-  .tf-views { gap: clamp(16px,2.4cqw,31px); }
-  .tf-views button {
-    position: relative; font-size: 14px; color: var(--ui-text-2); padding: 18px 0; font-weight: 510;
-    letter-spacing: -.012em; white-space: nowrap;
-  }
-  .tf-views button:hover, .tf-dates label:hover, .tf-views button[aria-pressed=true] { color: var(--ui-accent); }
-  .tf-views button[aria-pressed=true] { font-weight: 585; }
-  .tf-views button[aria-pressed=true]::after {
-    content: ""; height: 2px; position: absolute; inset: auto 0 -1px; border-radius: 2px; background: var(--ui-accent-fill);
-  }
+  .tf-toolbar .ui-tabs { gap: clamp(16px,2.4cqw,31px); margin-bottom: -1px; border-bottom: 0; }
+  .tf-toolbar .ui-tab { height: 56px; }
+  .tr-report .ui-tab { font-size: 14px; }
+  .tr-report .ui-tab:is(:hover,[aria-pressed=true]) { color: var(--ui-accent); }
+  .tf-dates label:hover { color: var(--ui-accent); }
   .tf-dates, .tf-week-pick { font-size: 13px; white-space: nowrap; gap: 2px; line-height: 1.4; }
   .tf-dates label, .tf-focus label { position: relative; gap: 8px; padding: 7px; color: var(--ui-text-2); border-radius: 8px; }
   .tf-dates label span { color: var(--ui-text-3); }
   .tf-dates label:focus-within, .tf-focus label:focus-within { outline: 2px solid var(--ui-accent); }
   .tf-dates label select, .tf-focus select { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
-  .tf-dates button, .tf-week-pick button { width: 30px; height: 34px; border-radius: 8px; justify-content: center; color: var(--ui-text-2); }
-  .tf-dates button:disabled, .tf-week-pick button:disabled { opacity: .35; }
-  .tf-dates button:enabled:hover, .tf-week-pick button:enabled:hover, .tf-find:hover { background: var(--ui-hover-soft); color: var(--ui-accent); }
 
   .tf-metrics {
     display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px;
-    font-variant-numeric: tabular-nums;
   }
   .tf-metrics[data-count="4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .tf-stat {
@@ -51,10 +38,14 @@
     border-color: var(--ui-accent-line); background: color-mix(in srgb,var(--ui-accent-fill) 5%,var(--ui-surface));
   }
   .tf-coverage { margin: -10px 0 -7px; color: var(--ui-warn-text); font-size: 12.5px; }
-  .tf-coverage .tr-gaps { min-height: 28px; gap: 7px; text-align: left; }
-  .tf-coverage .tr-gaps::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .tf-coverage .tr-gaps svg { flex: none; }
-  .tf-coverage .tr-coverage { margin-block: 6px 8px; color: var(--ui-text-2); }
+  .tr-gaps { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding-inline: 5px; font-weight: 480; text-align: left; }
+  .tr-gaps::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .tr-gaps:hover { text-decoration: underline; }
+  .tr-gaps svg { flex: none; }
+  .tr-gaps[aria-expanded=true] svg { transform: rotate(180deg); }
+  .tr-coverage { margin-block: 6px 8px; padding: 10px var(--tr-pad) 16px; }
+  .tr-coverage .tr-section-line { padding-block: 6px; border-bottom: var(--tr-rule); }
+  .tr-coverage p { margin-top: 10px; color: var(--ui-text-3); }
   .tf-stat-title { font-size: 13.5px; font-weight: 495; letter-spacing: -.01em; color: var(--ui-text-2); }
   .tf-stat[aria-pressed=true] .tf-stat-title { color: var(--ui-accent); font-weight: 580; }
   .tf-reading { gap: 5px 12px; flex-wrap: wrap; }
@@ -68,27 +59,25 @@
 
   /* Sources. Extra columns describe the selected measure only. */
   .tf-day-filter { flex-wrap: wrap; padding: 6px 12px; margin-bottom: 10px; gap: 5px 12px; border-radius: 9px;
-    color: var(--tf-muted); background: var(--ui-accent-soft); font-size: 13px;
+    color: var(--ui-text-3); background: var(--ui-accent-soft); font-size: 13px;
   }
   .tf-day-filter i { font-style: normal; }
   .tf-day-filter button { min-height: 28px; }
   .tf-source-tools { margin-bottom: 12px; min-height: 36px; }
   .tf-filters { gap: 4px; }
-  .tf-filters button, .tf-find {
+  .tf-filters button {
     gap: 6px; min-height: 34px; padding: 6px 11px; border-radius: 8px; font-size: 13px;
     color: var(--ui-text-2); font-weight: 500; white-space: nowrap;
   }
   .tf-filters button span { color: var(--ui-text-3); font-size: 12px; }
   .tf-filters button:hover { background: var(--ui-hover-soft); }
   .tf-filters button[aria-pressed=true] { color: var(--ui-accent); font-weight: 570; background: var(--ui-accent-soft); }
-  .tf-find svg { flex: none; }
   .tf-search { gap: 3px; flex: 0 1 314px; }
-  .tf-search .hub-find { flex: 1; }
-  .tf-search .tf-find { padding: 7px; }
+  .tf-search .ui-search { flex: 1; }
   .tf-grid {
     display: grid; align-items: center; gap: clamp(12px,1.8cqw,26px);
     grid-template-columns: minmax(210px,2.4fr) minmax(108px,1.3fr) repeat(3,minmax(93px,1fr)) minmax(107px,1.08fr);
-    text-align: right; width: 100%; padding-inline: 8px 14px; font-variant-numeric: tabular-nums;
+    text-align: right; width: 100%; padding-inline: 8px 14px;
   }
   .tf-sources[data-count="4"] .tf-grid {
     grid-template-columns: minmax(211px,2.4fr) minmax(97px,1.3fr) .83fr .85fr 1fr 1.13fr minmax(105px,1.14fr);
@@ -168,18 +157,15 @@
   .tf-graph {
     scroll-margin-block-start: 75px; margin-top: -6px; padding: 6px 6px 10px; border-bottom: var(--tr-rule);
   }
-  .tf-graph-head, .tf-focus { justify-content: start; gap: 12px; color: var(--tf-muted); font-size: 13px; }
+  .tf-graph-head, .tf-focus { justify-content: start; gap: 12px; color: var(--ui-text-3); font-size: 13px; }
   .tf-focus { min-width: 0; }
-  .tf-focus label svg, .tf-focus button, .tf-chart-value, .tf-vs { flex: none; }
-  .tf-chart-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tf-focus label svg, .tf-chart-value, .tf-vs { flex: none; }
+  .tf-chart-value { white-space: nowrap; }
   .tf-focus label { min-width: 0; max-width: 100%; padding-inline: 0; color: var(--ui-text); font-size: 14.5px; font-weight: 565; }
   .tf-focus label span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tf-focus label:hover { color: var(--ui-accent); }
   .tf-chart-value b { font-size: 14px; }
-  .tf-focus button {
-    display: grid; place-items: center; margin-left: -8px; width: 28px; height: 28px; color: var(--tf-muted); border-radius: 7px;
-  }
-  .tf-focus button:hover { color: var(--ui-accent); background: var(--ui-accent-soft); }
+  .tf-focus .ui-btn { margin-left: -8px; }
   .tf-vs { margin-left: auto; padding-block: 8px; gap: 4px; color: var(--ui-text-2); font-size: 12.5px; }
   .tf-vs i { flex: none; margin-right: 3px; width: 15px; height: 15px; border: 1px solid var(--ui-line-strong); border-radius: 4px; background: var(--ui-surface); }
   .tf-vs:hover, .tf-vs[aria-pressed=true] { color: var(--ui-accent); }
@@ -204,10 +190,10 @@
   .tf-two-days b { text-align: right; }
   .tf-two-days i { height: 10px; }
   .tf-two-days div:first-child i span { background: var(--ui-series-compare); }
-  .tf-by-day-head { color: var(--tf-muted); font-size: 13px; padding: 0 4px 11px; }
+  .tf-by-day-head { color: var(--ui-text-3); font-size: 13px; padding: 0 4px 11px; }
   .tf-week-pick { gap: 8px; color: var(--ui-text-2); }
   .tf-compact-days { display: none; }
-  .tf-matrix { display: grid; gap: 4px; grid-template-columns: minmax(0,1fr); font-variant-numeric: tabular-nums; }
+  .tf-matrix { display: grid; gap: 4px; grid-template-columns: minmax(0,1fr); }
   .tf-matrix-row {
     display: grid; align-items: center; gap: 5px; min-height: 40px; font-size: 13.5px; text-align: center;
     grid-template-columns: minmax(160px,2.4fr) repeat(7,minmax(0,1fr)) minmax(74px,1.14fr);
@@ -215,14 +201,14 @@
   .tf-by-day[data-single=true] .tf-matrix-row { grid-template-columns: 3fr 1fr; }
   .tf-matrix-row > :first-child { text-align: left; padding-left: 6px; }
   .tf-matrix-row > button { border-radius: 7px; min-height: 39px; }
-  .tf-day-row { color: var(--tf-muted); font-size: 12.5px; min-height: 32px; }
+  .tf-day-row { color: var(--ui-text-3); font-size: 12.5px; min-height: 32px; }
   .tf-day-row button { min-height: 30px; }
   .tf-day-row button[data-chosen=true], .tf-day-row button:hover { color: var(--ui-accent); background: var(--ui-accent-soft); font-weight: 565; }
   .tf-sum-row [data-chosen=true] { color: var(--ui-accent); }
   .tf-sum-row { padding-block: 4px; background: var(--tf-head); border-radius: 8px; font-weight: 600; }
   .tf-matrix-source { gap: 8px; font-weight: 520; min-width: 0; }
   .tf-matrix-source > span { overflow-wrap: anywhere; }
-  .tf-matrix-source > svg { color: var(--tf-muted); flex: none; margin-left: auto; margin-right: 5px; }
+  .tf-matrix-source > svg { color: var(--ui-text-3); flex: none; margin-left: auto; margin-right: 5px; }
   .tf-matrix-source:hover, .tf-matrix-source[aria-expanded=true] { color: var(--ui-accent); }
   .tf-matrix-source[aria-expanded=true] > svg { transform: rotate(90deg); }
   .tf-matrix-source .tr-icon { width: 27px; height: 27px; border-radius: 8px; }
@@ -230,11 +216,11 @@
   .tf-square[data-neg=true] { --tf-hue: var(--ui-down); }
   .tf-square[data-chosen=true] { box-shadow: inset 0 0 0 1px var(--ui-accent-line); }
   .tf-square:hover, .tf-square[aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--ui-accent); color: var(--ui-accent); }
-  .tf-matrix-foot { padding: 13px 5px 0; color: var(--tf-muted); font-size: 12px; flex-wrap: wrap; }
+  .tf-matrix-foot { padding: 13px 5px 0; color: var(--ui-text-3); font-size: 12px; flex-wrap: wrap; }
   .tf-matrix-foot span { gap: 7px; }
   .tf-matrix-foot i { height: 7px; width: 55px; border-radius: 3px; background: linear-gradient(90deg,var(--ui-track),var(--ui-accent-line)); }
   .tf-matrix-entry .tf-detail { border-radius: 9px; margin-block: 5px; text-align: left; }
-  .tf-partner-head .hub-find { flex: 0 1 232px; }
+  .tf-partner-head .ui-search { flex: 0 1 232px; }
   .tc-report .tc-fresh .page-fresh { margin-left: auto; }
 
   @container tr (max-width: 930px) {
@@ -254,8 +240,6 @@
     .tf-previous > span:last-child::before { padding-right: 3px; }
   }
   @container tr (max-width: 780px) {
-    .tf-views { gap: 14px; }
-    .tf-views button { font-size: 13.5px; }
     .tf-grid { grid-template-columns: minmax(166px,2.1fr) 57px 1.1fr 1fr 1fr minmax(96px,1.13fr); }
     .tf-grid .tf-share i { display: none; }
     .tf-columns > :nth-child(2) { text-align: right; }
@@ -275,8 +259,8 @@
   }
   @container tr (max-width: 680px) {
     .tf-toolbar { gap: 4px; padding-top: 7px; }
-    .tf-views { flex: 1 1 100%; gap: clamp(12px,6cqw,30px); }
-    .tf-views button { padding: 11px 0; }
+    .tf-toolbar .ui-tabs { flex: 1 1 100%; }
+    .tf-toolbar .ui-tab { height: 44px; }
     .tf-dates { order: -1; flex: 1 1 100%; justify-content: space-between; }
     .tf-metrics[data-count="4"] { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
     .tf-stat::before { display: none; }
@@ -286,12 +270,12 @@
     .tf-detail { padding: 12px; }
     .tf-partner-head { flex-wrap: wrap; }
     .tf-partner-head h2 { display: none; }
-    .tf-partner-head .hub-find { flex: 1; }
+    .tf-partner-head .ui-search { flex: 1; }
     .tf-by-day:not([data-single=true]) .tf-compact-days {
       display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; margin-bottom: 12px;
     }
     .tf-compact-days button { display: grid; gap: 2px; padding-block: 6px; border-radius: 8px; }
-    .tf-compact-days span { color: var(--tf-muted); font-size: 12px; }
+    .tf-compact-days span { color: var(--ui-text-3); font-size: 12px; }
     .tf-compact-days button[aria-pressed=true] { background: var(--ui-accent-fill); }
     .tf-compact-days button[aria-pressed=true] :is(span,b) { color: white; }
     .tf-matrix-row [data-chosen=false] { display: none; }
@@ -302,11 +286,9 @@
   }
 
   @container tr (max-width: 625px) {
-    .tc-report .tr-report > * { min-width: 0; }
     .tf-source-tools { gap: 5px; }
-    .tf-find span, .tf-filters button span, .tf-sources .tf-grid.tf-columns { display: none; }
+    .tf-source-tools > .ui-btn span, .tf-filters button span, .tf-sources .tf-grid.tf-columns { display: none; }
     .tf-filters { gap: 1px; }
-    .tf-find { justify-content: center; padding-inline: 8px; }
     .tf-sources .tf-row, .tf-sources[data-count="4"] .tf-row {
       grid-template-columns: repeat(3,minmax(0,1fr)); padding: 12px 4px; gap: 9px;
     }
@@ -349,8 +331,7 @@
     .tf-matrix-source { gap: 5px; font-size: 12.5px; }
   }
   @container tr (max-width: 429px) {
-    .tf-filters button, .tf-views button { font-size: 12.5px; }
-    .tf-views { gap: 6cqw; }
+    .tf-filters button { font-size: 12.5px; }
     .tf-graph-head {
       display: grid; grid-template-columns: auto minmax(0,1fr); grid-template-rows: 30px 28px;
     }
@@ -376,7 +357,7 @@
     .tf-stat-title { font-size: 12px; }
     .tf-change { font-size: 11px; }
     .tf-change svg { display: none; }
-    .tf-views button, .tf-filters button { font-size: 11.5px; letter-spacing: -.025em; }
+    .tf-filters button { font-size: 11.5px; letter-spacing: -.025em; }
     .tf-filters button { padding-inline: 5px; }
     .tf-row .tf-label { font-size: 12.5px; }
     .tf-row .tf-label .tr-icon { width: 23px; height: 23px; }
@@ -391,13 +372,13 @@
 
   /* Keep the first sources in view alongside the chart on short screens. */
   @media (max-height: 780px), (max-width: 700px) {
-    .tc-report .tr-report { gap: 12px; }
+    .tr-report { gap: 12px; }
+    .tf-toolbar .ui-tab { height: 44px; }
     .tf-coverage { margin-block: -6px -4px; }
     .tf-source-tools { margin-bottom: 7px; }
     .tf-graph { padding-bottom: 5px; }
     .tf-graph :is(.tr-trend,.tr-no-chart) { height: 128px; }
     .tf-stat { padding-block: 9px; gap: 3px; }
-    .tf-views button { padding-block: 12px; }
     .tf-stat:not(:first-child)::before { top: 10px; bottom: 10px; }
     .tf-reading strong { font-size: 23px; }
     .tf-row { padding-block: 7px; min-height: 52px; }

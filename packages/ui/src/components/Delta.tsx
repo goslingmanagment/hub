@@ -143,9 +143,9 @@ export function Delta({ current, previous, base, floor, unit = "mills", better =
   if (!hasPct && !hasMoney) return noneView(noneText, title, className);
   const rounded = hasPct ? Math.round(pct) : 0;
   const direction = hasPct ? (rounded > 0 ? "up" : rounded < 0 ? "down" : "flat") : changeDirection(mills);
-  const text = hasMoney
-    ? hasPct ? `${formatSignedMills(mills)} (${formatSignedPercent(pct)})` : formatSignedMills(mills)
-    : formatSignedPercent(rounded);
+  const text = !hasMoney ? formatSignedPercent(rounded) : !hasPct ? formatSignedMills(mills) : (
+    <>{formatSignedMills(mills)} <span className="ui-delta__pct">({formatSignedPercent(pct)})</span></>
+  );
   return withHint(<span className={cx("ui-delta", `ui-delta--${toneOf(direction, better, kind)}`, className)}>{text}</span>, title);
 }
 

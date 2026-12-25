@@ -26,4 +26,3 @@ export function OnePage({ children }: { children: ReactNode }) {
   return <Fragment key={pageLabel}>{children}</Fragment>;
 }
 
-export { OfapiOffNotice } from "@agency_hub_core/ui/console/OfapiOffNotice";

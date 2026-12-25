@@ -36,10 +36,10 @@ export const CHART_ANIMATION = { isAnimationActive: false } as const;
 /** Horizontal hairlines only, solid: a dashed grid reads as a threshold. */
 export const chartGridProps = {
   vertical: false,
-  stroke: "var(--color-border)",
+  stroke: "var(--ui-line)",
 } as const;
 
-const axisTick = { fontSize: 13, fill: "var(--color-text-muted)" };
+const axisTick = { fontSize: 13, fill: "var(--ui-text-3)" };
 
 export const xAxisProps = {
   axisLine: false,
@@ -73,14 +73,14 @@ export const yAxisProps = {
 } as const;
 
 /** The crosshair: one hairline at the hovered date. */
-export const lineCursor = { stroke: "var(--color-border-strong)", strokeWidth: 1 } as const;
+export const lineCursor = { stroke: "var(--ui-line-strong)", strokeWidth: 1 } as const;
 /** On bars the hovered band is washed instead. */
-export const bandCursor = { fill: "var(--color-hover)", fillOpacity: 0.7 } as const;
+export const bandCursor = { fill: "var(--ui-hover)", fillOpacity: 0.7 } as const;
 
 /** The hover dot: filled with the series, ringed in the card colour so it
  *  stays legible where it crosses another line. */
 export function activeDot(color: string) {
-  return { r: 4, fill: color, stroke: "var(--color-card)", strokeWidth: 2 };
+  return { r: 4, fill: color, stroke: "var(--ui-surface)", strokeWidth: 2 };
 }
 
 /**
@@ -230,7 +230,7 @@ export function isolatedDot(
         cy={cy}
         r={3}
         fill={color}
-        stroke="var(--color-card)"
+        stroke="var(--ui-surface)"
         strokeWidth={1.5}
       />
     );

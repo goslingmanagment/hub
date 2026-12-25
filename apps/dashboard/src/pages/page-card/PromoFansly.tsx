@@ -1,14 +1,11 @@
 import { useState } from "react";
-import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Segmented } from "@agency_hub_core/ui/console/Segmented";
+import { Badge, ErrorState, SearchInput, Segmented, TableSkeleton } from "@agency_hub_core/ui";
 import { useRoutePageLabel } from "@/components/layout/usePageFilter";
 import type { PagePromoResponse } from "@agency_hub_core/contracts";
 import { usePagePromo } from "@/api/page-promo";
 import { ChartTable } from "@agency_hub_core/ui/console/charts/ChartTable";
 import { StackedBarChart } from "@/components/shared/StackedBarChart";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { formatBusinessDateShort, formatCount, formatDate, formatDayRange, formatMills } from "@agency_hub_core/look/format";
 import { decodeRouteSegment } from "@/lib/navigation";
 import { ruPlural } from "@agency_hub_core/look/plural";
@@ -57,7 +54,10 @@ function Growth({ growth }: { growth: Promo["trackingLinks"][number]["last7"] })
     growth.grossMills ? `+${formatMills(growth.grossMills)}` : null,
   ].filter(Boolean);
   const parts = first ? [first, more.join(", ")] : more;
-  return parts.every((part) => !part) ? <span className="text-ink-3">без изменений</span> : <>{parts.filter(Boolean).map((part, index) => <div key={index} className={index === 0 ? "md:whitespace-nowrap" : "fan-cell-sub md:whitespace-nowrap"}>{part}</div>)}</>;
+  if (parts.every((part) => !part)) return <span className="text-ink-3">без изменений</span>;
+  return parts.filter(Boolean).map((part, index) => (
+    <div key={index} className={index === 0 ? "md:whitespace-nowrap" : "cell-sub md:whitespace-nowrap"}>{part}</div>
+  ));
 }
 
 /** Subscriptions a day over the last 90 days: the five links that brought the most, the rest together. */
@@ -101,20 +101,20 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
   const refs = new Set(found.map((link) => link.linkRef));
   const chart = linkDays(days.filter((row) => refs.has(row.linkRef)), found);
   return (
-    <section className="card" aria-labelledby="promo-tracking-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="promo-tracking-title">
+      <div className="ui-card__head">
         <div>
-          <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки <span className="hub-count">{shown.length}</span></h2>
-          <p className="card-description">Итоги с момента создания. Fansly показывает доход по ссылкам до комиссии.</p>
+          <h2 id="promo-tracking-title" className="ui-card__title">Трекинг-ссылки <span className="hub-count">{shown.length}</span></h2>
+          <p className="ui-card__desc">Итоги с момента создания. Fansly показывает доход по ссылкам до комиссии.</p>
         </div>
-        <FindField label="Название или номер ссылки" value={find} onChange={setFind} />
+        <SearchInput placeholder="Название или номер ссылки" value={find} onChange={setFind} />
       </div>
-      {live.length === 0 ? <div className="card-body"><p className="fan-muted-line">Трекинг-ссылок нет.</p></div> : (
+      {live.length === 0 ? <div className="ui-card__body"><p className="text-14 text-ink-2">Трекинг-ссылок нет.</p></div> : (
         <>
           {chart && (
-            <div className="card-body promo-chart">
-              <h3 className="fan-subtitle">Подписки по дням{chart.series.length > 5 ? " · пять ведущих ссылок и остальные" : ""}</h3>
-              <StackedBarChart title="" data={chart.rows} xKey="day" series={chart.series} xTickFormatter={formatBusinessDateShort} valueFormatter={(value) => formatCount(value)} height={220} />
+            <div className="ui-card__body flex flex-col gap-2 pt-0">
+              <h3 className="card-subtitle">Подписки по дням{chart.series.length > 5 ? " · пять ведущих ссылок и остальные" : ""}</h3>
+              <StackedBarChart data={chart.rows} xKey="day" series={chart.series} xTickFormatter={formatBusinessDateShort} valueFormatter={(value) => formatCount(value)} height={220} />
               <ChartTable
                 rows={chart.rows}
                 rowKey={(row) => String(row.day)}
@@ -132,15 +132,15 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
               { value: "subs", label: "Подписок" }, { value: "paid", label: "Дохода" }, { value: "clicks", label: "Кликов" },
             ]} />
           </div>
-          <div className="table-wrap">
-            <table className="data-table fan-table promo-mobile promo-mobile-tracking">
+          <div className="ui-table-wrap">
+            <table className="ui-table ui-table--top promo-mobile">
               <thead>
                 <tr>
                   <th scope="col">Ссылка</th>
-                  <th scope="col" className="num">Клики</th>
-                  <th scope="col" className="num">Фолловы</th>
-                  <th scope="col" className="num">Подписки</th>
-                  <th scope="col" className="num">До комиссии</th>
+                  <th scope="col" className="ui-table__num">Клики</th>
+                  <th scope="col" className="ui-table__num">Фолловы</th>
+                  <th scope="col" className="ui-table__num">Подписки</th>
+                  <th scope="col" className="ui-table__num">До комиссии</th>
                   <th scope="col">За 7 дней</th>
                   <th scope="col">За 30 дней</th>
                 </tr>
@@ -150,16 +150,16 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
                 {shown.map((link) => (
                   <tr key={link.linkRef}>
                     <td>
-                      <div>{link.label ?? "без названия"}{link.linkType === 1 && <span className="badge promo-badge">Fansly</span>}</div>
-                      {link.createdAt && <div className="fan-cell-sub">с {day(link.createdAt)}</div>}
+                      <div>{link.label ?? "без названия"}{link.linkType === 1 && <Badge className="ml-2">Fansly</Badge>}</div>
+                      {link.createdAt && <div className="cell-sub">с {day(link.createdAt)}</div>}
                     </td>
-                    <td className="num" data-field="Клики">
+                    <td className="ui-table__num" data-field="Клики">
                       <div>{count(link.clicks)}</div>
-                      {link.claims !== null && <div className="fan-cell-sub">визитов {formatCount(link.claims)}</div>}
+                      {link.claims !== null && <div className="cell-sub">визитов {formatCount(link.claims)}</div>}
                     </td>
-                    <td className="num" data-field="Фолловеры">{count(link.follows)}</td>
-                    <td className="num" data-field="Подписки">{count(link.subscriptions)}</td>
-                    <td className="num" data-field="До комиссии">{money(link.grossMills)}</td>
+                    <td className="ui-table__num" data-field="Фолловеры">{count(link.follows)}</td>
+                    <td className="ui-table__num" data-field="Подписки">{count(link.subscriptions)}</td>
+                    <td className="ui-table__num" data-field="До комиссии">{money(link.grossMills)}</td>
                     <td data-field="За 7 дней"><Growth growth={link.last7} /></td>
                     <td data-field="За 30 дней"><Growth growth={link.last30} /></td>
                   </tr>
@@ -177,30 +177,30 @@ function GiftLinks({ links }: { links: Promo["giftLinks"] }) {
   const active = links.filter((link) => link.missingSince === null && link.status === 1);
   const ended = links.length - active.length;
   return (
-    <section className="card" aria-labelledby="promo-gift-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="promo-gift-title">
+      <div className="ui-card__head">
         <div>
-          <h2 id="promo-gift-title" className="card-title">Подарочные ссылки</h2>
-          <p className="card-description">Скидочные и бесплатные ссылки на подписку. Активных {active.length}, завершённых или удалённых {ended}.</p>
+          <h2 id="promo-gift-title" className="ui-card__title">Подарочные ссылки</h2>
+          <p className="ui-card__desc">Скидочные и бесплатные ссылки на подписку. Активных {active.length}, завершённых или удалённых {ended}.</p>
         </div>
       </div>
-      {active.length === 0 ? <div className="card-body"><p className="fan-muted-line">Активных подарочных ссылок нет.</p></div> : (
-        <div className="table-wrap">
-          <table className="data-table fan-table promo-mobile promo-mobile-gift">
-            <thead><tr><th scope="col">Ссылка</th><th scope="col" className="num">Цена</th><th scope="col">Срок</th><th scope="col" className="num">Использовано</th><th scope="col">Действует</th></tr></thead>
+      {active.length === 0 ? <div className="ui-card__body"><p className="text-14 text-ink-2">Активных подарочных ссылок нет.</p></div> : (
+        <div className="ui-table-wrap">
+          <table className="ui-table ui-table--top promo-mobile">
+            <thead><tr><th scope="col">Ссылка</th><th scope="col" className="ui-table__num">Цена</th><th scope="col">Срок</th><th scope="col" className="ui-table__num">Использовано</th><th scope="col">Действует</th></tr></thead>
             <tbody>
               {active.map((link) => (
                 <tr key={link.linkRef}>
                   <td>
                     <div>{link.label ?? "без названия"}</div>
-                    {link.newSubscribersOnly && <div className="fan-cell-sub">только новым</div>}
+                    {link.newSubscribersOnly && <div className="cell-sub">только новым</div>}
                   </td>
-                  <td className="num" data-field="Цена">
+                  <td className="ui-table__num" data-field="Цена">
                     <div>{link.priceMills === 0 ? "бесплатно" : money(link.priceMills)}</div>
-                    {link.originalPriceMills !== null && link.originalPriceMills !== link.priceMills && <div className="fan-cell-sub line-through">{money(link.originalPriceMills)}</div>}
+                    {link.originalPriceMills !== null && link.originalPriceMills !== link.priceMills && <div className="cell-sub line-through">{money(link.originalPriceMills)}</div>}
                   </td>
                   <td data-field="Срок">{duration(link.durationDays)}</td>
-                  <td className="num" data-field="Использовано">{count(link.uses)}{link.maxUses ? ` из ${formatCount(link.maxUses)}` : ""}</td>
+                  <td className="ui-table__num" data-field="Использовано">{count(link.uses)}{link.maxUses ? ` из ${formatCount(link.maxUses)}` : ""}</td>
                   <td data-field="Действует">{link.startsAt && link.endsAt ? formatDayRange(link.startsAt, link.endsAt) : link.endsAt ? `до ${day(link.endsAt)}` : "без срока"}</td>
                 </tr>
               ))}
@@ -215,30 +215,30 @@ function GiftLinks({ links }: { links: Promo["giftLinks"] }) {
 function Tiers({ tiers }: { tiers: Promo["tiers"] }) {
   const live = tiers.filter((tier) => tier.missingSince === null);
   return (
-    <section className="card" aria-labelledby="promo-tiers-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="promo-tiers-title">
+      <div className="ui-card__head">
         <div>
-          <h2 id="promo-tiers-title" className="card-title">Цены и промо</h2>
-          <p className="card-description">Уровни подписки, цены на 1–12 месяцев и скидки на них.</p>
+          <h2 id="promo-tiers-title" className="ui-card__title">Цены и промо</h2>
+          <p className="ui-card__desc">Уровни подписки, цены на 1–12 месяцев и скидки на них.</p>
         </div>
       </div>
-      <div className="card-body promo-tiers">
-        {live.length === 0 ? <p className="fan-muted-line">Уровней подписки Fansly не прислал.</p> : live.map((tier) => (
-          <div key={tier.tierRef} className="promo-tier">
-            <p className="promo-tier-name">
+      <div className="ui-card__body promo-tiers">
+        {live.length === 0 ? <p className="text-14 text-ink-2">Уровней подписки Fansly не прислал.</p> : live.map((tier) => (
+          <div key={tier.tierRef}>
+            <p className="font-semibold">
               {tier.name ?? "Уровень"}
-              {tier.maxSubscribers ? <span className="fan-cell-sub"> · до {formatCount(tier.maxSubscribers)} подписчиков</span> : null}
+              {tier.maxSubscribers ? <span className="cell-sub"> · до {formatCount(tier.maxSubscribers)} подписчиков</span> : null}
             </p>
-            {tier.benefits.length > 0 && <p className="fan-cell-sub">{tier.benefits.join(" · ")}</p>}
+            {tier.benefits.length > 0 && <p className="cell-sub">{tier.benefits.join(" · ")}</p>}
             <table className="promo-plans">
               <tbody>
                 {tier.plans.filter((plan) => plan.missingSince === null).map((plan) => (
                   <tr key={plan.planRef}>
                     <td>{duration(plan.durationDays)}</td>
-                    <td className="num">{money(plan.priceMills)}</td>
-                    <td className="promo-plan-promo">
+                    <td className="ui-table__num">{money(plan.priceMills)}</td>
+                    <td className="cell-sub">
                       {plan.promotions.map((promo, index) => (
-                        <span key={promo.promoRef ?? index}>
+                        <span key={promo.promoRef ?? index} className="block">
                           {[
                             `Промо ${money(promo.priceMills)}${promo.durationDays ? ` на ${duration(promo.durationDays)}` : ""}`,
                             promo.startsAt && promo.endsAt ? formatDayRange(promo.startsAt, promo.endsAt) : null,
@@ -263,30 +263,30 @@ function Tiers({ tiers }: { tiers: Promo["tiers"] }) {
 function Rank({ months, current }: { months: Promo["months"]; current: Promo["currentRank"] }) {
   const ranked = months.filter((row) => row.topPercent !== null && row.topPercent > 0).slice(0, 18);
   return (
-    <section className="card" aria-labelledby="promo-rank-title">
-      <div className="card-header">
+    <section className="ui-card" aria-labelledby="promo-rank-title">
+      <div className="ui-card__head">
         <div>
-          <h2 id="promo-rank-title" className="card-title">Место среди авторов</h2>
-          <p className="card-description">Топ X % авторов Fansly: чем меньше, тем выше страница.</p>
+          <h2 id="promo-rank-title" className="ui-card__title">Место среди авторов</h2>
+          <p className="ui-card__desc">Топ X % авторов Fansly: чем меньше, тем выше страница.</p>
         </div>
       </div>
-      {ranked.length === 0 && current?.topPercent == null ? <div className="card-body"><p className="fan-muted-line">Fansly не прислал места.</p></div> : (
+      {ranked.length === 0 && current?.topPercent == null ? <div className="ui-card__body"><p className="text-14 text-ink-2">Fansly не прислал места.</p></div> : (
         <>
           {current?.topPercent != null && (
-            <p className="promo-rank-now">
+            <p className="px-(--hub-pad) pb-4 text-15">
               Последние 30 дней: {topPercent(current.topPercent)}, {money(current.netMills)} после комиссии, {money(current.grossMills)} до комиссии
             </p>
           )}
-          <div className="table-wrap">
-            <table className="data-table fan-table promo-mobile promo-mobile-month">
-              <thead><tr><th scope="col">Месяц</th><th scope="col">Место</th><th scope="col" className="num">После комиссии</th><th scope="col" className="num">До комиссии</th></tr></thead>
+          <div className="ui-table-wrap">
+            <table className="ui-table ui-table--top promo-mobile">
+              <thead><tr><th scope="col">Месяц</th><th scope="col">Место</th><th scope="col" className="ui-table__num">После комиссии</th><th scope="col" className="ui-table__num">До комиссии</th></tr></thead>
               <tbody>
                 {ranked.map((row) => (
                   <tr key={`${row.year}-${row.month}`}>
                     <td className="md:whitespace-nowrap">{formatMonth(row.year, row.month)}</td>
                     <td className="md:whitespace-nowrap" data-field="Место">{topPercent(row.topPercent!)}</td>
-                    <td className="num" data-field="После комиссии">{money(row.netMills)}</td>
-                    <td className="num muted" data-field="До комиссии">{money(row.grossMills)}</td>
+                    <td className="ui-table__num" data-field="После комиссии">{money(row.netMills)}</td>
+                    <td className="ui-table__num ui-table__muted" data-field="До комиссии">{money(row.grossMills)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -303,15 +303,15 @@ export function PromoFansly() {
   const pageLabel = useRoutePageLabel() ?? "";
   const query = usePagePromo(decodeRouteSegment(pageLabel));
   if (!query.data) {
-    return query.isError ? <NoAnswerPanel retry={query.refetch} /> : <div className="pc-promo"><TableSkeleton rows={6} columns={7} /><TableSkeleton rows={3} columns={5} /></div>;
+    return query.isError ? <ErrorState onRetry={query.refetch} /> : <div className="stack"><TableSkeleton rows={6} columns={7} /><TableSkeleton rows={3} columns={5} /></div>;
   }
   const data = query.data;
   return (
-    <div className="pc-promo">
+    <div className="stack pc-promo">
       <PageHeader fresh={{ at: query.dataUpdatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() }} />
       <TrackingLinks key={pageLabel} links={data.trackingLinks} days={data.trackingDays} />
       <GiftLinks links={data.giftLinks} />
-      <div className="promo-grid">
+      <div className="stack items-start min-[1480px]:grid-cols-[1.1fr_1fr]">
         <Tiers tiers={data.tiers} />
         <Rank months={data.months} current={data.currentRank} />
       </div>

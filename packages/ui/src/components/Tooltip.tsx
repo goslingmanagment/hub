@@ -18,7 +18,7 @@ interface TooltipAround extends TooltipBase {
   /** Milliseconds before it shows on hover (250). Keyboard focus shows it at once. */
   delay?: number;
   /** The wrapper's class (it is an inline-flex span). */
-  className?: string;
+  className?: string | undefined;
   at?: undefined;
 }
 

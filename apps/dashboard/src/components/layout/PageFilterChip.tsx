@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useNavigate } from "react-router";
-import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";
+import { PLATFORM_WORDS } from "@agency_hub_core/look/words";
 import type { Screen } from "@agency_hub_core/ui/screens";
+import { TextInput } from "@agency_hub_core/ui";
 import { useDashboardShell } from "./DashboardShellContext.js";
 import { usePageFilter } from "./usePageFilter.js";
 
@@ -26,38 +27,94 @@ function outOfScopeNote(page: ShellPage, screen: Screen | null): string | null {
   return screen.platformsShort ?? "нет данных";
 }
 
-/** A list that opens over the header and closes on Esc and on a click elsewhere. */
-function useOverlay(open: boolean, close: () => void, wrap: RefObject<HTMLElement | null>) {
+/** A chip and the list it opens over the header: closed by Esc and by a click elsewhere. */
+function useChipList() {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     function onPointer(event: MouseEvent) {
-      if (!wrap.current?.contains(event.target as Node)) close();
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
     }
     window.addEventListener("mousedown", onPointer);
     return () => window.removeEventListener("mousedown", onPointer);
-  }, [close, open, wrap]);
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    button.current?.focus();
+  }
+  return {
+    open,
+    close,
+    wrapProps: {
+      ref: wrap,
+      className: "chip-wrap",
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        close();
+      },
+    },
+    buttonProps: {
+      ref: button,
+      type: "button" as const,
+      "aria-haspopup": "listbox" as const,
+      "aria-expanded": open,
+      onClick: () => setOpen(!open),
+    },
+  };
 }
 
-/** The chip's list: search from ten pages, «Все страницы», pages by model.
- *  Arrows, Enter, Esc. */
-function PageList({ rows, selected, onPick, noteOf, footer, allowAll, allReason, searchable, label }: {
+/** The rows of a list of pages, under their models; `noteOf` says why a page cannot be picked here. */
+function PageOptions({ pages, selected, onPick, noteOf }: {
+  pages: readonly ShellPage[];
+  selected: string | null;
+  onPick: (page: string) => void;
+  noteOf?: (page: ShellPage) => string | null;
+}) {
+  return groupByModel(pages).map((group) => (
+    <div key={group.modelName} role="group" aria-label={group.modelName}>
+      <div className="menu-group">{group.modelName}</div>
+      {group.pages.map((page) => {
+        const note = noteOf?.(page) ?? null;
+        return (
+          <button
+            key={page.label}
+            type="button"
+            role="option"
+            className="menu-item"
+            aria-selected={selected === page.label}
+            disabled={note !== null}
+            title={note ?? undefined}
+            onClick={() => onPick(page.label)}
+          >
+            <span className="menu-check">{selected === page.label && <Check size={16} aria-hidden="true" />}</span>
+            <span className="min-w-0 truncate">{page.label}</span>
+            <span className="menu-item-note">{note ?? PLATFORM_WORDS[page.platform]}</span>
+          </button>
+        );
+      })}
+    </div>
+  ));
+}
+
+/** The filter's list: search from ten pages, «Все страницы», pages by model. Arrows, Enter, Esc. */
+function PageList({ rows, selected, onPick, noteOf, whyNotAll }: {
   rows: readonly ShellPage[];
   selected: string | null;
   onPick: (page: string | null) => void;
   noteOf: (page: ShellPage) => string | null;
-  footer?: ReactNode;
-  allowAll: boolean;
-  allReason?: string | undefined;
-  searchable: boolean;
-  label: string;
+  /** The screen shows one page at a time: «Все страницы» stays in the list, grey, with this reason. */
+  whyNotAll: string | undefined;
 }) {
   const [query, setQuery] = useState("");
-  const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return rows;
-    return rows.filter((page) => `${page.label} ${page.modelName} ${page.username ?? ""} ${PLATFORM_WORD[page.platform]}`.toLowerCase().includes(needle));
+    return rows.filter((page) => `${page.label} ${page.modelName} ${page.username ?? ""} ${PLATFORM_WORDS[page.platform]}`.toLowerCase().includes(needle));
   }, [query, rows]);
 
   function focusRow(delta: 1 | -1) {
@@ -68,14 +125,10 @@ function PageList({ rows, selected, onPick, noteOf, footer, allowAll, allReason,
     buttons[next]?.focus();
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      focusRow(1);
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      focusRow(-1);
-    }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    focusRow(event.key === "ArrowDown" ? 1 : -1);
   }
 
   useEffect(() => {
@@ -83,11 +136,10 @@ function PageList({ rows, selected, onPick, noteOf, footer, allowAll, allReason,
   }, []);
 
   return (
-    <div ref={list} id={listId} className="menu menu-floating" role="listbox" aria-label={label} onKeyDown={onKeyDown}>
-      {searchable && (
+    <div ref={list} className="menu" role="listbox" aria-label="Страницы" onKeyDown={onKeyDown}>
+      {rows.length >= 10 && (
         <div className="menu-search">
-          <input
-            className="input"
+          <TextInput
             type="search"
             placeholder="Найти страницу"
             aria-label="Найти страницу"
@@ -103,44 +155,20 @@ function PageList({ rows, selected, onPick, noteOf, footer, allowAll, allReason,
             role="option"
             className="menu-item"
             aria-selected={selected === null}
-            disabled={!allowAll}
-            title={allowAll ? undefined : allReason}
+            disabled={whyNotAll !== undefined}
+            title={whyNotAll}
             onClick={() => onPick(null)}
           >
             <span className="menu-check">{selected === null && <Check size={16} aria-hidden="true" />}</span>
             Все страницы
-            {!allowAll && allReason && <span className="menu-item-note">{allReason}</span>}
+            {whyNotAll && <span className="menu-item-note">{whyNotAll}</span>}
           </button>
           <div className="menu-rule" />
         </>
       )}
-      {groupByModel(filtered).map((group) => (
-        <div key={group.modelName} role="group" aria-label={group.modelName}>
-          <div className="menu-group">{group.modelName}</div>
-          {group.pages.map((page) => <PageRow key={page.label} page={page} note={noteOf(page)} selected={selected === page.label} onPick={onPick} />)}
-        </div>
-      ))}
+      <PageOptions pages={filtered} selected={selected} onPick={onPick} noteOf={noteOf} />
       {filtered.length === 0 && <p className="menu-group">Такой страницы нет</p>}
-      {footer}
     </div>
-  );
-}
-
-function PageRow({ page, note, selected, onPick }: { page: ShellPage; note: string | null; selected: boolean; onPick: (page: string) => void }) {
-  return (
-    <button
-      type="button"
-      role="option"
-      className="menu-item"
-      aria-selected={selected}
-      disabled={note !== null}
-      title={note ?? undefined}
-      onClick={() => onPick(page.label)}
-    >
-      <span className="menu-check">{selected && <Check size={16} aria-hidden="true" />}</span>
-      <span className="min-w-0 truncate">{page.label}</span>
-      <span className="menu-item-note">{note ?? PLATFORM_WORD[page.platform]}</span>
-    </button>
   );
 }
 
@@ -154,10 +182,7 @@ function PageRow({ page, note, selected, onPick }: { page: ShellPage; note: stri
 export function PageFilterChip() {
   const filter = usePageFilter();
   const { pages } = useDashboardShell();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useOverlay(open, () => setOpen(false), wrap);
+  const { open, close, wrapProps, buttonProps } = useChipList();
 
   if (filter.mode === "none") return null;
   if (filter.mode === "all") {
@@ -168,32 +193,14 @@ export function PageFilterChip() {
   const substitutes = filter.mode === "one" && filter.onePageWay === "substitute";
   const label = filter.page ?? "Все страницы";
   const toggle = (
-    <button
-      ref={button}
-      type="button"
-      className={filter.page ? "chip-open" : "chip"}
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      aria-label={`Страница: ${label}`}
-      onClick={() => setOpen((value) => !value)}
-    >
-      <span className="truncate">{filter.page && filter.item ? `${filter.page} · ${PLATFORM_WORD[filter.item.platform]}` : label}</span>
+    <button {...buttonProps} className={filter.page ? "chip-open" : "chip"} aria-label={`Страница: ${label}`}>
+      <span className="truncate">{filter.page && filter.item ? `${filter.page} · ${PLATFORM_WORDS[filter.item.platform]}` : label}</span>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
   );
 
   return (
-    <div
-      ref={wrap}
-      className="chip-wrap"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.stopPropagation();
-          setOpen(false);
-          button.current?.focus();
-        }
-      }}
-    >
+    <div {...wrapProps}>
       {filter.page ? (
         <span className="chip chip-on">
           {toggle}
@@ -206,16 +213,12 @@ export function PageFilterChip() {
       ) : toggle}
       {open && (
         <PageList
-          label="Страницы"
           rows={pages}
           selected={filter.page}
           noteOf={(page) => outOfScopeNote(page, filter.screen)}
-          searchable={pages.length >= 10}
-          allowAll={!substitutes}
-          allReason={substitutes ? "только одна страница" : undefined}
+          whyNotAll={substitutes ? "только одна страница" : undefined}
           onPick={(page) => {
-            setOpen(false);
-            button.current?.focus();
+            close();
             filter.select(page);
           }}
         />
@@ -231,46 +234,24 @@ export function PageFilterChip() {
 export function OtherPageChip({ current, to }: { current: string; to: (pageLabel: string) => string }) {
   const { pages } = useDashboardShell();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useOverlay(open, () => setOpen(false), wrap);
+  const { open, close, wrapProps, buttonProps } = useChipList();
 
   return (
-    <div
-      ref={wrap}
-      className="chip-wrap"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.stopPropagation();
-          setOpen(false);
-          button.current?.focus();
-        }
-      }}
-    >
-      <button ref={button} type="button" className="chip" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+    <div {...wrapProps}>
+      <button {...buttonProps} className="chip">
         Другая страница
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div className="menu menu-floating" role="listbox" aria-label="Другая страница">
-          {groupByModel(pages).map((group) => (
-            <div key={group.modelName} role="group" aria-label={group.modelName}>
-              <div className="menu-group">{group.modelName}</div>
-              {group.pages.map((page) => (
-                <PageRow
-                  key={page.label}
-                  page={page}
-                  note={null}
-                  selected={page.label === current}
-                  onPick={(label) => {
-                    setOpen(false);
-                    navigate(to(label));
-                  }}
-                />
-              ))}
-            </div>
-          ))}
+        <div className="menu" role="listbox" aria-label="Другая страница">
+          <PageOptions
+            pages={pages}
+            selected={current}
+            onPick={(label) => {
+              close();
+              navigate(to(label));
+            }}
+          />
         </div>
       )}
     </div>
