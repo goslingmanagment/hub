@@ -11,7 +11,6 @@ export * from "./client.ts";
 export * from "./liveness-commit.ts";
 export { inOneStatement } from "./one-statement.ts";
 export { withReadSnapshot } from "./read-snapshot.ts";
-export { PageTape, pageTape, sweepTapeMarks, type TapeOver } from "./repositories/page-tape.ts";
 export * from "./repositories/agent-dataset-map.ts";
 // Agents as participants (0396): whose a key is, its last call, «who is this key», the agents' ready reads.
 export * from "./repositories/agent-doors.ts";
@@ -276,6 +275,7 @@ export * from "./repositories/page-browsers.ts";
 export * from "./repositories/page-changes.ts";
 export * from "./repositories/page-dm.ts";
 export * from "./repositories/page-payouts.ts";
+export { PageTape, pageTape, sweepTapeMarks, type TapeOver } from "./repositories/page-tape.ts";
 // Chargebacks and refunds as facts (0454): one row per platform event, and the owner's Telegram outbox on it.
 export * from "./repositories/payment-reversals.ts";
 export * from "./repositories/people-messages.ts";
