@@ -107,7 +107,7 @@ export const reasons: Record<Row["reason"], string> = {
   withdrawn: "В переписке уже обозначили границу или оставили инициативу фану. Без новой просьбы тему не поднимать.",
   social: "Реплика продолжает лёгкую беседу. Проверьте, осталась ли живая тема. Быстрого ответа на вопрос здесь не требуется.",
   newTurn: "После последнего сообщения команды фан продолжил диалог. Прочитайте весь его ход и ответьте в контексте.",
-  fundraiser: "После беседы отправили ссылку на сбор. Через неделю можно сверить личную тему. Не повторяйте приглашение. На входящие можно отвечать сразу.",
+  fundraiser: "В чате есть ссылка на сбор. Сверьте срок проверки и личные сообщения. Не повторяйте приглашение. На входящие можно отвечать сразу.",
   budgetTopic: "Сначала проверьте границы. Если фан по-прежнему хочет общаться, уместна только обычная беседа о его делах.",
   followUp: "На прошлый вопрос фан не ответил. Выберите новый повод из его рассказа. Не повторяйте вопрос и ничего не предлагайте.",
   checkIn: "Последний обмен завершился короткой реакцией. Обычная пауза прошла. Можно вернуться к личной теме, если она ещё актуальна.",
@@ -183,11 +183,24 @@ export function teamContact(r: Row, mask: boolean) {
   return { at, name: mask ? "Команда" : author || "Без подписи", page: mask ? null : other?.pageLabel };
 }
 
+// The clock starts at the latest of the first payment, the fan's turn and the team's contact.
+// An older outgoing line is useful history but cannot count as outreach to a new payer.
+export function startsWithPayment(r: Row) {
+  const c = r.contact;
+  if (c?.group !== "new" || c.attempts || r.partial || r.reason === "history") return false;
+  const { lastIn, team, lastPaid } = timesOf(r);
+  const start = millis(c.since);
+  return start <= lastPaid && start > Math.max(lastIn, team);
+}
+const lastFromTeam = (r: Row) => !!r.otherContact || !!r.lastOut && (!r.lastIn || r.lastOut > r.lastIn);
+export const teamWroteLast = (r: Row) => lastFromTeam(r) && !startsWithPayment(r);
+
 export function action(r: Row) {
   if (r.access) return accessTitle[r.access.issue];
   const c = r.contact;
   if (c?.stage === "waiting") {
-    if (r.otherContact || (r.lastOut && (!r.lastIn || r.lastOut > r.lastIn))) return "Уже писали";
+    if (startsWithPayment(r)) return titles.paid;
+    if (lastFromTeam(r)) return "Уже писали";
     return "Пока рано";
   }
   if (r.reason === "history") return titles.history;

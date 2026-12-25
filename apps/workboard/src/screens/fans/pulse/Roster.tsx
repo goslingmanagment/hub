@@ -6,7 +6,7 @@ import { Avatar } from "@agency_hub_core/ui";
 import { day, usd, when } from "../sources/model.js";
 import { useMinute } from "../useMinute.js";
 import {
-  accessSignal, action, cues, elapsed, fanIdentity, lanes, markKey, onPause, resumeOn, risk, signalLabel, sortLabels, teamContact, whale,
+  accessSignal, action, cues, elapsed, fanIdentity, lanes, markKey, onPause, resumeOn, risk, signalLabel, sortLabels, startsWithPayment, teamContact, whale,
   type Mark, type Marks, type Row, type Sort,
 } from "./model.js";
 import { useLastLines } from "./pageData.js";
@@ -86,7 +86,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     : contact.stage === "backlog" ? "90+ д без реплик и оплат"
     : r.reason === "history" ? "История неполная"
     : contact.attempts ? "Повторно · " + elapsed(asOf, contact.since)
-    : "Тишина " + elapsed(asOf, contact.since));
+    : (startsWithPayment(r) ? "С оплаты " : "Тишина ") + elapsed(asOf, contact.since));
   const context = changed ? "Есть изменения" : frozen ? status
     : r.access?.signal ? accessSignal[r.access.signal] + " · " + elapsed(asOf, r.access.signalAt)
     : r.access ? r.access.attemptedAt ? "Запрос · " + elapsed(asOf, r.access.attemptedAt) : "Нет запроса"

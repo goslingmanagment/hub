@@ -9,7 +9,7 @@ import { ActivityBars } from "./Roster.js";
 import { FanContext } from "./FanContext.js";
 import { TeamDate } from "./TeamDate.js";
 import { Transcript } from "./Transcript.js";
-import { accessSignal, accountLabel, action, cues, elapsed, fanIdentity, inRadar, lanes, reasons, resumeOn, signalLabel, subject, teamContact, type Mark, type Row } from "./model.js";
+import { accessSignal, accountLabel, action, cues, elapsed, fanIdentity, inRadar, lanes, reasons, resumeOn, signalLabel, startsWithPayment, subject, teamContact, type Mark, type Row } from "./model.js";
 import { historyQuery, type PulseBoard } from "./pageData.js";
 
 type Context = { user: number; board: PulseBoard; row: Row; mask: boolean };
@@ -142,7 +142,8 @@ function Fundraiser({ row, mask }: Context) {
   if (!post || !post.afterDialogue && row.dispatch !== "post" && !post.similarTask) return null;
   const confirmed = row.dispatch === "post" && row.dispatchedAt === post.at;
   return <section className="fp-fundraiser">
-    <div><span>Лично · {mask ? "Команда" : row.author ?? "Страница"}</span><b>{when(row.lastOut)}</b></div>
+    <div><span>Лично{row.lastOut && " · " + (mask ? "Команда" : row.author || "Без подписи")}</span>
+      <b>{row.lastOut ? when(row.lastOut) : "Нет в истории"}</b></div>
     <div title={confirmed ? "Отправка из задания подтверждена в чате" : undefined}>
       <span>{confirmed && <ShieldCheck size={14} aria-label="Подтверждено в чате"/>}Сбор · {mask ? "Команда" : post.by ?? "Страница"}</span>
       <b>{when(post.at)}</b>
@@ -213,6 +214,7 @@ function ContactSummary({ row, board, mask }: Context) {
   if (!c) return null;
   const team = teamContact(row, mask);
   const sentLast = team.at && (!row.lastIn || team.at > row.lastIn);
+  const fromPayment = startsWithPayment(row);
   const reason = c.stage === "backlog" ? "Фан не писал и не платил 90 дней или дольше."
     : c.attempts ? "Попыток без ответа · " + c.attempts + ". Интервал до следующей проверки · " + c.interval + " д."
     : c.group === "active" ? "До паузы фан писал в " + c.days + " из 14 дней."
@@ -221,7 +223,8 @@ function ContactSummary({ row, board, mask }: Context) {
   return <>
     {row.reason === "history" && <p><b>История неполная.</b> Срок рассчитан по видимым сообщениям. Сверьте переписку на площадке до контакта.</p>}
     <p>{reason}</p>
-    <p>Тишина · {elapsed(board.asOf, c.since)}{row.median ? ". Обычно фан пишет с интервалом " + row.median + " д." : "."}</p>
+    {fromPayment ? <p>С первой оплаты · {elapsed(board.asOf, c.since)}. Личных сообщений после неё в истории нет.</p>
+      : <p>Тишина · {elapsed(board.asOf, c.since)}{row.median ? ". Обычно фан пишет с интервалом " + row.median + " д." : "."}</p>}
     {sentLast && <p><b>{team.name}{team.page && " · " + team.page}</b> · {when(team.at)} МСК</p>}
     {c.stage === "waiting" ? <p>До срока повторно писать не нужно. Если фан ответит, продолжайте разговор.</p>
       : c.stage === "watch" ? <p>Если тишина продолжится, приоритет повысится {when(new Date(Date.parse(c.since) + 7 * 86_400_000).toISOString())} МСК.</p>
