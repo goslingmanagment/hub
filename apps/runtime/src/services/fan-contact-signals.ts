@@ -85,9 +85,17 @@ function answerTo(question: Line, lines: Line[]) {
   return { state: likely ? "likely" as const : "unclear" as const, answer: after };
 }
 
+function complaint(text: string): boolean {
+  // The speaker can be talking about a different transaction, a joke or somebody else's feelings.
+  if (/\b(?:my customer|the customer|my client|ebay|amazon|not disappointed|never (?:been )?disappointed|yet to be disappointed|you(?:'re| are| could be) (?:too )?disappointed)\b/iu.test(text)) return false;
+  if (/\b(?:you (?:scammed|overcharged|charged) me|charged (?:me )?twice|(?:want|need|request(?:ed)?|ask(?:ed)? for) (?:a |my |the )?refund|(?:don't|do not) trust (?:you|this chat))\b|верни(?:те)? деньги|списали дважды/iu.test(text)) return true;
+  if (/\b(?:improve the experience|do better)\b/iu.test(text) && /\b(?:suspicious|fake|not really you)\b/iu.test(text)) return true;
+  return patterns.complaint.test(text) && /\b(?:(?:my|your|the|this|that) (?:order|custom|video|content|purchase)|what i (?:ordered|paid for|asked for)|disappointed (?:with|by|in) (?:you|your)|still waiting for (?:my|the)|refund (?:me|my))\b|заказ|деньги|оплат/iu.test(text);
+}
+
 function nuance(text: string): ContactSource["kind"] | null {
+  if (complaint(text)) return "complaint";
   if (finance.test(text) || patterns.budget.test(text)) return "budget";
-  if (patterns.complaint.test(text) && /\b(?:order|refund|custom|charged|paid|purchase|bought|receive|disappointed|scamm?ed|video|content)\b|заказ|деньги|оплат/iu.test(text)) return "complaint";
   if (patterns.permission.test(text)) return "permission";
   if (patterns.escalates.test(text)) return "consent";
   return null;
@@ -144,6 +152,7 @@ export interface ContactInput {
   complete: boolean;
   custom: boolean;
   completedAt?: number | null;
+  dismissed?: PulseFacts["dismissed"];
   uncertain?: string;
   instructions?: PulseFacts["instructions"];
 }
@@ -163,6 +172,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   const result: ContactSignal = {
     lines: [], attempts: 0, questions: 0, starts: [], nuances: [], latest: null,
     ...(taskRule && { taskRule }),
+    ...(input.dismissed && { dismissed: { at: iso(input.dismissed.at), by: input.dismissed.by } }),
     ...(!input.complete && { gap: true }), ...(input.custom && { order: true }), ...(input.uncertain && { uncertain: input.uncertain }),
   };
   const tail = lines.at(-1);
@@ -212,8 +222,19 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
     if (l.side === "fan") {
       const prior = recent[index + 1];
       const priceReply = prior?.side === "us" && l.at - prior.at <= HOUR && quote.test(prior.words) && objection.test(text);
-      const kind = nuance(text) ?? (priceReply ? "budget" : null);
-      if (kind && !result.nuances.some((n) => n.kind === kind)) result.nuances.push({ ref: use(l), kind });
+      let refusal: Line | undefined;
+      if (/(?:\b(?:show (?:me )?your face|reveal your face|meet (?:in person|irl)|your phone number)\b|покажешь лицо|решила открыться|дашь (?:мне )?номер)/iu.test(text)) {
+        for (let i = index - 1; i >= Math.max(0, index - 3); i--) {
+          const answer = recent[i]!;
+          if (answer.side !== "us" || answer.at - l.at > HOUR) break;
+          if (/^(?:no|nope|нет|не буду|не хочу|i won't|i don't do that)[^\p{L}]*$/iu.test(answer.words)) { refusal = answer; break; }
+        }
+      }
+      const kind = refusal ? "consent" : nuance(text) ?? (priceReply ? "budget" : null);
+      if (kind && !result.nuances.some((n) => n.kind === kind)) {
+        const context = refusal ?? (priceReply ? prior : undefined);
+        result.nuances.push({ ref: use(l), kind, ...(context && { context: use(context) }) });
+      }
       if (!kind && (!result.topic || (result.related?.length ?? 0) < 2)) {
         const picked = topicOf(l);
         if (picked && !result.topic) result.topic = { ...picked, ref: use(l) };
@@ -254,7 +275,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   result.lines = all.filter((l) => keep.has(l.ref)).map(preview);
   result.signature = createHash("sha256").update(JSON.stringify([
     lines.filter((l) => keep.has(l.ref)), result.gap, result.pending, result.order, result.uncertain, taskRule,
-    result.promise, result.request, result.dates, result.nuances,
+    result.promise, result.request, result.dates, result.nuances, result.dismissed,
   ])).digest("hex").slice(0, 20);
   return result;
 }

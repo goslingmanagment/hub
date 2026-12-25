@@ -63,6 +63,7 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
         {!value.entry && <small>Подсказка по реплике</small>}
         {value.day && <p>{day(value.day)}{value.through && " — " + day(value.through)}</p>}
         {show(value.line)}
+        {value.context && show(line(value.context), value.kind === "budget" ? "Перед этим" : "Ответ команды")}
         {writable && <button className="cr-link" onClick={() => edit(value.line.ref, tag)}>Уточнить или скрыть</button>}
       </> : <p>{previous?.missing ? "Источник изменён или недоступен" : previous?.line ? "Подсказка скрыта командой" : "Свежей темы нет"}</p>}
       {writable && (previous?.line || previous?.missing) && <button className="cr-link" onClick={() => clear(tag)}>Снять пометку</button>}
@@ -86,6 +87,11 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
       {r.distance && !p.limit && <><p>Фраза требует проверки. Постоянный запрет автоматически не устанавливается.</p>{show(line(r.distance.ref))}</>}
       {!r.distance && !w.boundary?.condition && !w.restricted && <p>{row.review?.guarded ? "Пометка команды · " + when(row.review.at) : reasons[row.reason]}</p>}
       {w.restricted && <p>Ограничение подтверждено на другой странице. Подробности недоступны.</p>}
+    </section>}
+    {r.dismissed && <section data-warning="check">
+      <h3>Не предлагать · ChatGoose</h3>
+      <p>Команда убрала фана из «Онлайн», заданий и подборки «Связь» на этой странице. Входящие и договорённости остаются видны.</p>
+      <small>{r.dismissed.by ?? "Команда"} · {when(r.dismissed.at)} · {board.page.pageLabel}</small>
     </section>}
     {(p.gap || p.channel || p.unknown || p.unsigned || p.expired) && <section data-warning="check">
       <h3>Что проверить</h3>
@@ -116,7 +122,8 @@ function Notes({ p, jump, edit, writable, clear, ranks }: {
     {one("event", p.event)}
     {one("nuance", p.nuance)}
     {r.nuances.filter((s) => s.ref !== p.nuance?.line.ref && s.ref !== w.nuance?.line?.ref).map((s) =>
-      <section key={s.ref}><h3>{subject[s.kind]}</h3>{show(line(s.ref))}</section>)}
+      <section key={s.ref}><h3>{subject[s.kind]}</h3>{show(line(s.ref))}
+        {s.context && show(line(s.context), s.kind === "budget" ? "Перед этим" : "Ответ команды")}</section>)}
     {(p.fan || p.us || p.peer || p.r.beside || p.w.holder?.active) && <section>
       <h3>Последний обмен</h3>
       {p.fan && <small>Фан · {when(p.fan.at)} · сообщений в серии {p.r.fan!.count}{!!p.r.fan?.media && " · вложений " + p.r.fan.media}</small>}

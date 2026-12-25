@@ -105,6 +105,7 @@ describe("the rows of «Пульс»", () => {
       ...of("reading.lines[]", "at", "author", "media", "ref", "side", "text"),
       ...of("reading.fan", ...turn), ...of("reading.us", ...turn),
       ...of("reading.work.holder", "revision", "active", "mine", "name", "at", "page"),
+      ...of("reading.dismissed", "at", "by"),
       ...of("metrics", "active28", "baseDays", "careDays", "contactDays", "days", "declining", "earlyDays", "hour", "hourHits", "lastPurchase", "lastTipMills", "payDays", "payDrop", "payThreshold", "pendingSince",
         "prior30Mills", "regular", "replyHours", "returnGapHours", "spend30Mills", "startDays", "starts[]", "tip7Mills", "upper", "usualReplyMinutes"),
       "review", ...of("review", "at", "caution", "changed", "disposition", "expired", "guarded", "scope"), ...of("review.checkpoint", "at", "author", "fan", "first", "fundraiser", "outcome", "prior", "team"),
@@ -133,6 +134,7 @@ describe("the rows of «Пульс»", () => {
       expect(alex.reading?.work.holder).toMatchObject({ active: true, mine: true });
       expect(dan.reading).toBeUndefined();
       expect(ben.reading?.work.holder).toMatchObject({ active: true, mine: false });
+      expect(ben.reading?.dismissed).toEqual({ at: fans.ago(4).toISOString(), by: "lena by name" });
       for (const login of ["boss", "lena", "anna"] as const) {
         const viewer = await viewerOf(login);
         for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen(login)[kind]);
@@ -152,6 +154,18 @@ describe("the rows of «Пульс»", () => {
     expect(JSON.stringify(carl)).not.toMatch(/mia-2|mia-of|by name.{0,40}pageLabel/);
     expect(wirePaths(carl.filter((row) => row.k === "pulse")).filter((path) => path.startsWith("otherContact"))).toEqual(["otherContact"]);
     expect(await bench.rows(await viewerOf("boris"), "pulse", "burst")).toEqual([]);
+  });
+
+  it("uses the last dismissal change on this page even with identical timestamps", async (context) => {
+    if (!testDb) return context.skip();
+    const before = (await fansOf("anna")).ben;
+    expect(before.reading?.dismissed).toBeDefined();
+    await fans.insert("online_attempts", { page_id: fans.pages["mia-1"], fan_id: fans.fans.ben,
+      fan_ref: fans.refOf("ben"), user_id: teams.users.anna, action: "restored", attempted_at: fans.ago(4) });
+    const after = (await fansOf("anna")).ben;
+    expect(after.reading?.dismissed).toBeUndefined();
+    expect(after.reading?.signature).not.toBe(before.reading?.signature);
+    expect(after.version).toBe(before.version);
   });
 
   it("have a Fansly message at once, an OnlyFans one with the archive, and nothing new when the archive has it too", async (context) => {

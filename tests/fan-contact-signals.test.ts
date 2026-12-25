@@ -76,11 +76,35 @@ describe("the two parallel views of a chat", () => {
     const reply = line("b", 50, "fan", "Sorry, that’s too much.");
     const quote = line("a", 50.25, "us", "The price is in the post");
     const p = contactRow(board, row(), read([quote, reply]), []);
-    expect(p).toMatchObject({ held: false, nuance: { kind: "budget", line: { ref: "b" } } });
+    expect(p).toMatchObject({ held: false, nuance: { kind: "budget", line: { ref: "b" }, context: "a" } });
     expect(read([reply]).nuances).toEqual([]);
     expect(read([quote, line("c", 50.1, "us", "Was the walk too long?"), reply]).nuances).toEqual([]);
     expect(read([line("a", 53, "us", quote[4]), reply]).nuances).toEqual([]);
     expect(read([line("d", 3, "fan", "I'm on a tight budget this week")]).nuances[0]?.kind).toBe("budget");
+  });
+
+  it("keeps a team dismissal distinct from the fan's wishes, incoming messages and open work", () => {
+    const exchange = [line("a", 220, "fan", "I am learning to play the piano")];
+    const dismissed = { at: now - 1000, by: "team" };
+    const r = read(exchange, { dismissed });
+    expect(contactRow(board, row(), r, [])).toMatchObject({ held: false, flags: { care: false, pauses: true } });
+    expect(r.dismissed?.by).toBe("team");
+    const active = read([...exchange, line("b", 0, "fan", "Any news?")], { dismissed });
+    expect(contactRow(board, row(), active, [order]).flags).toMatchObject({ incoming: true, promises: true, pauses: true, care: false });
+    const restored = read(exchange, { dismissed: null });
+    expect(restored.signature).not.toBe(r.signature);
+    expect(contactRow(board, row(), restored, []).flags).toMatchObject({ care: true, pauses: false });
+  });
+
+  it("links a refusal to a specific request and distinguishes service issues from ordinary disappointment", () => {
+    const a = line("a", 2, "fan", "Would you share your phone number?");
+    const b = line("b", 1.5, "us", "No.");
+    expect(read([a, line("t", 1.9, "us", "Thanks"), b]).nuances).toContainEqual({ kind: "consent", ref: "a", context: "b" });
+    expect(read([a, line("t", 1.9, "fan", "Did you finish your book?"), b]).nuances).toEqual([]);
+    for (const text of ["I'm disappointed by the weather", "My customer asked for a refund", "I've never been disappointed by you"]) {
+      expect(read([line("a", 3, "fan", text)]).nuances, text).toEqual([]);
+    }
+    expect(read([line("a", 2, "fan", "I want a refund for that order")]).nuances).toEqual([{ ref: "a", kind: "complaint" }]);
   });
 
   it("requires a commitment and keeps unrelated dates out of the comparison", () => {

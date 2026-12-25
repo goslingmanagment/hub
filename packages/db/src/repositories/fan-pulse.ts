@@ -118,6 +118,7 @@ export type PulseFacts = PulseAccessFacts & {
   reversal: boolean; custom: boolean; assessment: unknown; teamDate: NonNullable<PulseOperation["teamDate"]> | null; lastSend: Date | null;
   /** Private to the parallel reading. The classic queue also counts retained issues on completed orders. */
   delivery?: { open: boolean; completedAt: number | null };
+  dismissed?: { at: number; by: string | null } | null;
   quarantinedUntil: number | null;
   /** Reported sends of the last 48 hours whose message the archive does not hold: its id, when it was reported. */
   unheld: [ref: string, at: number][];
@@ -381,6 +382,10 @@ export async function pulseFacts(
       exists(select 1 from client_send_custody s where s.page_id=${page} and s.fan_ref=c.ref and s.state='dispatching') as sending,
       (select ${msOf(sql`max(o.clicked_at)`)}::float8 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref
         and o.send_state in ('sending','uncertain')) as "outreachAt",
+      (select case when a.action='dismissed' then jsonb_build_object('at',${msOf(sql`a.attempted_at`)},'by',pe.display_name) end
+        from online_attempts a left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
+        where a.page_id=${page} and a.fan_id=c.fan_id and a.action in ('dismissed','restored')
+        order by a.attempted_at desc,a.id desc limit 1) as dismissed,
       (select i.done_at from fan_queue_items i where i.page_id=${page} and i.fan_id=c.fan_id
         and (i.state='uncertain' or (i.state='sent' and i.reason='uncertain'))
         order by i.id desc limit 1) as "uncertainAt",
@@ -449,7 +454,8 @@ export function pulseOperationAt(
   facts: PulseFacts, t: number, viewer: { logins: ReadonlySet<number>; elsewhere: boolean; otherContact: PulseContact | null },
   live: ReadonlySet<string> = new Set(),
 ): PulseOperation {
-  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __, delivery: _delivery, ...rest } = facts;
+  const { quarantinedUntil, unheld, leasedUntil, heldUntil, sending, outreachAt, queue, peers: _, peerWeeks, contacts: __,
+    delivery: _delivery, dismissed: _dismissed, ...rest } = facts;
   const { hand, leased } = pulseHandAt(facts, t);
   const timing = queue?.timing;
   const teamSentAt = facts.teamSentAt ?? facts.contacts[0]?.[1] ?? 0;
@@ -1002,13 +1008,14 @@ export async function pulseThreadFans(db: Db, threads: readonly number[]): Promi
   return result.rows;
 }
 
-/** Whoever these people, or whoever has these logins, ever wrote to, and whose task is in their hand. */
+/** Whoever these people or logins wrote to, dismissed from suggestions or have in hand. */
 export async function pulseWrittenBy(db: Db, who: { persons: readonly number[]; logins: readonly number[] }): Promise<PulseTouched[]> {
   const result = await db.execute<{ page: number; ref: string | null; fan: number | null }>(sql`
     with logins as materialized (
       select user_id as login from person_logins where person_id=any(${ids(who.persons)}) union select unnest(${ids(who.logins)})
     )
     select distinct a.page_id::int as page,a.fan_ref as ref,null::int as fan from client_send_attributions a join logins l on l.login=a.user_id
+    union all select o.page_id::int,null,o.fan_id::int from online_attempts o join logins l on l.login=o.user_id where o.action='dismissed'
     union all select i.page_id::int,null,i.fan_id::int from fan_queue_items i join logins l on l.login=i.assignee_user_id or l.login=i.leased_to_user_id
       where i.state in ('pending','leased')`);
   return result.rows.map(({ page, ref, fan }) => (ref === null ? { page, fan: fan! } : { page, ref }));
