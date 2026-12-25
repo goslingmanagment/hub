@@ -8,6 +8,7 @@ import {
   ARCHIVED_COLUMNS, MICROS_PER_MS, byMoment, compareRefs, listOwnChats, listPageMessages, listPageSends, listSendsOfMessages, meaningfulText, messageOf, microsSql,
   type MessageRow, type PageMessage, type PageSend,
 } from "./page-messages.ts";
+import type { TapeOver, TapeStretch } from "./page-tape.ts";
 import { chatsOfShift, mailingRefs, type PageWindow } from "./shift-messages.ts";
 import { ppvBoughtSql } from "./shift-sql.ts";
 
@@ -105,9 +106,26 @@ export interface ShiftMessagesInput {
   usernames?: ReadonlyMap<number, string> | undefined;
 }
 
-/** The messages of a shift's chats, and the person's reported sends of it. */
+/** A chat of the shift, its messages oldest first. */
+export interface ShiftChatMessages {
+  pageId: number;
+  platform: string;
+  conv: string;
+  /** The person's own messages, by ref. */
+  own: string[];
+  /** When the last of them was sent, in milliseconds. */
+  lastAt: number;
+  /**
+   * Everything its rows are told by, the first message at the head. Through a tape a message and its report that are the same
+   * are the same objects: with every one of these the same (`Object.is`) the rows would say the same.
+   */
+  toldBy: [first: object, ...unknown[]];
+  rows(): ShiftReviewMessageRow[];
+}
+
+/** The messages of a shift's chats, by the page and the chat, and the person's reported sends of it. */
 export interface ShiftMessages {
-  rows: ShiftReviewMessageRow[];
+  chats: ShiftChatMessages[];
   sends: ShiftReviewSendRow[];
 }
 
@@ -121,8 +139,10 @@ export interface ShiftMessages {
  * lacks comes from the page's socket (`unarchived`).
  */
 export async function listShiftReviewMessages(db: Database, input: ShiftMessagesInput): Promise<ShiftReviewMessageRow[]> {
-  return (await readShiftMessages(db, input)).rows;
+  return (await readShiftMessages(db, input)).chats.flatMap((chat) => chat.rows());
 }
+
+const rowsOf = <Row>(pages: ReadonlyMap<number, TapeStretch<Row>>) => new Map([...pages].map(([pageId, { rows }]) => [pageId, rows]));
 
 /** Around the window a report may be of a message of it: `observed_at` is the client's clock as the page confirmed the send. */
 const REPORT_SLACK_MS = 3_600_000;
@@ -130,24 +150,26 @@ const REPORT_SLACK_MS = 3_600_000;
 /**
  * `listShiftReviewMessages`, and the person's reported sends of the shift (`listShiftReviewSends`) told by the same rows:
  * `inSocket` is asked of the ones the archive lacks alone. The pages' rows are read whole and weighed in memory
- * (shift-messages.ts).
+ * (shift-messages.ts). `tape` — the pages' rows come through a tape over the snapshot `db` (page-tape.ts).
  */
-export async function readShiftMessages(db: Database, input: ShiftMessagesInput): Promise<ShiftMessages> {
+export async function readShiftMessages(db: Database, input: ShiftMessagesInput, tape?: TapeOver): Promise<ShiftMessages> {
   const pageIds = [...new Set(input.pageIds)].sort((a, b) => a - b);
-  if (pageIds.length === 0) return { rows: [], sends: [] };
+  if (pageIds.length === 0) return { chats: [], sends: [] };
   const [from, to] = [input.from.getTime() * MICROS_PER_MS, input.to.getTime() * MICROS_PER_MS];
   const horizonAt = new Date(input.from.getTime() - input.horizonHours * 3_600_000);
-  const reported = { pageIds, from: new Date(horizonAt.getTime() - REPORT_SLACK_MS), to: new Date(input.to.getTime() + REPORT_SLACK_MS) };
+  const reported = { from: new Date(horizonAt.getTime() - REPORT_SLACK_MS), to: new Date(input.to.getTime() + REPORT_SLACK_MS) };
   const unseen = input.deletedUnseenSeconds * 1000 * MICROS_PER_MS;
   const seen = (message: PageMessage) => message.deletedAt === null || message.deletedAt >= message.at + unseen;
 
   // A page the shift did not work has chats of the shift only where the person sent: with no send of theirs its messages
   // are nobody's question.
   const asked = new Set([...input.workedPageIds, ...(input.extraChats ?? []).map((chat) => chat.pageId)]);
-  const messagesOn = (pages: readonly number[]) => listPageMessages(db, { pageIds: pages, from: horizonAt, to: input.to });
+  const read = tape?.({ pageIds, messages: { from: horizonAt, to: input.to }, sends: reported });
+  const messagesOn = async (pages: readonly number[]) => (read === undefined
+    ? await listPageMessages(db, pages.map((pageId) => ({ pageId, from: horizonAt, to: input.to }))) : rowsOf(await read.messages(pages)));
   const [askedMessages, sendsOf, ownOf] = await inReads(db, [
     () => messagesOn(pageIds.filter((pageId) => asked.has(pageId))),
-    () => listPageSends(db, reported),
+    async () => (read === undefined ? await listPageSends(db, pageIds.map((pageId) => ({ pageId, ...reported }))) : rowsOf(await read.sends(pageIds))),
     () => listOwnChats(db, pageIds),
   ]);
   const isMine = (send: PageSend) => send.userId === input.userId && send.at >= from && send.at < to;
@@ -172,7 +194,8 @@ export async function readShiftMessages(db: Database, input: ShiftMessagesInput)
     async () => (input.liveIncoming === true ? await listIncomingUnarchived(db, { pageIds: pageIdsRead, from: horizonAt, to: input.to }) : new Map<number, PageMessage[]>()),
   ]);
 
-  const picked: Array<{ pageId: number; platform: string; message: PageMessage; send: PageSend | undefined; mass: boolean; unarchived: boolean }> = [];
+  interface Picked { pageId: number; platform: string; message: PageMessage; send: PageSend | undefined; mass: boolean; unarchived: boolean }
+  const pickedChats: Picked[][] = [];
   for (const pageId of pageIdsRead) {
     const own = ownOf.get(pageId);
     if (own === undefined) continue;
@@ -204,21 +227,23 @@ export async function readShiftMessages(db: Database, input: ShiftMessagesInput)
     for (const message of messages) byChat.get(message.conv!)?.push(message);
     const mailings = mailingRefs(window, [...byChat.values()].flat(), { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords });
     for (const chat of byChat.values()) {
-      for (const message of chat) {
-        picked.push({
-          pageId, platform: own.platform, message, send: message.sent ? reports.get(message.ref) : undefined, mass: mailings.has(message.ref),
-          unarchived: socket.has(message),
-        });
-      }
+      if (chat.length > 0) pickedChats.push(chat.map((message) => ({
+        pageId, platform: own.platform, message, send: message.sent ? reports.get(message.ref) : undefined, mass: mailings.has(message.ref),
+        unarchived: socket.has(message),
+      })));
     }
   }
-  const priced = picked.filter(({ message, send }) => message.sent && ((message.priceMills ?? 0) > 0 || send?.priced === true));
+  const picked = pickedChats.flat();
+  const isPriced = ({ message, send }: Picked) => message.sent && ((message.priceMills ?? 0) > 0 || send?.priced === true);
   const authors = [...new Set(picked.flatMap(({ send }) => (send === undefined ? [] : [send.userId])))];
   const [bought, usernames] = await inReads(db, [
-    () => listBoughtMessages(db, priced.map(({ pageId, platform, message }) => ({ pageId, platform, ref: message.ref, conv: message.conv!, at: message.at }))),
+    () => listBoughtMessages(db, picked.filter(isPriced).map(({ pageId, platform, message }) => ({ pageId, platform, ref: message.ref, conv: message.conv!, at: message.at }))),
     async () => (input.usernames !== undefined && authors.every((id) => input.usernames!.has(id)) ? input.usernames : await listUsernames(db, authors)),
   ]);
-  const rows = picked.map(({ pageId, platform, message, send, mass, unarchived: fromSocket }): ShiftReviewMessageRow => {
+  const boughtOf = (one: Picked) => (isPriced(one) ? bought.has(`${one.pageId}:${one.message.ref}`) : null);
+  const authorNameOf = ({ send }: Picked) => (send === undefined ? null : usernames.get(send.userId) ?? null);
+  const rowOf = (one: Picked): ShiftReviewMessageRow => {
+    const { pageId, platform, message, send, mass, unarchived: fromSocket } = one;
     const { sent } = message;
     const authorId = send?.userId ?? null;
     const price = message.priceMills ?? 0;
@@ -233,8 +258,8 @@ export async function readShiftMessages(db: Database, input: ShiftMessagesInput)
       fanNativeId: message.fanNativeId,
       mass,
       authorId,
-      authorName: authorId === null ? null : usernames.get(authorId) ?? null,
-      bought: sent && (price > 0 || send?.priced === true) ? bought.has(`${pageId}:${message.ref}`) : null,
+      authorName: authorNameOf(one),
+      bought: boughtOf(one),
       unarchived: fromSocket,
       deletedAt: message.deletedAt === null ? null : dateOf(message.deletedAt),
       hi: send?.composedWith === "hi",
@@ -242,7 +267,16 @@ export async function readShiftMessages(db: Database, input: ShiftMessagesInput)
       pricedHint: price <= 0 && send?.priced === true,
       meaningful: message.media > 0 || meaningfulText(message.text),
     };
-  });
+  };
+  const chats = pickedChats.map((chat): ShiftChatMessages => ({
+    pageId: chat[0]!.pageId,
+    platform: chat[0]!.platform,
+    conv: chat[0]!.message.conv!,
+    own: chat.filter(({ send }) => send?.userId === input.userId).map(({ message }) => message.ref),
+    lastAt: Math.floor(chat.at(-1)!.message.at / MICROS_PER_MS),
+    toldBy: [chat[0]!.message, input.texts, input.userId, ...chat.flatMap((one) => [one.message, one.send, one.mass, one.unarchived, authorNameOf(one), boughtOf(one)])],
+    rows: () => chat.map(rowOf),
+  }));
   const sends = pageIdsRead.flatMap((pageId) => (sendsOf.get(pageId) ?? [])
     .filter(isMine)
     .sort(byMoment)
@@ -254,7 +288,7 @@ export async function readShiftMessages(db: Database, input: ShiftMessagesInput)
         deleted: message !== undefined && message.deletedAt !== null,
       };
     }));
-  return { rows, sends };
+  return { chats, sends };
 }
 
 /** Reads of one handle: at once on the pool, one after another on a transaction's one connection. */

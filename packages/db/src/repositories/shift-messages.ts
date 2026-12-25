@@ -33,19 +33,26 @@ export function mailingRefs(window: PageWindow, asked: readonly PageMessage[], r
     if (message.mailing) refs.add(message.ref);
     else single.push(message);
   }
-  // Only the texts asked about are counted over the page.
-  const texts = new Set(single.map((message) => message.text));
+  // Only the texts asked about are counted over the page, and a text sent fewer times is no burst whatever its hour.
+  const times = new Map(single.map((message) => [message.text, 0]));
+  const counted = window.messages.filter((message) => {
+    if (!message.sent || message.mailing || isHi(window, message)) return false;
+    const before = times.get(message.text);
+    if (before !== undefined) times.set(message.text, before + 1);
+    return before !== undefined;
+  });
+  const often = (message: PageMessage) => times.get(message.text)! >= rule.minChats;
   const burstOf = (message: PageMessage) => `${Math.floor(message.at / MICROS_PER_HOUR)}|${priceOf(message)}|${message.media}|${message.text}`;
   const chatsOfBurst = new Map<string, Set<string>>();
-  for (const message of window.messages) {
-    if (!message.sent || message.mailing || !texts.has(message.text) || isHi(window, message)) continue;
+  for (const message of counted) {
+    if (!often(message)) continue;
     const key = burstOf(message);
     const chats = chatsOfBurst.get(key);
     if (chats === undefined) chatsOfBurst.set(key, new Set([message.conv!]));
     else chats.add(message.conv!);
   }
   const apart = single.filter((message) => {
-    const burst = (chatsOfBurst.get(burstOf(message))?.size ?? 0) >= rule.minChats;
+    const burst = often(message) && (chatsOfBurst.get(burstOf(message))?.size ?? 0) >= rule.minChats;
     if (burst) refs.add(message.ref);
     return !burst && message.files !== "";
   });

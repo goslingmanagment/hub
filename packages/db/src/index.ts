@@ -275,6 +275,7 @@ export * from "./repositories/page-browsers.ts";
 export * from "./repositories/page-changes.ts";
 export * from "./repositories/page-dm.ts";
 export * from "./repositories/page-payouts.ts";
+export { PageTape, pageTape, sweepTapeMarks, type TapeOver } from "./repositories/page-tape.ts";
 // Chargebacks and refunds as facts (0454): one row per platform event, and the owner's Telegram outbox on it.
 export * from "./repositories/payment-reversals.ts";
 export * from "./repositories/people-messages.ts";

@@ -285,6 +285,10 @@ describe("message-archive shadow rebuild (W10)", () => {
     expect(retiredCount.rows[0]!.n).toBe("4");
 
     // Canonical index names follow the live table.
+    const triggers = await testDb.pool.query<{ tgname: string }>(
+      "select tgname from pg_trigger where tgrelid = 'message_archive'::regclass and tgname like 'tape\\_%' order by tgname",
+    );
+    expect(triggers.rows.map((row) => row.tgname)).toEqual(["tape_delete", "tape_insert", "tape_truncate", "tape_update"]);
     const indexes = await testDb.pool.query<{ indexname: string }>(
       "select indexname from pg_indexes where tablename = 'message_archive' order by indexname",
     );

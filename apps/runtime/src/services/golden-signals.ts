@@ -8,6 +8,7 @@ import {
   listRecentOpsMetricSamples,
   pruneOpsMetricSamples,
   readFanslyWsLiveGauges,
+  sweepTapeMarks,
   type OpsMetricSampleInput,
   type OpsMetricSampleRow,
 } from "@agency_hub_core/db";
@@ -423,9 +424,9 @@ export async function runGoldenSignalSample(
     }
   }
   await insertOpsMetricSamples(app.db, samples);
-  const pruned = pruneTick++ % PRUNE_EVERY_RUNS === 0
-    ? await pruneOpsMetricSamples(app.db, RETENTION_DAYS)
-    : 0;
+  const sweeps = pruneTick++ % PRUNE_EVERY_RUNS === 0;
+  const pruned = sweeps ? await pruneOpsMetricSamples(app.db, RETENTION_DAYS) : 0;
+  if (sweeps) await sweepTapeMarks(app.db);
 
   const p95ByMetric = new Map<string, number>();
   for (const sample of samples) {

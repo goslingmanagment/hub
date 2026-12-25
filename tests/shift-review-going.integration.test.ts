@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createFanslyPage, createModel, grantTeamRole, insertPersonLogin, insertPersonRow, revokeTeamRole, withReadSnapshot, type Database } from "@agency_hub_core/db";
+import {
+  PageTape, createDb, createFanslyPage, createModel, grantTeamRole, insertPersonLogin, insertPersonRow, readShiftMessages, revokeTeamRole, sweepTapeMarks,
+  withReadSnapshot, type Database,
+} from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { readAgentShiftReview } from "../apps/runtime/src/services/agent-doors.ts";
@@ -13,6 +16,10 @@ import { fixtureUserId } from "./helpers/user-identity.ts";
 
 // «Разбор смены» of a shift going on is asked again and again while the shift is written. Whatever has changed since the
 // time before is in the next answer: late reports, words said anew, a message gone or moved, money, rights.
+//
+// The process keeps the pages' rows between the reads (packages/db page-tape.ts), and that may never show: each review here
+// is asked of the process that has read all the ones before it and of one just started, and the two are one answer. All of
+// it twice: with the marks the tables' triggers make (0552), and with the triggers gone, by the rows' own versions.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
@@ -60,9 +67,9 @@ const work = (userId: number, page: number, from: number, to: number) =>
 
 const query = () => ({ userId: users.me, at: at(60).toISOString() });
 
-/** What `read` says as of T0. */
-async function asOfT0<T>(read: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+/** What `read` says as of T0, or so many minutes after it. */
+async function asOfT0<T>(read: () => Promise<T>, after = 0): Promise<T> {
+  vi.useFakeTimers({ toFake: ["Date"], now: T0 + after * MIN });
   try {
     return await read();
   } finally {
@@ -70,8 +77,14 @@ async function asOfT0<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-const review = (db: Database = app.db) => asOfT0(async () => (await computeShiftReview({ db }, query())).review);
-type Review = Awaited<ReturnType<typeof review>>;
+const reviewBy = (db: Database, after?: number) => asOfT0(async () => (await computeShiftReview({ db }, query())).review, after);
+type Review = Awaited<ReturnType<typeof reviewBy>>;
+/** The review of the process that has read the ones before, which is what one just started says. */
+async function review(after?: number): Promise<Review> {
+  const kept = await reviewBy(app.db, after);
+  expect(kept).toEqual(await reviewBy(createDb(testDb!.pool), after));
+  return kept;
+}
 
 const principal = (login: "boss" | "lead", role: string) =>
   ({ kind: "human", authMethod: "session", user: { id: users[login], username: `gr-${login}`, role }, assignedPageIds: [] }) as unknown as AuthPrincipal;
@@ -79,11 +92,12 @@ const lineOf = (one: Review, messageRef: string) => one.chats.flatMap((chat) => 
 const texts = (one: Review, conv = CONV.one) => one.chats.find((chat) => chat.conversationRef === conv)?.messages.map((line) => line.text) ?? [];
 const money = (one: Review) => one.shift.pages.reduce((sum, page) => sum + (page.sales?.netMills ?? 0), 0);
 
-describe("the review of a shift going on", () => {
+describe.each(["by the marks", "by the rows' versions"])("the review of a shift going on, its rows held %s", (how) => {
   beforeAll(async () => {
     testDb = await startIntegrationTestDatabase();
     if (!testDb) return;
     app = createTestAppContext(testDb);
+    if (how === "by the rows' versions") await q("drop trigger tape_update on message_archive");
     modelId = (await createModel(app.db, { slug: "gr", name: "Going" }))!.id;
     pages.a = (await createFanslyPage(app.db, { modelId, label: "gr-a" }))!.id;
     const other = (await createModel(app.db, { slug: "gr2", name: "Going 2" }))!.id;
@@ -180,6 +194,29 @@ describe("the review of a shift going on", () => {
     expect(lineOf(await review(), authorless)?.mine).not.toEqual(before);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("tells a chat nobody touched by the other chats and by the clock", async (context) => {
+    if (!testDb) return context.skip();
+    const words = "did you like what I left for you this morning";
+    const line = await message(pages.a, CONV.one, 7, "page", { by: users.me, text: words });
+    expect(lineOf(await review(), line)?.mine?.repeats).toBe(0);
+    const again = await message(pages.a, CONV.two, 6, "page", { by: users.me, text: words, fanRef: FAN.two });
+    expect(lineOf(await review(), line)?.mine?.repeats).toBe(1);
+    await q("delete from message_archive where message_ref = $1", [again]);
+    expect(lineOf(await review(), line)?.mine?.repeats).toBe(0);
+
+    // A fan nobody has answered waits up to the moment asked about, three openings in a row.
+    await message(pages.a, CONV.two, 3, "fan", { fanRef: FAN.two });
+    const waitAt = async (after: number) => (await review(after)).waits.find((wait) => wait.chat.endsWith(CONV.two) && wait.by === null)?.to;
+    for (const after of [0, 0.7, 1.7]) expect(await waitAt(after)).toBe(new Date(T0 + after * MIN).toISOString());
+
+    // What a reader does to the review they were given is theirs alone.
+    const before = await review();
+    const given = await reviewBy(app.db);
+    for (const chat of given.chats) chat.messages.length = 0;
+    given.waits.length = 0;
+    expect(await review()).toEqual(before);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("has the money as it is now: a sale, a PPV bought and given back", async (context) => {
     if (!testDb) return context.skip();
     const earned = money(await review());
@@ -242,14 +279,146 @@ describe("the review of a shift going on", () => {
   it("is read as of one moment, whatever is written while it is", async (context) => {
     if (!testDb) return context.skip();
     const [before, inside] = await withReadSnapshot(app.db, async (db) => {
-      const opened = await review(db);
+      const opened = await reviewBy(db);
       await message(pages.a, CONV.one, 1, "page", { by: users.me, text: "while it is read" });
       await sale(pages.a, FAN.one, 1);
-      return [opened, await review(db)];
+      return [opened, await reviewBy(db)];
     });
     expect(inside).toEqual(before);
     const after = await review();
     expect(texts(after)).toContain("while it is read");
     expect(money(after)).toBe(money(before) + 8_000);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("has what a transaction wrote that began before the last review and ended after it", async (context) => {
+    if (!testDb) return context.skip();
+    const slow = await testDb.pool.connect();
+    try {
+      await slow.query("begin");
+      await slow.query("update message_archive set text_plain = 'said by a slow one' where message_ref = (select max(message_ref) from message_archive where conversation_ref = $1)", [CONV.other]);
+      await slow.query(`insert into client_send_attributions (platform, page_id, platform_message_id, fan_ref, conversation_ref, user_id, source, priced, with_media, observed_at)
+        values ('fansly', $1, '9900000001', $2, $3, $4, 'fansly-extension', false, false, $5)`, [pages.a, FAN.one, CONV.one, users.me, at(150)]);
+      // A later transaction, of a later id, is committed first and read.
+      await message(pages.a, CONV.one, 2, "fan", { text: "of a quick one", fanRef: FAN.one });
+      const between = await review();
+      expect(texts(between)).toContain("of a quick one");
+      expect(texts(between, CONV.other)).not.toContain("said by a slow one");
+      const { unarchived } = between;
+      await slow.query("commit");
+      const after = await review();
+      expect(texts(after, CONV.other)).toContain("said by a slow one");
+      expect(after.unarchived).toBe(unarchived + 1);
+    } finally {
+      slow.release();
+    }
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("keeps what a rolled back transaction wrote out", async (context) => {
+    if (!testDb) return context.skip();
+    const before = await review();
+    const client = await testDb.pool.connect();
+    await client.query("begin");
+    await client.query("delete from message_archive where conversation_ref = $1", [CONV.one]);
+    await client.query("rollback");
+    client.release();
+    expect(await review()).toEqual(before);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("has a change whose mark was swept away before anyone read it", async (context) => {
+    if (!testDb) return context.skip();
+    await review();
+    const line = await message(pages.a, CONV.one, 140, "fan", { text: "long unread", fanRef: FAN.one });
+    await q("update tape_marks set made_at = now() - interval '3 hours'");
+    expect(await sweepTapeMarks(app.db)).toBeGreaterThan(0);
+    expect(await q("select 1 from tape_marks where kind <> 'swept'")).toEqual([]);
+    expect(texts(await review())).toContain("long unread");
+    await q("delete from message_archive where message_ref = $1", [line]);
+    await sweepTapeMarks(app.db);
+    expect(texts(await review())).not.toContain("long unread");
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("takes from the database the hours that changed and no other, and never those of a later moment", async (context) => {
+    if (!testDb) return context.skip();
+    const input = {
+      userId: users.me, pageIds: [pages.a, pages.b], workedPageIds: [pages.a, pages.b], from: at(180), to: at(0), horizonHours: 48, burstMinChats: 5,
+      deletedUnseenSeconds: 5, broadcastOwnWords: 3,
+    };
+    /** What is read through `tape` as of now, or as of a snapshot taken before; and the archive's rows asked for it. */
+    const through = async (tape: PageTape, snapshot: Database) => {
+      let rows = 0;
+      const execute = snapshot.execute.bind(snapshot);
+      const spy = vi.spyOn(snapshot, "execute").mockImplementation((async (asked: never) => {
+        const result = await execute(asked);
+        if (result.fields.some((field) => field.name === "mailing") && !result.fields.some((field) => field.name === "archived")) rows += result.rows.length;
+        return result;
+      }) as never);
+      const rowsOf = ({ chats, sends }: Awaited<ReturnType<typeof readShiftMessages>>) => ({ sends, rows: chats.flatMap((chat) => chat.rows()) });
+      const told = rowsOf(await readShiftMessages(snapshot, input, (windows) => tape.over(app.db, snapshot, windows)));
+      spy.mockRestore();
+      expect(told.rows.length).toBeGreaterThan(50);
+      expect(told).toEqual(rowsOf(await readShiftMessages(snapshot, input)));
+      return rows;
+    };
+    const tape = new PageTape();
+    const now = () => withReadSnapshot(app.db, (db) => through(tape, db));
+    expect(await now()).toBeGreaterThan(50);
+    expect(await now()).toBe(0);
+    const line = await message(pages.a, CONV.one, 1_600, "fan", { fanRef: FAN.one });
+    expect(await now()).toBeLessThan(20);
+    expect(await now()).toBe(0);
+
+    // One who has looked at the tables before the change, and reads after the tape has it.
+    await withReadSnapshot(app.db, async (earlier) => {
+      await earlier.execute("select 1");
+      await q("update message_archive set text_plain = 'later than the earlier one' where message_ref = $1", [line]);
+      await now();
+      expect(await through(tape, earlier)).toBeGreaterThan(how === "by the marks" ? 50 : 0);
+    });
+    // What the earlier one kept is of no harm to the later ones.
+    await now();
+    expect(await now()).toBe(0);
+
+    // An unrelated older open write transaction holds `xmin` behind a later sweep: snapshots taken after the sweep still hit
+    // the tape, and if that older transaction writes and commits later, its touched hour is read anew.
+    const older = await testDb.pool.connect();
+    try {
+      await older.query("begin");
+      await older.query("select pg_current_xact_id()");
+      const swept = await message(pages.a, CONV.one, 1_550, "fan", { text: "before sweep", fanRef: FAN.one });
+      await q("update tape_marks set made_at = now() - interval '3 hours'");
+      expect(await sweepTapeMarks(app.db)).toBeGreaterThan(0);
+      await now();
+      expect(await now()).toBe(0);
+      await older.query("update message_archive set text_plain = 'from older tx' where message_ref = $1", [swept]);
+      await older.query("commit");
+      expect(await now()).toBeLessThan(20);
+      expect(await now()).toBe(0);
+    } finally {
+      await older.query("rollback").catch(() => undefined);
+      older.release();
+    }
+
+    // Little room: the answers are the same, and the room is kept to.
+    const small = new PageTape(20_000);
+    for (let n = 0; n < 3; n += 1) await withReadSnapshot(app.db, (db) => through(small, db));
+    expect(small.size.bytes).toBeLessThanOrEqual(20_000);
+    expect(small.size.hours).toBeGreaterThan(0);
+    expect(tape.size.bytes).toBeGreaterThan(20_000);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("has a table emptied, and one whose triggers were off for a while", async (context) => {
+    if (!testDb) return context.skip();
+    const line = await message(pages.a, CONV.one, 139, "fan", { text: "before", fanRef: FAN.one });
+    await review();
+    await q("alter table message_archive disable trigger tape_insert");
+    await q("alter table message_archive disable trigger tape_delete");
+    await q("delete from message_archive where message_ref = $1", [line]);
+    await q("alter table message_archive enable trigger tape_delete");
+    await q("alter table message_archive enable trigger tape_insert");
+    expect(texts(await review())).not.toContain("before");
+    await q("truncate client_send_attributions");
+    expect((await review()).chats.flatMap((chat) => chat.messages).some((one) => one.by === "me")).toBe(false);
+    await q("truncate message_archive");
+    expect((await review()).chats).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

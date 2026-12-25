@@ -22,7 +22,14 @@ vi.mock("@agency_hub_core/db", async (original) => {
   const none = async () => [];
   return {
     ...await original<object>(),
-    readShiftMessages: async (...asked: unknown[]) => ({ rows: await read.messages(...asked), sends: [] }), listShiftReviewFans: read.fans,
+    readShiftMessages: async (...asked: unknown[]) => {
+      const rows: ShiftReviewMessageRow[] = await read.messages(...asked);
+      const chats = [...new Set(rows.map((row) => `${row.pageId}:${row.conv}`))].map((key) => rows.filter((row) => `${row.pageId}:${row.conv}` === key)).map((chat) => ({
+        ...chat[0]!, own: chat.filter((row) => row.authorId === 7).map((row) => row.ref), lastAt: chat.at(-1)!.at.getTime(), toldBy: chat, rows: () => chat,
+      }));
+      return { chats, sends: [] };
+    },
+    listShiftReviewFans: read.fans,
     listPagesByLabels: async () => [{ id: 1, label: "one", platform: "fansly" }, { id: 2, label: "two", platform: "fansly" }],
     listLoginNames: async () => new Map([[7, "me"]]), listOwnerLoginIds: async () => new Set(), readSaleRuleSwitch: async () => ({ screensFrom: null }),
     listPersonScheduleSlotRows: none, listPersonDayLineRows: none, listPersonLoginLinks: none, listPersonWorkingPageIds: none, listLoginPeople: none, listSalePages: none,

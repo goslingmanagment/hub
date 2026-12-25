@@ -11,15 +11,12 @@ import {
   SHIFT_REVIEW_WAIT_HORIZON_HOURS,
   classifyShiftBreaks,
   shiftReviewChatRun,
-  shiftReviewHi,
   shiftReviewSearch,
   shiftReviewSummary,
   shiftSendBreaksOf,
   type ShiftReviewChat,
   type ShiftReviewChatAsk,
   type ShiftReviewChatRun,
-  type ShiftReviewMessage,
-  type ShiftReviewMine,
   type ShiftReviewSale,
   type TeamShiftReviewChatQuery,
   type TeamShiftReviewChatResponse,
@@ -37,12 +34,14 @@ import {
   listSentGenerationLinks,
   listShiftReviewFans,
   listShiftReviewGenerations,
+  pageTape,
   readShiftMessages,
   withReadSnapshot,
   type Database,
   type ShiftReviewFanRow,
   type SaleFacts,
   type ShiftSale,
+  type TapeOver,
   type WorkedWindows,
 } from "@agency_hub_core/db";
 import { shiftPageLabels } from "@agency_hub_core/shared";
@@ -55,7 +54,7 @@ import {
 } from "./chatter-shifts.ts";
 import { oldShiftCounts, saleKindOf, saleOriginOf, settleSale } from "./chatter-stats.ts";
 import type { ChatterSaleKind } from "@agency_hub_core/contracts";
-import { autoOpenings, normalizedText } from "./automated-texts.ts";
+import { autoOpenings } from "./automated-texts.ts";
 import { BadRequestError, NotFoundError } from "./errors.ts";
 import { heldAnswer, holdAnswer } from "./analytics-budget.ts";
 import { OneAnswer, awaited, type AnswerReads, type AnswerSpan } from "./one-answer.ts";
@@ -64,9 +63,8 @@ import {
   RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, peopleLoginsOf, piecesByUser, readScreenHomes, ruledWork, screensRuleOf,
   type HomeCredit, type PeopleLogins, type ScreenHome, type ScreensRule,
 } from "./sale-rule-screens.ts";
-import {
-  CYRILLIC_RE, SENDABLE_FEATURES, chatGenerationsOf, chatKey, chatOriginsOf, marksOf, piecesOf, ruleMessageOf, seenMessage, shiftChatsOf, shiftPlaceOf, waitRowsOf,
-} from "./shift-review-facts.ts";
+import { SENDABLE_FEATURES, chatGenerationsOf, chatKey, piecesOf, shiftPlaceOf, waitRowsOf } from "./shift-review-facts.ts";
+import { readChatsOf, type ShiftReading } from "./shift-review-chats.ts";
 import { reportDateOfShift } from "./shift-rows.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";
 import { salesNoShiftHolds, salesOfWork, settleOutsideShifts } from "./team-shift-sales.ts";
@@ -89,8 +87,6 @@ export * from "./shift-review-facts.ts";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
-/** A text repeated to other fans counts from this many words: «hey babe» is not a template. */
-const REPEAT_MIN_WORDS = 4;
 
 /**
  * The person's work looked through for the shift at `at` and the ones beside it: SHIFT_REVIEW_NEIGHBOUR_DAYS around, and a
@@ -517,6 +513,7 @@ function shiftTalkKey({ userId, start, end, pageIds, workedWindows }: ShiftTalkI
 }
 
 async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTalkInput, "workedWindows"> & {
+  tape?: TapeOver | undefined;
   username: string; workedPageIds: readonly number[]; workedWindows: Promise<WorkedWindows>; pages: ReadonlyArray<{ id: number; label: string; platform: string }>;
 }): Promise<{ talk: ShiftTalk; fans: ShiftReviewFanRow[] }> {
   const { userId, username, start, end, pageIds, workedPageIds, workedWindows } = input;
@@ -524,12 +521,12 @@ async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTa
   const from = new Date(start);
   const to = new Date(end + 1);
   const around = await reads.workAround();
-  const [{ rows, sends }, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
+  const [{ chats: messages, sends }, generations, autoTexts, minutes, follows, aiUse] = await Promise.all([
     readShiftMessages(db, {
       userId, pageIds, workedPageIds, workedWindows, from, to, horizonHours: SHIFT_REVIEW_WAIT_HORIZON_HOURS, burstMinChats: MASS_SEND_MIN_CHATS,
       deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS, broadcastOwnWords: SHIFT_REVIEW_BROADCAST_OWN_WORDS,
       usernames: around.usernames,
-    }),
+    }, input.tape),
     listShiftReviewGenerations(db, {
       userId, pageIds, from: new Date(start - SHIFT_REVIEW_AI_LOOKBACK_MINUTES * MINUTE_MS), to, features: SENDABLE_FEATURES,
     }),
@@ -545,34 +542,21 @@ async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTa
   const links = await listSentGenerationLinks(db, {
     refs: sends.map((send) => send.ref), from: new Date(start - 5 * MINUTE_MS), to: new Date(end + 60 * MINUTE_MS),
   });
-  const sendByRef = new Map(sends.map((send) => [`${send.pageId}:${send.ref}`, send]));
   // The chats, their messages oldest first, each page message's author, the waits.
-  const chats = shiftChatsOf({ rows, sends, userId, username, openings: autoOpenings(autoTexts), start, end });
+  const reading: ShiftReading = { userId, username, openings: autoOpenings(autoTexts), start, end, sends, generations, links, kept: input.tape !== undefined };
+  const chats = readChatsOf(messages, reading);
 
   // A chat where the chatter wrote Russian to a fan with no Russian in the window: the fan's last messages say.
-  const russianAsked = chats.filter((chat) => !chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text))
-    && chat.messages.some((message) => message.by === "me" && message.at.getTime() >= start && CYRILLIC_RE.test(message.text)));
+  const russianAsked = chats.filter(({ read }) => read.chatterRussian && !read.fanRussian);
   const [fans, wroteRussian] = await Promise.all([
-    listShiftReviewFans(db, { chats: chats.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), from, to }),
-    listChatsFanWroteRussian(db, { chats: russianAsked.map((chat) => ({ pageId: chat.pageId, conv: chat.conv })), before: to }),
+    listShiftReviewFans(db, { chats: chats.map(({ read }) => ({ pageId: read.pageId, conv: read.conv })), from, to }),
+    listChatsFanWroteRussian(db, { chats: russianAsked.map(({ read }) => ({ pageId: read.pageId, conv: read.conv })), before: to }),
   ]);
   const fanOf = new Map(fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
 
-  // The chatter's texts of the shift by chat, for repeats. A Hi greeting is the page's A/B set: the same by design.
-  const mineText = new Map<string, Set<string>>();
-  for (const chat of chats) {
-    const key = `${chat.pageId}:${chat.conv}`;
-    for (const message of chat.messages) {
-      const atMs = message.at.getTime();
-      if (message.by !== "me" || atMs < start || atMs > end || !seenMessage(message)) continue;
-      if (sendByRef.get(`${message.pageId}:${message.ref}`)?.composedWith === "hi") continue;
-      const text = normalizedText(message.text);
-      if (text.split(" ").length < REPEAT_MIN_WORDS) continue;
-      const seen = mineText.get(text) ?? new Set<string>();
-      seen.add(key);
-      mineText.set(text, seen);
-    }
-  }
+  // In how many chats the chatter wrote each text of the shift.
+  const chatsOfText = new Map<string, number>();
+  for (const { read } of chats) for (const text of new Set(read.texts)) chatsOfText.set(text, (chatsOfText.get(text) ?? 0) + 1);
 
   // Each chat's last follow (by its thread, else its fan), for whether its fan was quiet.
   const followedAtOf = new Map<string, number>();
@@ -587,12 +571,11 @@ async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTa
   const fansOut: ShiftTalk["fans"] = [];
   const waits: TeamShiftReviewResponse["waits"] = [];
   const chatOfFan = new Map<string, string>();
-  for (const chat of chats) {
+  for (const { read: chat, tell } of chats) {
     const key = `${chat.pageId}:${chat.conv}`;
     const pageLabel = labelOf.get(chat.pageId) ?? String(chat.pageId);
     const fan = fanOf.get(key);
-    const fanRef = fan?.fanRef ?? chat.messages.find((message) => !message.sent && message.fanNativeId !== null)?.fanNativeId ?? null;
-    const fanLastBefore = chat.messages.filter((message) => !message.sent && seenMessage(message) && message.at.getTime() < start).at(-1) ?? null;
+    const fanRef = fan?.fanRef ?? chat.fanRef;
     const followedAt = followedAtOf.get(key) ?? (fan?.fanId == null ? undefined : followedAtOf.get(`${chat.pageId}|fan:${fan.fanId}`));
     const chatGenerations = chatGenerationsOf(generations, chat, fanRef);
     const aiByFeature = new Map<string, number>();
@@ -600,20 +583,13 @@ async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTa
       const made = generation.createdAt.getTime();
       if (made >= start && made <= end) aiByFeature.set(generation.feature, (aiByFeature.get(generation.feature) ?? 0) + 1);
     }
-    waits.push(...waitRowsOf(chat, pageLabel, start, end));
-    const facts = chat.shown.map((message) => ruleMessageOf(message, chat, start, end));
-    const origins = chatOriginsOf({
-      chat, mine: (index) => facts[index]!.mine !== null, sendByRef, generations, chatGenerations, links,
-    });
+    // A wait nobody answered yet lasts to this moment, whenever the chat was read.
+    waits.push(...waitRowsOf({ conv: chat.conv, waits: chat.waits.map((wait) => (wait.by === null ? { ...wait, to: end } : wait)) }, pageLabel, start, end));
+    const told = tell(chatGenerations, wroteRussian.has(key) || chat.fanRussian);
 
     const fanKey = fan === undefined || fan.fanId === null ? null : `${chat.pageId}:${fan.fanId}`;
     if (fanKey !== null && !chatOfFan.has(fanKey)) chatOfFan.set(fanKey, chatKey(pageLabel, chat.conv));
-    fansOut.push({
-      key: chatKey(pageLabel, chat.conv), pageId: chat.pageId, conv: chat.conv, fanId: fan?.fanId ?? null,
-      sentPpv: chat.messages.some((message) => message.by === "me" && message.priceMills !== null
-        && message.at.getTime() >= start && message.at.getTime() <= end),
-    });
-    const fanWritesRussian = wroteRussian.has(key) || chat.messages.some((message) => !message.sent && CYRILLIC_RE.test(message.text));
+    fansOut.push({ key: chatKey(pageLabel, chat.conv), pageId: chat.pageId, conv: chat.conv, fanId: fan?.fanId ?? null, sentPpv: chat.sentPpv });
     out.push({
       key: chatKey(pageLabel, chat.conv),
       pageLabel,
@@ -625,25 +601,13 @@ async function readShiftTalk(db: Database, reads: OneAnswer, input: Omit<ShiftTa
       fanLifetimeNetMills: null,
       shiftNetMills: 0,
       earlierHidden: chat.earlierHidden,
-      fanLastBefore: fanLastBefore === null ? null : fanLastBefore.at.toISOString(),
+      fanLastBefore: chat.fanLastBefore,
       followedAt: followedAt === undefined ? null : new Date(followedAt).toISOString(),
       ai: [...aiByFeature].map(([feature, count]) => ({ feature, count })).sort((a, b) => a.feature.localeCompare(b.feature)),
-      messages: chat.shown.map((message, index): ShiftReviewMessage => {
-        const fact = facts[index]!;
-        const origin = origins[index] ?? null;
-        let mine: ShiftReviewMine | null = null;
-        if (fact.mine !== null && origin !== null) {
-          const hi = shiftReviewHi(origin);
-          mine = {
-            ...origin,
-            replySeconds: fact.mine.replySeconds,
-            ...(fact.mine.replyTail === undefined ? {} : { replyTail: fact.mine.replyTail }),
-            repeats: hi ? 0 : Math.max(0, (mineText.get(normalizedText(message.text))?.size ?? 1) - 1),
-            marks: marksOf(message.text, fanWritesRussian),
-          };
-        }
-        // The facts the shift's numbers read (`ruleMessageOf`), its text and where it came from.
-        return { ...fact, ref: message.ref, text: message.text, tipMills: message.tipMills, media: message.media, unarchived: message.unarchived, mine };
+      messages: told.messages.map((message, index) => {
+        const text = told.texts[index] ?? null;
+        const others = (text === null ? 1 : chatsOfText.get(text) ?? 1) - 1;
+        return others <= 0 ? message : { ...message, mine: { ...message.mine!, repeats: others } };
       }),
     });
   }
@@ -789,6 +753,9 @@ async function reviewAtMoment(
     const { talk, fans } = await readShiftTalk(db, reads, {
       userId: query.userId, username: person.username, start, end, pageIds, pages, workedPageIds: pages.filter((page) => worked(page.label)).map((page) => page.id),
       workedWindows: awaited(beside.then(({ place }) => place.workedWindows)),
+      // A shift going on is read again and again. The rows are kept by the handle that stays (`held`), and only through a
+      // snapshot of it: a transaction's own rows are nobody else's.
+      tape: shift.ongoing && db !== held ? (windows) => pageTape.over(held, db, windows) : undefined,
     });
     fansJustRead = fans;
     return talk;

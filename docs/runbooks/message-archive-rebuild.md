@@ -124,6 +124,10 @@ that are NOT `healedHtml` deserve a look before switching; `extra` rows
   skips rows and still reports `snapshotExhausted: true` — a false "I read
   everything". The `archive:rebuild-switch` path does this for you; only
   hand-run renames need the statement.
+- **After a manual rename, in the same transaction:** `select tape_track('message_archive');`.
+  It puts the triggers of `tape_marks` (0552) on the table that now has the name. Without
+  them nothing is wrong, only slower: a going shift's review sees that they are missing and
+  holds what it keeps by the rows' own versions, a scan of its hours each time.
 
 ## Interactions
 

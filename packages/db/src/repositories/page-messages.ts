@@ -80,9 +80,20 @@ function filesKey(list: string | null): string {
   return ids.sort().join(",");
 }
 
-export const messageOf = (row: MessageRow): PageMessage => ({
-  ref: row.ref, conv: row.conv, at: Number(row.at), sent: row.sent, mailing: row.mailing, text: row.text ?? "", priceMills: mills(row.price),
-  tipMills: mills(row.tip), media: Number(row.media), files: filesKey(row.files), fanNativeId: row.fan, deletedAt: micros(row.deleted), pending: row.pending,
+/** One string for all the rows of a read that say the same: a chat's id is in every message of it. */
+function oneOfEach(): <Text extends string | null>(text: Text) => Text {
+  const strings = new Map<string, string>();
+  return (text) => {
+    if (text === null) return text;
+    const same = strings.get(text);
+    if (same === undefined) strings.set(text, text);
+    return (same ?? text) as typeof text;
+  };
+}
+
+export const messageOf = (row: MessageRow, one: ReturnType<typeof oneOfEach> = (text) => text): PageMessage => ({
+  ref: row.ref, conv: one(row.conv), at: Number(row.at), sent: row.sent, mailing: row.mailing, text: row.text ?? "", priceMills: mills(row.price),
+  tipMills: mills(row.tip), media: Number(row.media), files: filesKey(row.files), fanNativeId: one(row.fan), deletedAt: micros(row.deleted), pending: row.pending,
 });
 
 interface SendRow extends Record<string, unknown> {
@@ -93,42 +104,50 @@ interface SendRow extends Record<string, unknown> {
 const SEND_COLUMNS = sql`a.page_id, a.platform_message_id as ref, a.user_id, ${microsSql(sql`a.observed_at`)} as at, a.fan_ref as fan,
   a.conversation_ref as conv, a.composed_with, a.edited, a.priced`;
 
-const sendOf = (row: SendRow): PageSend => ({
-  ref: row.ref, userId: Number(row.user_id), at: Number(row.at), fanRef: row.fan, conv: row.conv, composedWith: row.composed_with, edited: row.edited, priced: row.priced,
+const sendOf = (row: SendRow, one: ReturnType<typeof oneOfEach>): PageSend => ({
+  ref: row.ref, userId: Number(row.user_id), at: Number(row.at), fanRef: one(row.fan), conv: one(row.conv), composedWith: one(row.composed_with), edited: row.edited,
+  priced: row.priced,
 });
 
 const ids = (pageIds: readonly number[]) => sql`${sql.param(pageIds.map(String))}::bigint[]`;
-const moment = (at: Date) => sql`${at.toISOString()}::timestamptz`;
 
 /** Rows by their page, in the order they came. */
-function byPage<Row extends { page_id: string | number }, One>(rows: readonly Row[], one: (row: Row) => One): Map<number, One[]> {
+function byPage<Row extends { page_id: string | number }, One>(rows: readonly Row[], rowOf: (row: Row, one: ReturnType<typeof oneOfEach>) => One): Map<number, One[]> {
+  const one = oneOfEach();
   const pages = new Map<number, One[]>();
   for (const row of rows) {
     const pageId = Number(row.page_id);
     let page = pages.get(pageId);
     if (page === undefined) pages.set(pageId, page = []);
-    page.push(one(row));
+    page.push(rowOf(row, one));
   }
   return pages;
 }
 
-/** The pages' archived messages of [from, to), each page's oldest first (of one moment, by their ids). */
-export async function listPageMessages(db: Database, input: { pageIds: readonly number[]; from: Date; to: Date }): Promise<Map<number, PageMessage[]>> {
-  if (input.pageIds.length === 0) return new Map();
-  const result = await db.execute<MessageRow>(sql`
-    select ${ARCHIVED_COLUMNS} from message_archive m
-    where m.account_id = any(${ids(input.pageIds)}) and m.occurred_at >= ${moment(input.from)} and m.occurred_at < ${moment(input.to)}`);
+/** A page over [from, to). */
+export interface PageSpan { pageId: number; from: Date; to: Date }
+
+/** The spans as `s (page_id, t_from, t_to)`, and of each the rows `rows` finds. "offset 0" keeps each read by its own index range. */
+const ofSpans = (spans: readonly PageSpan[], rows: SQL) => sql`
+    select r.* from unnest(${ids(spans.map((span) => span.pageId))}, ${sql.param(spans.map((span) => span.from.toISOString()))}::timestamptz[],
+      ${sql.param(spans.map((span) => span.to.toISOString()))}::timestamptz[]) as s(page_id, t_from, t_to)
+    cross join lateral (${rows} offset 0) r`;
+
+/** The pages' archived messages of the spans, each page's oldest first (of one moment, by their ids). No two spans of a page meet. */
+export async function listPageMessages(db: Database, spans: readonly PageSpan[]): Promise<Map<number, PageMessage[]>> {
+  if (spans.length === 0) return new Map();
+  const result = await db.execute<MessageRow>(ofSpans(spans, sql`
+      select ${ARCHIVED_COLUMNS} from message_archive m where m.account_id = s.page_id and m.occurred_at >= s.t_from and m.occurred_at < s.t_to`));
   const pages = byPage(result.rows, messageOf);
   for (const messages of pages.values()) messages.sort(byMoment);
   return pages;
 }
 
-/** The sends reported on the pages in [from, to). */
-export async function listPageSends(db: Database, input: { pageIds: readonly number[]; from: Date; to: Date }): Promise<Map<number, PageSend[]>> {
-  if (input.pageIds.length === 0) return new Map();
-  const result = await db.execute<SendRow>(sql`
-    select ${SEND_COLUMNS} from client_send_attributions a
-    where a.page_id = any(${ids(input.pageIds)}) and a.observed_at >= ${moment(input.from)} and a.observed_at < ${moment(input.to)}`);
+/** The sends reported on the pages in the spans. */
+export async function listPageSends(db: Database, spans: readonly PageSpan[]): Promise<Map<number, PageSend[]>> {
+  if (spans.length === 0) return new Map();
+  const result = await db.execute<SendRow>(ofSpans(spans, sql`
+      select ${SEND_COLUMNS} from client_send_attributions a where a.page_id = s.page_id and a.observed_at >= s.t_from and a.observed_at < s.t_to`));
   return byPage(result.rows, sendOf);
 }
 
