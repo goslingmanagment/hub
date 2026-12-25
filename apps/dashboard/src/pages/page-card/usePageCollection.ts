@@ -10,7 +10,7 @@ import { collectionWord, COLLECTION_STATUS, type StatusWord } from "@/lib/status
 
 const MINUTE = 60_000;
 
-export interface PageCollection {
+interface PageCollection {
   /** Null: still reading, a skeleton. Absent from the view (a team lead on OnlyFans): `hidden`. */
   word: StatusWord | null;
   hidden: boolean;

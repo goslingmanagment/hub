@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useLocation } from "react-router";
-import { routerPath } from "@/lib/hubEdition";
 
 type Place = { href: string; top: number; occurrence: number };
 type Visit = {
@@ -32,7 +31,7 @@ export function useListCrumb() {
     if (history && history.visit.path.startsWith(to + "/")) {
       for (const [key, list] of [...history.entries].reverse()) {
         if (list.path !== to || !list.place || !list.fields.size) continue;
-        const path = routerPath(new URL(list.place.href, window.location.href).pathname);
+        const path = new URL(list.place.href, window.location.href).pathname;
         // A tab change inside the same record is still that list's detail.
         // An unrelated record opened later must never inherit an old filter.
         const record = (value: string) => value.slice(to.length + 1).split("/")[0];
@@ -87,7 +86,7 @@ function restore(root: HTMLElement, place: Place) {
   return stop;
 }
 
-export function BetaScreen({ id, section, children }: { id: string; section: string; children: ReactNode }) {
+export function ScreenWithHistory({ id, section, children }: { id: string; section: string; children: ReactNode }) {
   const { pathname, search, state, key } = useLocation();
   const root = useRef<HTMLDivElement>(null);
   const [entries] = useState<Visits>(() => new Map());

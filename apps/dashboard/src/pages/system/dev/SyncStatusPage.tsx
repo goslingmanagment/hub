@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { SyncRunDetailResponse } from "@agency_hub_core/contracts";
@@ -98,24 +97,21 @@ export function SyncStatusPage() {
 
   return (
     <div className="space-y-6 sys-screen">
-      <PageHeader title={`Запуск сбора №${data.run.runId}`} description={description} fresh={freshOf(query, [], isHubBeta && off)} />
+      <PageHeader title={`Запуск сбора №${data.run.runId}`} description={description} fresh={freshOf(query, [], off)} />
       {query.isError && (
         <Notice tone="warning" role="alert" action={<button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Повторить</button>}>
           {staleDataText(query.dataUpdatedAt)}
         </Notice>
       )}
 
-      {isHubBeta && (
-        <div className="hub-filters">
-          <Segmented label="Детали запуска" value={selected} onChange={setMode} options={[
-            { value: "events", label: "События", count: data.events.length },
-            { value: "requests", label: "Запросы", count: data.attempts.length },
-          ]} />
-        </div>
-      )}
-      {(!isHubBeta || selected === "events") && (
+      <div className="hub-filters">
+        <Segmented label="Детали запуска" value={selected} onChange={setMode} options={[
+          { value: "events", label: "События", count: data.events.length },
+          { value: "requests", label: "Запросы", count: data.attempts.length },
+        ]} />
+      </div>
+      {selected === "events" && (
         <section className="card" aria-label="События">
-          {!isHubBeta && <div className="card-header"><h2 id="run-events-title" className="card-title">События</h2></div>}
           {data.events.length === 0 ? (
             <StatusPanel title="У этого запуска нет событий" />
           ) : (
@@ -149,11 +145,9 @@ export function SyncStatusPage() {
             </div>
           )}
         </section>
-
       )}
-      {(!isHubBeta || selected === "requests") && (
+      {selected === "requests" && (
         <section className="card" aria-label="Запросы запуска">
-          {!isHubBeta && <div className="card-header"><h2 id="run-attempts-title" className="card-title">Запросы запуска</h2></div>}
           {data.attempts.length === 0 ? (
             <StatusPanel title="У этого запуска нет попыток запросов" />
           ) : (

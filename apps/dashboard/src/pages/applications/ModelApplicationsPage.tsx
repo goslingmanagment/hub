@@ -1,13 +1,18 @@
 import { Link, useNavigate } from "react-router";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { useModelApplications } from "@/api/modelApplications";
+import { useListState } from "@/components/layout/ListHistory";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatCount, formatDateTime, formatMomentAgo } from "@/lib/format";
+import { formatDateTime, formatMomentAgo } from "@/lib/format";
 import { isPlainRowClick } from "@/lib/rowClick";
 import { MODEL_APPLICATION_STATUS } from "@/lib/statusWords";
 
@@ -27,7 +32,18 @@ export function applicationStatusWord(item: Pick<Item, "status" | "applicationId
     : word;
 }
 
+export function FillingProgress({ item }: { item: Pick<Item, "filled" | "total" | "status"> }) {
+  return (
+    <span className="application-progress" data-state={item.status}>
+      <span aria-hidden><i style={{ width: `${item.total ? Math.min(100, 100 * item.filled / item.total) : 0}%` }} /></span>
+      {item.filled} из {item.total}
+    </span>
+  );
+}
+
 export function ModelApplicationsPage() {
+  const [cut, setCut] = useListState<"all" | Item["status"]>("cut", "all");
+  const [query, setQuery] = useListState<string>("query", "");
   const navigate = useNavigate();
   const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useModelApplications();
   const header = <PageHeader fresh={data ? { at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching } : undefined} />;
@@ -42,7 +58,11 @@ export function ModelApplicationsPage() {
   }
 
   const now = Date.parse(data.serverNow);
-  const filling = data.items.filter((item) => item.status === "filling").length;
+  const term = query.trim().toLowerCase();
+  const matches = data.items.filter((item) =>
+    [item.name ?? "Без имени", item.section, item.applicationId ? `№${item.applicationId}` : ""].join(" ").toLowerCase().includes(term));
+  const rows = matches.filter((item) => cut === "all" || item.status === cut);
+  const count = (status: Item["status"]) => matches.filter((item) => item.status === status).length;
   const open = (event: React.MouseEvent<HTMLElement>, ref: string) => {
     if (isPlainRowClick(event)) navigate(`/team/applications/${ref}`);
   };
@@ -54,47 +74,52 @@ export function ModelApplicationsPage() {
       {data.items.length === 0 ? (
         <StatusPanel title="Анкет пока нет" description="Как только модель начнёт заполнять анкету на сайте, она появится здесь." />
       ) : (
-        <section className="card" aria-labelledby="applications-list">
-          <header className="card-header">
-            <div>
-              <h2 id="applications-list" className="card-title">
-                Анкеты <span className="team-count">{formatCount(data.items.length)}</span>
-              </h2>
-              <p className="card-description">
-                {filling > 0 ? `Сейчас заполняют: ${formatCount(filling)}.` : "Сейчас никто не заполняет."}
-              </p>
-            </div>
-          </header>
-          <div className="table-wrap">
-            <table className="data-table team-sticky-first">
-              <thead>
-                <tr>
-                  <th scope="col">Имя</th>
-                  <th scope="col" className="num">Заполнено</th>
-                  <th scope="col">Раздел</th>
-                  <th scope="col">Начала</th>
-                  <th scope="col">Обновлено</th>
-                  <th scope="col">Статус</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.ref} className="team-row-link" onClick={(event) => open(event, item.ref)}>
-                    <td>
-                      <Link to={`/team/applications/${item.ref}`} className="team-link font-medium">
-                        {item.name ?? "Без имени"}
-                      </Link>
-                    </td>
-                    <td className="num whitespace-nowrap">{item.filled} из {item.total}</td>
-                    <td className="team-text-cell">{item.section ?? <span className="team-muted">—</span>}</td>
-                    <td className="muted whitespace-nowrap">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
-                    <td className="muted whitespace-nowrap">{formatMomentAgo(item.updatedAt, now)}</td>
-                    <td className="status-col"><StatusBadge status={applicationStatusWord(item)} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <section className="card hub-applications" aria-label="Последние анкеты">
+          <div className="card-header hub-filters">
+            <Segmented label="Состояние анкеты" value={cut} onChange={setCut} options={[
+              { value: "all", label: "Все", count: matches.length },
+              { value: "filling", label: "Заполняют", count: count("filling") },
+              { value: "sent", label: "Отправлены", count: count("sent") },
+              { value: "abandoned", label: "Брошены", count: count("abandoned") },
+            ]} />
+            <FindField label="Имя, номер или раздел" value={query} onChange={setQuery} />
           </div>
+          {rows.length === 0 ? (
+            <SearchFallback title="Нет подходящих анкет" count={term ? matches.length : 0}
+              widen={() => setCut("all")} reset={() => { setCut("all"); setQuery(""); }} />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table team-sticky-first">
+                <thead>
+                  <tr>
+                    <th scope="col">Имя</th>
+                    <th scope="col">Заполнено</th>
+                    <th scope="col">Раздел</th>
+                    <th scope="col">Начала</th>
+                    <th scope="col">Обновлено</th>
+                    <th scope="col">Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((item) => (
+                    <tr key={item.ref} className="team-row-link" onClick={(event) => open(event, item.ref)}>
+                      <td>
+                        <Link to={`/team/applications/${item.ref}`} className="hub-person team-link font-medium">
+                          <Initials name={item.name || "?"} />
+                          {item.name ?? "Без имени"}
+                        </Link>
+                      </td>
+                      <td><FillingProgress item={item} /></td>
+                      <td className="team-text-cell">{item.section ?? <span className="team-muted">—</span>}</td>
+                      <td className="muted whitespace-nowrap">{formatDateTime(item.startedAt, { yearUnlessCurrent: true })}</td>
+                      <td className="muted whitespace-nowrap" title={formatDateTime(item.updatedAt)}>{formatMomentAgo(item.updatedAt, now)}</td>
+                      <td className="status-col"><StatusBadge status={applicationStatusWord(item)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       )}
       <Disclosure>

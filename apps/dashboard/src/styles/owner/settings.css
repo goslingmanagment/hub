@@ -58,8 +58,8 @@
   .connect-page form.connect-column, .connect-pending .connect-steps-column {
     display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-content: start; max-width: none; gap: 18px;
   }
-  .connect-column > :nth-child(n+3), .connect-pending .connect-cancel,
-  .connect-pending .login-card:has(.connect-account) { grid-column: 1/-1; }
+  .connect-column > :nth-child(n+3),
+  .connect-pending .connect-cancel { grid-column: 1/-1; }
   .connect-pending .login-card:has([data-step-state=current]) { grid-column: 1/-1; grid-row: 1; }
 }
 @media (max-width: 880px) {
@@ -89,11 +89,10 @@
   .pc-account .account-looks .kv { grid-template-columns: 86px minmax(0, 1fr); }
   .hub-account-nav { gap: 15px; }
   .hub-account-nav .ui-tab { font-size: 13px; }
-  .hub-change-nav a:last-child { margin: 0; }
   .login-explanation { padding: 18px 4px; }
 }
 .hub-account-nav { margin-block: -6px 18px; }
-.pc-account .summary-collection-compact .summary-collection { padding: 14px var(--hub-pad); }
+.pc-account .summary-collection { padding: 14px var(--hub-pad); }
 .hub-model .status-col .settings-second { white-space: normal; }
 .connect-pending .login-wide { width: auto; min-width: 180px; align-self: flex-start; }
 @media (max-width: 1023px) {
@@ -180,7 +179,6 @@
   .hub-feature-line .hub-glyph { display: none; }
   .hub-feature-mode a { padding: 8px; font-size: 13px; }
   .hub-feature-now .kv { grid-template-columns: minmax(0,1fr); gap: 4px; }
-  .hub-feature-now dt:not(:first-child) { margin-top: 12px; }
   .hub-notifications .settings-switch-row { flex-wrap: wrap; }
 }
 .hub-platform-choice.select { width: auto; min-width: 154px; }

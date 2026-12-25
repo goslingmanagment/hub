@@ -1,5 +1,5 @@
 import { demoError, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
-import { demoPage, type DemoPage } from "../world.ts";
+import type { DemoPage } from "../world.ts";
 import { ofPageById } from "./publish-of-common.ts";
 import {
   exportInventory,
@@ -12,11 +12,10 @@ import {
   ofapiMedia,
   profileVisitors,
 } from "./publish-of-ofapi.ts";
-import { demoPublications } from "./publish-of-publications.ts";
 import { ofapiVaultLists } from "./publish-of-vault-lists.ts";
 
-/** Demo answers of this area's screens (see demo/core.ts): «Публикации» and
- *  OnlyFans through the vendor (links, media, exports, actions). */
+/** Demo answers of this area's screens (see demo/core.ts): OnlyFans through
+ *  the vendor (links, media, exports, actions). */
 
 /** The OnlyFans page of `?pageId=`, or the 404 a page without a vendor account answers. */
 function mappedPage(request: DemoRequest): DemoPage | DemoReply {
@@ -28,27 +27,6 @@ function isPage(value: DemoPage | DemoReply): value is DemoPage {
 }
 
 export const publishOfHandlers: DemoHandlers = {
-  adminPublicationList: (request) => {
-    const pageLabel = queryString(request, "pageLabel");
-    if (pageLabel !== undefined && demoPage(pageLabel) === undefined) {
-      return demoError(404, "Not Found", `Page ${pageLabel} not found`);
-    }
-    const status = queryString(request, "status");
-    const from = queryString(request, "from");
-    const to = queryString(request, "to");
-    const limit = Math.min(1000, Math.max(1, queryNumber(request, "limit", 500)));
-    const fromMs = from === undefined ? null : Date.parse(from);
-    const toMs = to === undefined ? null : Date.parse(to);
-    const publications = demoPublications(request.now)
-      .map((item) => item.publication)
-      .filter((item) => pageLabel === undefined || item.pageLabel === pageLabel)
-      .filter((item) => status === undefined || item.status === status)
-      .filter((item) => fromMs === null || Date.parse(item.publishAt) >= fromMs)
-      .filter((item) => toMs === null || Date.parse(item.publishAt) < toMs)
-      .slice(0, limit);
-    return { publications };
-  },
-
   ofLinksGet: (request) => {
     const raw = queryString(request, "pageId");
     if (raw === undefined) return ofLinks(request.now, undefined);

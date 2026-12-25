@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, Navigate, useSearchParams } from "react-router";
 import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
@@ -93,7 +92,7 @@ export function LoginPage() {
     <div className="entry-screen">
       <EntryBrand workboard={isChatterSite()} />
       <div className="entry-card">
-        {isHubBeta && <h2 className="dialog-title">Вход в аккаунт</h2>}
+        <h2 className="dialog-title">Вход в аккаунт</h2>
         {authQuery.isError && !(authQuery.error instanceof KernelApiError && authQuery.error.status === 401) && <p role="alert" className="notice notice-warning mb-4">Не удалось проверить текущую сессию. Можно повторить вход.</p>}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-busy={login.isPending}>
           <div className="flex flex-col gap-2">

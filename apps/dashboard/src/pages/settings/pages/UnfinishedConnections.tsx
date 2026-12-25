@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { ChevronDown, Unplug } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -36,9 +35,13 @@ export function UnfinishedConnections() {
   const draftItems = drafts.data?.drafts ?? [];
   const failed = (profiles.isError && !profiles.data) || (drafts.isError && !drafts.data);
   if (!failed && profileItems.length === 0 && draftItems.length === 0) return null;
-
-  const content = (
-    <>
+  return (
+    <details className="card hub-proposals catalog-connections" open={failed || undefined}>
+      <summary>
+        <Unplug size={17} aria-hidden /> Незавершённые подключения
+        {profiles.data && drafts.data && <span className="hub-count">{profileItems.length + draftItems.length}</span>}
+        <ChevronDown size={17} aria-hidden />
+      </summary>
       {failed && (
         <div className="card-body">
           <Notice
@@ -99,28 +102,6 @@ export function UnfinishedConnections() {
         </div>
       )}
       {deleting !== null && <DeleteDraftConfirm name={deleting} onClose={() => setDeleting(null)} />}
-    </>
-  );
-
-  if (!isHubBeta) return (
-    <section className="card" aria-labelledby="unfinished-connections-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="unfinished-connections-title" className="card-title">Незавершённые подключения</h2>
-          <p className="card-description">Страницы Fansly, которые начали подключать и не закончили.</p>
-        </div>
-      </div>
-      {content}
-    </section>
-  );
-  return (
-    <details className="card hub-proposals catalog-connections" open={failed || undefined}>
-      <summary>
-        <Unplug size={17} aria-hidden /> Незавершённые подключения
-        {profiles.data && drafts.data && <span className="hub-count">{profileItems.length + draftItems.length}</span>}
-        <ChevronDown size={17} aria-hidden />
-      </summary>
-      {content}
     </details>
   );
 }

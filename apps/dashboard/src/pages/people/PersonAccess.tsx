@@ -38,32 +38,19 @@ import { whenWords } from "@agency_hub_core/ui/people/when";
 import "./access.css";
 
 /**
- * One login's access in Hub «Люди» (it was Workboard's «Доступ»): on the card's «Входы и устройства» the sign-in links,
- * devices, the AI limit and ending the access (`part: "logins"`), on «Доступ к страницам» the pages (`part: "pages"`).
- *
- * One person's access (spec §4.4 «Доступ», §4.8): pages, sign-in links,
- * devices, the AI limit for reading, switching off — today's staff card
- * (apps/dashboard/src/pages/team/people/PersonPage.tsx), adapted to the
- * person's state: a pending invite offers «Отменить приглашение», a disabled
- * person «Восстановить доступ», the owner cannot be switched off. Every write is
- * the console's request with the console's words; questions are only added —
- * removing a page, ending a device's sign-in, a password reset link, revoking a
- * link — and deleting the account (the owner's stop list) sits at the very
- * bottom, folded, behind typing the login. Shown by «Люди» in the «Доступ» tab
- * of a person's card and by «Доступ» in its side panel. The owner's only: Hub
- * refuses everyone else, and the panel says so itself for a team lead.
+ * One login's access: on the card's «Входы и устройства» the sign-in links, devices, the AI limit and ending the access
+ * (`part: "logins"`), on «Доступ к страницам» the pages (`part: "pages"`). A pending invite offers «Отменить
+ * приглашение», a disabled person «Восстановить доступ», the owner cannot be switched off; deleting the account sits at
+ * the very bottom, folded, behind typing the login. The owner's only: Hub refuses everyone else.
  */
 
 export interface PersonAccessProps {
   userId: number;
-  variant: "page" | "drawer";
   /** Which tab of the card: the login's sign-in and devices, or its pages. */
   part: "logins" | "pages";
   onChanged?: () => void;
   /** After the account is deleted: leave wherever the panel was. */
   onDeleted?: () => void;
-  /** The side panel beside the matrix: close it and light the person's row there, where the pages are ticked (Д-н1). */
-  onEditInMatrix?: () => void;
 }
 
 type Asking =
@@ -75,42 +62,31 @@ type Asking =
 
 const WORKS: ReadonlySet<string> = new Set(["chatter", "team_lead", "content_manager"]);
 
-function Block({ title, aside, children, variant }: { title: ReactNode; aside?: ReactNode; children: ReactNode; variant: "page" | "drawer" }) {
-  if (variant === "page") return <Card title={title} actions={aside}><div className="access-block__body">{children}</div></Card>;
-  return (
-    <section className="access-block">
-      <header className="access-block__head">
-        <h3 className="access-block__title">{title}</h3>
-        {aside}
-      </header>
-      {children}
-    </section>
-  );
+function Block({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return <Card title={title} actions={aside}><div className="access-block__body">{children}</div></Card>;
 }
 
-export function PersonAccess({ userId, variant, part, onChanged, onDeleted, onEditInMatrix }: PersonAccessProps) {
+export function PersonAccess({ userId, part, onChanged, onDeleted }: PersonAccessProps) {
   const { meId } = useViewer();
   const users = useAccessUsers();
   const user = users.data?.find((one) => one.id === userId && !one.deletedAt) ?? null;
   if (!users.data) {
     return users.isError
-      ? <ErrorState onRetry={() => void users.refetch()} retrying={users.isFetching} compact={variant === "drawer"} />
+      ? <ErrorState onRetry={() => void users.refetch()} retrying={users.isFetching} />
       : <div className="access-panel"><SkeletonText lines={6} /></div>;
   }
   if (!user) {
-    return <EmptyState title="Сотрудник больше недоступен" compact={variant === "drawer"}>Этот аккаунт удалён или больше не доступен.</EmptyState>;
+    return <EmptyState title="Сотрудник больше недоступен">Этот аккаунт удалён или больше не доступен.</EmptyState>;
   }
-  return <PersonAccessBody key={user.id} user={user} variant={variant} part={part} meId={meId} onChanged={onChanged} onDeleted={onDeleted} onEditInMatrix={onEditInMatrix} />;
+  return <PersonAccessBody key={user.id} user={user} part={part} meId={meId} onChanged={onChanged} onDeleted={onDeleted} />;
 }
 
-function PersonAccessBody({ user, variant, part, meId, onChanged, onDeleted, onEditInMatrix }: {
+function PersonAccessBody({ user, part, meId, onChanged, onDeleted }: {
   user: AdminUser;
-  variant: "page" | "drawer";
   part: "logins" | "pages";
   meId: number | null;
   onChanged: (() => void) | undefined;
   onDeleted: (() => void) | undefined;
-  onEditInMatrix: (() => void) | undefined;
 }) {
   const status = teamStatus(user);
   const owner = user.role === "owner";
@@ -123,7 +99,7 @@ function PersonAccessBody({ user, variant, part, meId, onChanged, onDeleted, onE
 
   const ask = (next: Asking) => setAsking(next);
 
-  // The state first, its one way on under the words (a side panel is too narrow for a button beside them).
+  // The state first, its one way on under the words.
   const notice = status === "disabled" && user.disabledAt ? (
     <Notice
       tone="off"
@@ -149,39 +125,33 @@ function PersonAccessBody({ user, variant, part, meId, onChanged, onDeleted, onE
     </Notice>
   ) : null;
 
-  const pages = <PagesBlock user={user} variant={variant} pageAccess={pageAccess} onEditInMatrix={onEditInMatrix} />;
-  const links = <LinksBlock user={user} variant={variant} onAsk={ask} />;
+  const links = <LinksBlock user={user} onAsk={ask} />;
   // Nothing to show for someone who never signed in or is switched off: their devices and AI limit stay out of the way.
-  const devices = status === "invited" ? null : <DevicesBlock user={user} variant={variant} onAsk={ask} />;
-  const limit = status === "active" ? <AiLimitBlock userId={user.id} variant={variant} /> : null;
-  const end = <EndBlock user={user} variant={variant} canDelete={canDelete} busy={createLink.isPending} onAsk={ask} />;
+  const devices = status === "invited" ? null : <DevicesBlock user={user} onAsk={ask} />;
+  const limit = status === "active" ? <AiLimitBlock userId={user.id} /> : null;
+  const end = <EndBlock user={user} canDelete={canDelete} busy={createLink.isPending} onAsk={ask} />;
   // On the tab, a short «Аккаунт» (only «Удалить навсегда» left: invited, disabled) fills a column's foot instead of a
   // full-width card for one fold; the active person's «Закрыть доступ» stays across, under everything.
   const shortEnd = status !== "active" && user.role !== "owner";
 
   if (part === "pages") {
     return (
-      <div className="access-panel access-panel--page">
-        {pages}
+      <div className="access-panel">
+        <PagesBlock user={user} pageAccess={pageAccess} />
         {pageAccess.dialog}
       </div>
     );
   }
 
   return (
-    <div className={variant === "page" ? "access-panel access-panel--page" : "access-panel"}>
+    <div className="access-panel">
       {notice}
-      {variant === "page" ? (
-        <div className="access-panel__grid">
-          <div className="access-panel__col">{links}{limit}{shortEnd && status === "disabled" && end}</div>
-          <div className="access-panel__col">{devices}{shortEnd && status !== "disabled" && end}</div>
-        </div>
-      ) : (
-        <>{pages}{links}{devices}{limit}</>
-      )}
-      {(variant === "drawer" || !shortEnd) && end}
+      <div className="access-panel__grid">
+        <div className="access-panel__col">{links}{limit}{shortEnd && status === "disabled" && end}</div>
+        <div className="access-panel__col">{devices}{shortEnd && status !== "disabled" && end}</div>
+      </div>
+      {!shortEnd && end}
 
-      {pageAccess.dialog}
       {asking && (
         <Question
           asking={asking}
@@ -212,12 +182,7 @@ function PersonAccessBody({ user, variant, part, meId, onChanged, onDeleted, onE
 
 // ── pages ────────────────────────────────────────────────────────────────────
 
-function PagesBlock({ user, variant, pageAccess, onEditInMatrix }: {
-  user: AdminUser;
-  variant: "page" | "drawer";
-  pageAccess: ReturnType<typeof usePageAccess>;
-  onEditInMatrix: (() => void) | undefined;
-}) {
+function PagesBlock({ user, pageAccess }: { user: AdminUser; pageAccess: ReturnType<typeof usePageAccess> }) {
   const all = useAccessPages();
   const assigned = new Set(user.assignedPages.map((page) => page.label));
   const count = user.assignedPages.length;
@@ -225,40 +190,28 @@ function PagesBlock({ user, variant, pageAccess, onEditInMatrix }: {
   if (user.role === "owner") {
     // Hub gives the owner no page filter: ticks would change nothing (D11).
     return (
-      <Block title="Страницы" variant={variant}>
+      <Block title="Страницы">
         <p className="access-text">Владелец видит все страницы, назначать их не нужно.</p>
       </Block>
     );
   }
   if (user.disabledAt) {
     return (
-      <Block title="Сохранённые страницы" variant={variant}>
+      <Block title="Сохранённые страницы">
         <p className="access-text">После восстановления доступа сотрудник снова сможет работать с этими страницами.</p>
         {count === 0 ? <p className="access-hint">Страниц пока нет.</p> : <PageLabels labels={user.assignedPages.map((page) => page.label)} max={6} className="access-pages-line" />}
       </Block>
     );
   }
-  if (variant === "drawer") {
-    // Beside the matrix the person's row is already in view: one line here, the ticks stay in the matrix (Д6).
-    return (
-      <Block
-        title={title}
-        variant={variant}
-        aside={onEditInMatrix ? <button type="button" className="access-link access-link--button" onClick={onEditInMatrix}>Изменить в таблице</button> : undefined}
-      >
-        {count === 0 ? <p className="access-text">Ни одной страницы.</p> : <PageLabels labels={user.assignedPages.map((page) => page.label)} max={6} className="access-pages-line" />}
-      </Block>
-    );
-  }
   if (!all.data) {
     return (
-      <Block title={title} variant={variant}>
+      <Block title={title}>
         {all.isError ? <ErrorState compact title="Список страниц не пришёл" onRetry={() => void all.refetch()} retrying={all.isFetching} /> : <SkeletonText lines={4} />}
       </Block>
     );
   }
   return (
-    <Block title={title} variant={variant}>
+    <Block title={title}>
       <div className="access-pages">
         {pagesByModel(all.data).map((model) => {
           const picked = model.pages.filter((page) => assigned.has(page.label)).length;
@@ -296,7 +249,7 @@ function PagesBlock({ user, variant, pageAccess, onEditInMatrix }: {
 
 // ── links ────────────────────────────────────────────────────────────────────
 
-function LinksBlock({ user, variant, onAsk }: { user: AdminUser; variant: "page" | "drawer"; onAsk: (asking: Asking) => void }) {
+function LinksBlock({ user, onAsk }: { user: AdminUser; onAsk: (asking: Asking) => void }) {
   const links = useUserLinks(user.id);
   const status = teamStatus(user);
   const disabled = status === "disabled";
@@ -306,7 +259,6 @@ function LinksBlock({ user, variant, onAsk }: { user: AdminUser; variant: "page"
   return (
     <Block
       title="Вход по ссылке"
-      variant={variant}
       aside={!disabled && reset ? <Button size="sm" icon={KeyRound} onClick={() => onAsk({ kind: "newLink", linkKind: reset.kind })}>{reset.label}</Button> : undefined}
     >
       {links.isError && <Notice tone="warning">{links.data ? "История ссылок не обновилась" : "История ссылок недоступна"}</Notice>}
@@ -351,11 +303,11 @@ function LinksBlock({ user, variant, onAsk }: { user: AdminUser; variant: "page"
 
 // ── devices ──────────────────────────────────────────────────────────────────
 
-function DevicesBlock({ user, variant, onAsk }: { user: AdminUser; variant: "page" | "drawer"; onAsk: (asking: Asking) => void }) {
+function DevicesBlock({ user, onAsk }: { user: AdminUser; onAsk: (asking: Asking) => void }) {
   const devices = useUserDevices(user.id);
   const { active, history } = splitDevices(devices.data ?? []);
   return (
-    <Block title={<>Устройства <span className="access-count">{active.length}</span></>} variant={variant}>
+    <Block title={<>Устройства <span className="access-count">{active.length}</span></>}>
       {devices.isError && <Notice tone="warning">{devices.data ? "Список устройств не обновился" : "Список устройств недоступен"}</Notice>}
       {devices.isLoading && !devices.data && <SkeletonText lines={2} />}
       {devices.data && active.length === 0 && <p className="access-text">Сейчас ни одного входа.</p>}
@@ -398,10 +350,10 @@ function DevicesBlock({ user, variant, onAsk }: { user: AdminUser; variant: "pag
 
 // ── the AI limit, read only ──────────────────────────────────────────────────
 
-function AiLimitBlock({ userId, variant }: { userId: number; variant: "page" | "drawer" }) {
+function AiLimitBlock({ userId }: { userId: number }) {
   const limit = useAiLimit(userId);
   return (
-    <Block title="Лимит ИИ на день" variant={variant} aside={<Link className="access-link" to="/settings/ai/limits">Изменить в настройках</Link>}>
+    <Block title="Лимит ИИ на день" aside={<Link className="access-link" to="/settings/ai/limits">Изменить в настройках</Link>}>
       {limit.isLoading && !limit.data ? <SkeletonText lines={1} /> : !limit.data ? (
         <ErrorState compact onRetry={() => void limit.refetch()} retrying={limit.isFetching} />
       ) : !limit.data.row ? (
@@ -417,7 +369,7 @@ function AiLimitBlock({ userId, variant }: { userId: number; variant: "page" | "
 
 // ── switching off ────────────────────────────────────────────────────────────
 
-function EndBlock({ user, variant, canDelete, busy, onAsk }: { user: AdminUser; variant: "page" | "drawer"; canDelete: boolean; busy: boolean; onAsk: (asking: Asking) => void }) {
+function EndBlock({ user, canDelete, busy, onAsk }: { user: AdminUser; canDelete: boolean; busy: boolean; onAsk: (asking: Asking) => void }) {
   const status = teamStatus(user);
   const owner = user.role === "owner";
   const disabled = status === "disabled";
@@ -438,7 +390,7 @@ function EndBlock({ user, variant, canDelete, busy, onAsk }: { user: AdminUser; 
   // An invite or a switched-off person keeps only «Удалить навсегда» here: without it, no block at all.
   if (!owner && status !== "active" && !canDelete) return null;
   return (
-    <Block title={disabled || status === "invited" ? "Аккаунт" : "Закрыть доступ"} variant={variant}>
+    <Block title={disabled || status === "invited" ? "Аккаунт" : "Закрыть доступ"}>
       {owner && (
         <p className="access-text">
           Владельца нельзя деактивировать и нельзя завершить все его входы: иначе консоль осталась бы без хозяина. Пароль владелец меняет сам.

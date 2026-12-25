@@ -1,5 +1,3 @@
-import { isHubBeta, routerPath } from "./hubEdition.js";
-
 /** Preserve the report and its filtered list while exploring a traffic
  * source or link. Direct URLs and other sections always start fresh. */
 const base = "/traffic/sources";
@@ -16,9 +14,8 @@ export function scopedTraffic(path: string, label?: string | null) {
 }
 
 export function trafficBackLink(path: string) {
-  if (!isHubBeta || path !== base) return path;
-  const { search } = window.location;
-  const pathname = routerPath(window.location.pathname);
+  if (path !== base) return path;
+  const { pathname, search } = window.location;
   if (pathname === base) return path + search;
   if (pathname !== "/traffic" && !pathname.startsWith("/traffic/")) return path;
   const query = new URLSearchParams(search);

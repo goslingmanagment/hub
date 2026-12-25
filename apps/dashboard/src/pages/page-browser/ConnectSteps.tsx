@@ -1,5 +1,4 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { Circle, CircleDot, Check } from "lucide-react";
+import { Check } from "lucide-react";
 
 export type ConnectStepState = "done" | "current" | "locked";
 
@@ -10,21 +9,6 @@ const STEPS = ["Прокси", "Браузер на сервере", "Выход
  * check for a done one, a number for the current one and quiet future steps.
  */
 export function ConnectSteps({ states }: { states: readonly ConnectStepState[] }) {
-  if (!isHubBeta) return (
-    <ol className="connect-steps" aria-label="Шаги подключения">
-      {STEPS.map((label, index) => {
-        const state = states[index] ?? "locked";
-        const Icon = state === "done" ? Check : state === "current" ? CircleDot : Circle;
-        return (
-          <li key={label} className={`connect-step connect-step-${state}`} aria-current={state === "current" ? "step" : undefined}>
-            <Icon size={16} aria-hidden="true" />
-            <span>{index + 1}. {label}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-
   return (
     <ol className="connect-steps" aria-label="Шаги подключения">
       {STEPS.map((label, index) => {

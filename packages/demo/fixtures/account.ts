@@ -4,7 +4,6 @@ import { between, demoError, hashString, intBetween, iso, queryString, rng, type
 import { demoUserByRole } from "../world.ts";
 import { addDays, chatterWorld, dayRange, DAY_MS, MINUTE_MS, type DemoChatterWorld } from "./account-model.ts";
 import { accountPay } from "./account-pay.ts";
-import { accountReports } from "./account-shift-reports.ts";
 
 // Demo answers of this area's screens (see demo/core.ts): the cabinet at
 // /account — «Отчёт смены» (the ledger's reports, account-reports.ts), «Профиль» (devices,
@@ -182,7 +181,6 @@ export const accountHandlers: DemoHandlers = {
     if ("state" in answer && answer.state === "active") return { username: answer.username };
     return demoError(409, "Conflict", "Ссылка уже не действует");
   },
-  accountReports,
   accountPay,
   authListDevices: devices,
   authMyUsage: usage,

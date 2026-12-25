@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import type { OverviewRevenueResponse, PlatformRevenueWindow } from "@agency_hub_core/contracts";
 import { reportableTransactionTypes } from "@agency_hub_core/shared";
@@ -65,7 +64,7 @@ export function FreeAudienceLink({ page, backTo, ofapi }: { page: PageRow; backT
 }
 
 /** «Сейчас: 42 платных · 9 744 бесплатных», each a link to its list. */
-export function AudienceNow({ page, backTo, ofapi }: { page: PageRow; backTo: string; ofapi: OfapiStatus }) {
+function AudienceNow({ page, backTo, ofapi }: { page: PageRow; backTo: string; ofapi: OfapiStatus }) {
   const paid = page.catalog?.paidSubscriberCount;
   const free = page.catalog?.freeAudienceCount;
   const fansly = page.catalog?.platform === "fansly";
@@ -164,8 +163,8 @@ export function PageKinds({ page, period, windowAt, windows, backTo, total }: {
   }
   // Today's list should not be padded with yesterday's categories.
   // A real zero (e.g. a sale and its reversal) still links to its operations.
-  const rows = incomeKindRows(!isHubBeta || compare ? query.data : { breakdown: query.data.breakdown });
-  if (rows.length === 0 && !total) return <p className="row-detail-note">{isHubBeta ? "За этот период нет дохода по видам." : "За этот период операций нет."}</p>;
+  const rows = incomeKindRows(compare ? query.data : { breakdown: query.data.breakdown });
+  if (rows.length === 0 && !total) return <p className="row-detail-note">За этот период нет дохода по видам.</p>;
   return (
     <div className={query.isFetching ? "is-refreshing" : undefined}>
       {query.isError && (
@@ -225,7 +224,7 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
               </p>
             )}
           </div>
-          {isHubBeta && active && <div className="home-small-audience"><AudienceNow page={page} backTo={backTo} ofapi={ofapi} /></div>}
+          {active && <div className="home-small-audience"><AudienceNow page={page} backTo={backTo} ofapi={ofapi} /></div>}
           <div className="row-detail-table">
             <PageKinds page={page} period={period} windowAt={windowAt} windows={windows} backTo={backTo} />
           </div>
@@ -236,7 +235,7 @@ export function PageSources({ page, period, windowAt, windows, backTo, isOwner, 
                   Только эта страница
                 </Link>
               )}
-              {isHubBeta && active && isOwner && (platform === "fansly" || platform === "onlyfans") && (
+              {active && isOwner && (platform === "fansly" || platform === "onlyfans") && (
                 <Link id={`source-traffic-${page.pageId}`} className="btn btn-sm" to={scopedTraffic("/traffic/sources", page.pageLabel)}>
                   Трафик страницы
                 </Link>

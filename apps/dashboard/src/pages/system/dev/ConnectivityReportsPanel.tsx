@@ -1,19 +1,18 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import type { AdminConnectivityReportsQuery, ConnectivityReportHead } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE, toBusinessDate, userRoles } from "@agency_hub_core/shared";
 import { roleLabel } from "@agency_hub_core/ui/account";
-import { useCallback, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
-import { PeriodControl } from "@/components/layout/PeriodControl";
-import { Segmented } from "@/components/ui/Segmented";
+import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useConnectivityReports } from "@/api/queries";
+import { PeriodControl } from "@/components/layout/PeriodControl";
 import { useScreenPeriod } from "@/components/layout/useScreenPeriod";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Segmented } from "@/components/ui/Segmented";
 import { formatCount, formatDayRange } from "@/lib/format";
 import { clientHealthRange, type ClientHealthPeriod } from "@/pages/dev/clientHealthView";
 import { freshOf, WhenCell } from "../shared.js";
@@ -79,7 +78,7 @@ function ReportRow({ head, onOpen }: { head: ConnectivityReportHead; onOpen: () 
         <span className="block">{head.verdictTitle}</span>
         <span className="cell-second">{suiteWord(head.suite)} · <code className="sys-code">{head.verdictCode}</code></span>
       </td>
-      <td className="whitespace-nowrap">{isHubBeta && <span className="hub-duration">Длилось </span>}{lastedWord(head)}</td>
+      <td className="whitespace-nowrap"><span className="hub-duration">Длилось </span>{lastedWord(head)}</td>
       <td>
         <span className="block whitespace-nowrap">{SOURCE_WORDS[head.source]}</span>
         <span className="cell-second whitespace-nowrap">{PLATFORM_WORDS[head.platform]} · {head.clientVersion}</span>
@@ -93,10 +92,6 @@ function ReportRow({ head, onOpen }: { head: ConnectivityReportHead; onOpen: () 
  * the tickets of ChatGoose Doctor. Named, unlike «Расширение: замеры»: the owner alone opens it.
  */
 export function ConnectivityReportsPanel() {
-  return isHubBeta ? <Diagnostics /> : <Reports />;
-}
-
-function Diagnostics() {
   const location = useLocation();
   const navigate = useNavigate();
   const [search] = useSearchParams();
@@ -171,35 +166,8 @@ function Reports() {
   const subjectChosen = chosenWho.subject;
   const receiptId = search.get("report");
 
-  const problemFilter = (
-    <label className="fan-check">
-      <input type="checkbox" checked={problemsOnly} onChange={(event) => filter("problems")(event.target.checked ? "1" : "")} />
-      Только проблемы
-    </label>
-  );
-  const extraFilters = (
-    <>
-      <Select label="Программа" value={source ?? ""} onChange={filter("source")}>
-        <option value="">{isHubBeta ? "Все программы" : "Любая программа"}</option>
-        {Object.entries(SOURCE_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </Select>
-      <Select label="Система компьютера" value={platform ?? ""} onChange={filter("platform")}>
-        <option value="">Любая система</option>
-        {Object.entries(PLATFORM_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </Select>
-      <Select label="Набор проверок" value={suite ?? ""} onChange={filter("suite")}>
-        <option value="">Все проверки</option>
-        {withChosen(data?.facets.suites ?? [], suite).map((value) => <option key={value} value={value}>{suiteWord(value)}</option>)}
-      </Select>
-      <Select label="Вывод" value={verdict ?? ""} onChange={filter("verdict")}>
-        <option value="">Любой вывод</option>
-        {withChosen(data?.facets.verdicts ?? [], verdict).map((value) => <option key={value} value={value}>{value}</option>)}
-      </Select>
-    </>
-  );
-
   return (
-    <div className={isHubBeta ? "stack" : "space-y-6 sys-screen"}>
+    <div className="stack">
       <PageHeader window={`${formatDayRange(range.from, range.to)}, дни по Москве`} fresh={freshOf(query)} />
 
       <div className="sys-connect-filters" role="group" aria-label="Какие отчёты показать">
@@ -216,18 +184,32 @@ function Reports() {
             </optgroup>
           )}
         </Select>
-        {isHubBeta ? (
-          <>
-            {problemFilter}
-            <button type="button" className="btn btn-sm" aria-controls="connectivity-more" aria-expanded={more} onClick={() => setMore(!more)}>
-              <SlidersHorizontal size={15} aria-hidden /> Фильтры{filters > 0 && <span className="hub-count">{filters}</span>}
-            </button>
-            {filtered && <button type="button" className="hub-drill" onClick={reset}>Сбросить</button>}
-            <div id="connectivity-more" hidden={!more}>{extraFilters}</div>
-          </>
-        ) : (
-          <>{extraFilters}{problemFilter}</>
-        )}
+        <label className="fan-check">
+          <input type="checkbox" checked={problemsOnly} onChange={(event) => filter("problems")(event.target.checked ? "1" : "")} />
+          Только проблемы
+        </label>
+        <button type="button" className="btn btn-sm" aria-controls="connectivity-more" aria-expanded={more} onClick={() => setMore(!more)}>
+          <SlidersHorizontal size={15} aria-hidden /> Фильтры{filters > 0 && <span className="hub-count">{filters}</span>}
+        </button>
+        {filtered && <button type="button" className="hub-drill" onClick={reset}>Сбросить</button>}
+        <div id="connectivity-more" hidden={!more}>
+          <Select label="Программа" value={source ?? ""} onChange={filter("source")}>
+            <option value="">Все программы</option>
+            {Object.entries(SOURCE_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+          <Select label="Система компьютера" value={platform ?? ""} onChange={filter("platform")}>
+            <option value="">Любая система</option>
+            {Object.entries(PLATFORM_WORDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+          <Select label="Набор проверок" value={suite ?? ""} onChange={filter("suite")}>
+            <option value="">Все проверки</option>
+            {withChosen(data?.facets.suites ?? [], suite).map((value) => <option key={value} value={value}>{suiteWord(value)}</option>)}
+          </Select>
+          <Select label="Вывод" value={verdict ?? ""} onChange={filter("verdict")}>
+            <option value="">Любой вывод</option>
+            {withChosen(data?.facets.verdicts ?? [], verdict).map((value) => <option key={value} value={value}>{value}</option>)}
+          </Select>
+        </div>
       </div>
 
       {data && query.isError && (
@@ -253,7 +235,7 @@ function Reports() {
           )
         ) : (
           <div className="table-wrap">
-            <table className={isHubBeta ? "data-table hub-connection-reports" : "data-table"}>
+            <table className="data-table hub-connection-reports">
               <thead>
                 <tr>
                   <th>Когда</th>
@@ -274,8 +256,7 @@ function Reports() {
         <p className="text-text-secondary">Показаны последние {formatCount(data.items.length)} из {formatCount(data.total)}. Остальные видны, если выбрать человека или меньше дней.</p>
       )}
 
-      {!isHubBeta && <DiagTicketsCard />}
-      {receiptId !== null && (!isHubBeta || location.hash === "#connectivity") && <ConnectivityReportDrawer receiptId={receiptId} onOpen={openReport} onClose={closeReport} />}
+      {receiptId !== null && location.hash === "#connectivity" && <ConnectivityReportDrawer receiptId={receiptId} onOpen={openReport} onClose={closeReport} />}
     </div>
   );
 }

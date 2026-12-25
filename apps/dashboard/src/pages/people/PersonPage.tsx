@@ -1,9 +1,8 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { Card, EmptyState, ErrorState, LinkButton, Skeleton, Tabs, toast } from "@agency_hub_core/ui";
-import { PersonMeta, PersonStateBadge } from "@agency_hub_core/ui/people/PersonMeta";
+import { PersonStateBadge } from "@agency_hub_core/ui/people/PersonMeta";
 import { SectionTabs } from "@/components/ui/SectionTabs";
 import { Initials } from "@/components/ui/Initials";
 import { PERSON_ROLE_WORD } from "@agency_hub_core/ui/people/words";
@@ -23,7 +22,7 @@ import "./people.css";
 
 /** The card's tabs (products plan §2.2): who the person is and what they may. Their work is Workboard «Команда». */
 const TAB_LABEL: Readonly<Record<HubPersonTab, string>> = {
-  person: isHubBeta ? "Профиль" : "Человек",
+  person: "Профиль",
   logins: "Входы и устройства",
   pages: "Доступ к страницам",
   teams: "Команды и права",
@@ -105,25 +104,13 @@ function PersonCard({ code, tab }: { code: string; tab: HubPersonTab }) {
         ) : undefined}
         fresh={owner.dataUpdatedAt ? { at: owner.dataUpdatedAt, onRefresh: refresh, refreshing: list.isFetching || owner.isFetching } : undefined}
       />
-      <div className={isHubBeta ? "hub-profile" : "hub-person"}>
-        {isHubBeta ? (
-          <>
-            {person ? <ProfileStrip person={person} /> : <Skeleton width={320} />}
-            <SectionTabs
-              label="Разделы карточки"
-              current={hubPersonPath(code, tab)}
-              items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item] }))}
-            />
-          </>
-        ) : (
-          <>
-            {person ? <PersonMeta person={person} /> : <Skeleton width={320} />}
-            <Tabs
-              label="Разделы карточки"
-              items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item], end: true }))}
-            />
-          </>
-        )}
+      <div className="hub-profile">
+        {person ? <ProfileStrip person={person} /> : <Skeleton width={320} />}
+        <SectionTabs
+          label="Разделы карточки"
+          current={hubPersonPath(code, tab)}
+          items={HUB_PERSON_TABS.map((item) => ({ to: hubPersonPath(code, item), label: TAB_LABEL[item] }))}
+        />
         {!person ? <Card><Skeleton height={240} /></Card> : (
           <>
             {tab === "person" && (
@@ -187,7 +174,7 @@ function WorkPagesNote({ person }: { person: RegistryPerson }) {
   return (
     <Card
       title={<>Рабочие страницы <span className="access-count">{person.workingPages.length}</span></>}
-      description={isHubBeta ? "Назначения меняются вместе с графиком в Workboard." : "Команды человека: модели его рабочих страниц. Меняют вместе с графиком в Workboard."}
+      description="Назначения меняются вместе с графиком в Workboard."
       actions={liveLogins(person).length > 0 || person.workingPages.length > 0 ? (
         <a className="access-link" href={workboardHere(teamPersonHref(person.code, "schedule"))}>
           График и условия <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
@@ -216,7 +203,7 @@ function TeamsTab({ person }: { person: RegistryPerson }) {
   return (
     <div className="registry-tab">
       <div className="people-grid">
-        <RightsBlock person={person} canEdit />
+        <RightsBlock person={person} />
       </div>
       <TeamRolesCard
         person={person}
@@ -285,13 +272,13 @@ function LoginCard({ userId, tab }: { userId: number; tab: "logins" | "pages" })
           </a>
         )}
       />
-      <div className={isHubBeta ? "hub-profile" : "hub-person"}>
+      <div className="hub-profile">
         <p className="people-note">Вход Hub, которого нет ни у кого в реестре людей.</p>
         <Tabs
           label="Разделы карточки"
           items={(["logins", "pages"] as const).map((item) => ({ to: hubPersonPath(userId, item), label: TAB_LABEL[item], end: true }))}
         />
-        <PersonAccess userId={userId} variant="page" part={tab} onChanged={() => void list.refetch()} onDeleted={() => void list.refetch()} />
+        <PersonAccess userId={userId} part={tab} onChanged={() => void list.refetch()} onDeleted={() => void list.refetch()} />
       </div>
     </>
   );

@@ -6,11 +6,10 @@ import type {
 
 import { kernel } from "./sdk.js";
 
-export function useAdminConnections(options: { enabled?: boolean } = {}) {
+export function useAdminConnections() {
   return useQuery({
     queryKey: ["admin", "connections"],
     queryFn: () => kernel.adminConnections(),
-    enabled: options.enabled ?? true,
   });
 }
 
@@ -88,12 +87,11 @@ export function useAdminSyncBlockReset() {
 
 /** The Fansly Sync Engine's status of every page (`/api/v1/sync/pages`,
  *  owner session): mode, owner, holds, socket, queue by why it waits. */
-export function useSyncEnginePages(options: { enabled?: boolean } = {}) {
+export function useSyncEnginePages() {
   return useQuery({
     queryKey: ["syncEngine", "pages"],
     queryFn: () => kernel.syncPages(),
     refetchInterval: 10_000,
-    enabled: options.enabled ?? true,
     meta: { suppressGlobalError: true },
   });
 }
@@ -102,14 +100,10 @@ export function useSyncEnginePages(options: { enabled?: boolean } = {}) {
  *  owner session): fans ready, reads made and left, the ETA and why each
  *  waits. A request moves one read at a time, so it is polled slower than the
  *  page status. */
-export function useSyncHistoryRequests(
-  query: Partial<Pick<SyncHistoryRequestsQuery, "pageLabel" | "state" | "limit">>,
-  options: { enabled?: boolean } = {},
-) {
+export function useSyncHistoryRequests(query: Partial<Pick<SyncHistoryRequestsQuery, "pageLabel" | "state" | "limit">>) {
   return useQuery({
     queryKey: ["syncEngine", "historyRequests", query.pageLabel ?? null, query.state ?? null, query.limit ?? null],
     queryFn: () => kernel.syncHistoryRequests({ query }),
     refetchInterval: 30_000,
-    enabled: options.enabled ?? true,
   });
 }

@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Link, useLocation, useParams } from "react-router";
 import { useAdminConfig } from "@/api/adminConfig";
 import { StatusPanel } from "@/components/shared/StatusPanel";
@@ -45,20 +44,7 @@ export function FeatureParamsPage() {
         fresh={query.data ? { at: query.data.generatedAt, onRefresh: () => void query.refetch(), refreshing: query.isFetching } : undefined}
       />
       <div className="stack">
-        {isHubBeta ? (
-          <section className="card card-body hub-feature-now" aria-label="Состояние функции">
-            <KeyValue rows={[
-              {
-                label: "Сейчас",
-                value: current && status
-                  ? <span className="settings-now"><StatusBadge status={status.word} /><span>{current.detail}</span></span>
-                  : null,
-              },
-              { label: "Если отключить", value: feature.consequence },
-            ]} />
-            <Link className="hub-drill" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
-          </section>
-        ) : (
+        <section className="card card-body hub-feature-now" aria-label="Состояние функции">
           <KeyValue rows={[
             {
               label: "Сейчас",
@@ -68,7 +54,8 @@ export function FeatureParamsPage() {
             },
             { label: "Если отключить", value: feature.consequence },
           ]} />
-        )}
+          <Link className="hub-drill" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
+        </section>
         <ConfigurationView
           hash={hash}
           feature={feature}

@@ -29,24 +29,16 @@ export function revenueComparisonRange(window: RevenueWindow | null): string | n
   return window?.comparisonFrom && window.comparisonTo ? formatWindowRange(window.comparisonFrom, window.comparisonTo) : null;
 }
 
-/** «21–27 окт.», the previous window. */
-export function revenuePreviousLabel(windows: readonly RevenueWindow[]): string | null {
-  return revenueComparisonRange(mainRevenueWindow(windows));
-}
-
 /**
  * The header's dates:
  * «28 окт. – 3 нояб., сравнение с 21–27 окт.»,
- * with a page «mia-1 · 28 окт. – 3 нояб., сравнение с 21–27 окт.»,
  * today «3 нояб.», all time «Вся сохранённая история».
  */
-export function revenueWindowLabel(input: { windows: readonly RevenueWindow[]; period: string; pageLabel?: string | null | undefined }): string {
-  const { windows, period, pageLabel } = input;
-  const prefix = pageLabel ? `${pageLabel} · ` : "";
+export function revenueWindowLabel({ windows, period }: { windows: readonly RevenueWindow[]; period: string }): string {
   const main = mainRevenueWindow(windows);
-  if (period === "all" || !main?.from || !main.to) return `${prefix}Вся сохранённая история`;
+  if (period === "all" || !main?.from || !main.to) return "Вся сохранённая история";
   const range = formatWindowRange(main.from, main.to);
-  if (period === "today") return `${prefix}${range}`;
+  if (period === "today") return range;
   const comparison = revenueComparisonRange(main);
-  return `${prefix}${range}${comparison ? `, сравнение с ${comparison}` : ""}`;
+  return `${range}${comparison ? `, сравнение с ${comparison}` : ""}`;
 }

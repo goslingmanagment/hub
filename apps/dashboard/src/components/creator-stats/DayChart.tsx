@@ -25,11 +25,11 @@ import {
   type ChartTooltipRenderProps,
   edgeAnchoredTick,
 } from "@/components/charts/ChartKit";
-import { countAxisLabel, durationAxisLabel } from "@/components/charts/format";
-import { durationTicks, evenTickIndices, linearTicks, niceStep } from "@/components/charts/scale";
+import { countAxisLabel } from "@/components/charts/format";
+import { evenTickIndices, linearTicks, niceStep } from "@/components/charts/scale";
 import { formatCount } from "@/lib/format";
 
-import { formatStatsDay, formatStatsHour, formatWatchTime, type DayPoint } from "./creator-stats-model.js";
+import { formatStatsDay, formatStatsHour, type DayPoint } from "./creator-stats-model.js";
 
 function dayLabel(value: unknown): string {
   return formatStatsDay(String(value));
@@ -76,7 +76,6 @@ function lineDot(rows: readonly DayPoint[], key: string, color: string, unfinish
 export function DayChart({
   rows,
   series,
-  unit = "count",
   hours = false,
   height = 260,
   fromZero = false,
@@ -85,7 +84,6 @@ export function DayChart({
 }: {
   rows: readonly DayPoint[];
   series: readonly ChartSeries[];
-  unit?: "count" | "duration";
   hours?: boolean;
   height?: number;
   /** Lines of counts that are not levels start at zero. */
@@ -99,10 +97,9 @@ export function DayChart({
   const keys = series.map((entry) => entry.key);
   const values = rows.flatMap((row) => keys.map((key) => row[key]).filter((value): value is number => typeof value === "number"));
   const yScale = fromZero
-    ? unit === "duration" ? durationTicks(Math.max(0, ...values)) : linearTicks(0, Math.max(0, ...values), { integer: true })
+    ? linearTicks(0, Math.max(0, ...values), { integer: true })
     : levelTicks(values);
   const xTicks = evenTickIndices(rows.length, budget).map((index) => rows[index]!.bucketStart);
-  const formatValue = unit === "duration" ? formatWatchTime : (value: number) => formatCount(value);
   const formatX = hours ? hourLabel : dayLabel;
 
   return (
@@ -116,7 +113,7 @@ export function DayChart({
             {...yAxisProps}
             domain={yScale.domain}
             ticks={yScale.ticks}
-            tickFormatter={unit === "duration" ? durationAxisLabel : countAxisLabel}
+            tickFormatter={countAxisLabel}
           />
           <Tooltip
             cursor={lineCursor}
@@ -124,7 +121,7 @@ export function DayChart({
             isAnimationActive={false}
             wrapperStyle={{ zIndex: 20 }}
             content={(props: ChartTooltipRenderProps) => (
-              <ChartTooltipCard {...props} series={series} formatValue={formatValue} formatLabel={formatX} note={note} />
+              <ChartTooltipCard {...props} series={series} formatValue={formatCount} formatLabel={formatX} note={note} />
             )}
           />
           {series.map((entry) => (

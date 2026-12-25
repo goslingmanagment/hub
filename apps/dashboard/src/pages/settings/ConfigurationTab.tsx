@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isHubBeta } from "@/lib/hubEdition";
 import type { ReactNode } from "react";
 import { Search, RefreshCw, X } from "lucide-react";
 import { Link, useInRouterContext, useLocation, useParams } from "react-router";
@@ -14,7 +13,6 @@ import { CONFIG_MODE_CHOICES, humanConfigValue } from "./configurationChoices.js
 
 import { ConfigEditor, BooleanConfigEditor, liveEditorKind } from "./ConfigurationEditors.js";
 import { CONFIG_FILTERS, CONFIG_SUBSYSTEM_LABELS, configRiskBadges, configSubsystemOrder, matchesConfigFilter, matchesConfigSearch, runningDiffersFromDefault, type ConfigFilter } from "./configurationView.js";
-export { resolveBooleanToggle } from "./ConfigurationEditors.js";
 
 function formatScalar(value: string | number | boolean | null): string {
   if (value === null) return "—";
@@ -33,20 +31,8 @@ function settingTitle(item: ConfigItem): string {
 const ROLE_LABELS: Record<string, string> = { api: "Интерфейс", worker: "Обработка данных", scheduler: "Расписание", sync: "Сбор данных" };
 
 /** `tone` is a ui.css badge modifier ("badge-warning", …) or "" for neutral. */
-function Badge({
-  tone,
-  title,
-  children,
-}: {
-  tone: string;
-  title?: string;
-  children: ReactNode;
-}) {
-  return (
-    <span title={title} className={`badge ${tone}`}>
-      {children}
-    </span>
-  );
+function Badge({ tone, children }: { tone: string; children: ReactNode }) {
+  return <span className={`badge ${tone}`}>{children}</span>;
 }
 
 const ROLE_STATUS_RU: Record<string, string> = {
@@ -255,9 +241,8 @@ export function ConfigurationTab() {
 }
 
 function RoutedConfiguration() {
-  const { hash, search, state } = useLocation();
+  const { hash, state } = useLocation();
   const { featureId } = useParams<{ featureId?: string }>();
-  const params = new URLSearchParams(search);
   const feature = findHubFeature(featureId) ?? null;
   // Scope is a filter on this form. Remounting it would discard reviewed drafts
   // and the write receipts that its editors retain until a successful readback.
@@ -267,7 +252,7 @@ function RoutedConfiguration() {
       feature={feature}
       navigationState={state}
       allSettingsHref="/system/dev#config"
-      {...(feature ? { featureBackTo: featureReturnHref(feature, params) } : {})}
+      {...(feature ? { featureBackTo: featureReturnHref(feature) } : {})}
     />
   );
 }
@@ -389,7 +374,7 @@ export function ConfigurationView({ hash, feature = null, featureBackTo, allSett
           {". Часть Hub давно не выходила на связь, её значения пока нельзя подтвердить."}
         </div>
       )}
-      {isHubBeta && !feature && <div ref={filtersStart} className="hub-config-start" aria-hidden />}
+      {!feature && <div ref={filtersStart} className="hub-config-start" aria-hidden />}
       <div className={feature ? "space-y-3" : "space-y-3 hub-config-filters"} hidden={feature !== null && !scopeExpanded}
         onChangeCapture={() => {
           const top = filtersStart.current;

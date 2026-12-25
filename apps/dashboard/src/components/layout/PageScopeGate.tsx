@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { FindField } from "@/components/ui/FindField";
@@ -34,7 +33,7 @@ function freeSubscriptions(row: { platform: string; subscriberCount: Metric; pai
  * else's list, but the pages with their numbers. A click on a row is a choice by
  * hand: the page goes into the filter and the address.
  */
-function DirectoryPagePicker() {
+function PagePicker() {
   const filter = usePageFilter();
   const { pages } = useDashboardShell();
   const overview = useOverview();
@@ -96,64 +95,6 @@ function DirectoryPagePicker() {
     </section>
   );
 }
-
-function ClassicPagePicker() {
-  const filter = usePageFilter();
-  const { pages } = useDashboardShell();
-  const overview = useOverview();
-  const { data: auth } = useAuthMe();
-  const ofapi = useOfapiStatus(auth?.user.role ?? "team_lead");
-  const offered = pages.filter((page) => !filter.screen?.platforms || filter.screen.platforms.includes(page.platform));
-
-  if (offered.length === 0) return <StatusPanel title="Нет подходящих страниц" description={filter.screen?.platformsNote} />;
-  if (overview.isLoading) return <TableSkeleton rows={Math.min(offered.length, 8)} columns={5} />;
-
-  const numbers = new Map((overview.data?.pages ?? []).map((page) => [page.label, page]));
-  const frozen = (page: { platform: string }) => page.platform === "onlyfans" && ofapi === "off";
-  return (
-    <section className="card" aria-labelledby="page-picker-title">
-      <div className="card-header">
-        <div>
-          <h2 id="page-picker-title" className="card-title">Выберите страницу</h2>
-          <p className="card-description">Этот список Hub отдаёт по одной странице.</p>
-        </div>
-      </div>
-      <div className="table-wrap">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Страница</th>
-              <th scope="col">Модель</th>
-              <th scope="col">Площадка</th>
-              <th scope="col" className="num">Платные</th>
-              <th scope="col" className="num">Бесплатные</th>
-              <th scope="col" className="num">Фолловеры</th>
-            </tr>
-          </thead>
-          <tbody>
-            {offered.map((page) => {
-              const row = numbers.get(page.label);
-              return (
-                <tr key={page.label} className="cursor-pointer" onClick={() => filter.select(page.label)}>
-                  <td>
-                    <button type="button" className="font-medium" onClick={() => filter.select(page.label)}>{page.label}</button>
-                  </td>
-                  <td className="muted">{page.modelName}</td>
-                  <td><PlatformBadge platform={page.platform} /></td>
-                  <td className="num">{count(row?.paidSubscriberCount)}{frozen(page) && <span className="audience-note block">{OFAPI_FROZEN_NOTE}</span>}</td>
-                  <td className="num">{freeSubscriptions(row)}{frozen(page) && <span className="audience-note block">{OFAPI_FROZEN_NOTE}</span>}</td>
-                  <td className="num">{page.platform === "fansly" ? count(row?.followerCount) : "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-const PagePicker = isHubBeta ? DirectoryPagePicker : ClassicPagePicker;
 
 /** The chosen page has no data of this kind: said plainly, never another page in its place. */
 function OutOfScopePanel() {

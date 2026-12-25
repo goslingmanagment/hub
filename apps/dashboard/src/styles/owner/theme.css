@@ -1,7 +1,6 @@
 /* Dashboard only. The shared controls use ui-* and the analytics and forms
    read color-*. Keep them in sync, including portalled menus and dialogs. */
 :root {
-  --ui-font: "Workboard Inter", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ui-bg: light-dark(#f4f6fb, #111318);
   --ui-surface: light-dark(#fff, #1b1e25);
   --ui-raised: light-dark(#fff, #242832);

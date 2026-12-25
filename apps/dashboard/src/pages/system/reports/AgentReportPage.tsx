@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Link, useParams } from "react-router";
 import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
@@ -31,13 +30,11 @@ export function AgentReportPage() {
 
   return (
     <div className="space-y-6">
-      {isHubBeta ? (
-        <PageHeader title={data.report.title}
-          description={`Версия ${data.report.version} · ${data.report.teamLeads ? "Видят владелец и тимлиды" : "Только владелец"}`}
-          fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }} />
-      ) : (
-        <PageHeader title={data.report.title} />
-      )}
+      <PageHeader
+        title={data.report.title}
+        description={`Версия ${data.report.version} · ${data.report.teamLeads ? "Видят владелец и тимлиды" : "Только владелец"}`}
+        fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }}
+      />
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       <AgentReportCard report={data.report} body={data.report.body} now={Date.parse(data.serverNow)} titled={false} />
     </div>

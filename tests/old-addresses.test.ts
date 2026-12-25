@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { withoutBeta } from "../apps/dashboard/src/lib/redirects.ts";
 import { teamPeopleInHub, teamToWorkboard } from "../apps/dashboard/src/lib/workboard.ts";
 import { signinNamesOf, workboardOnConsoleRedirect, workboardOnFormerTeamRedirect, workboardSecondBoardRedirect } from "../apps/runtime/src/services/signin-handoff.ts";
 import { contentopsAddress, contentScreenOf, pageOf, postOf } from "../apps/runtime/src/services/content-screens-moved.ts";
@@ -69,6 +70,13 @@ function follow(start: string, owner = true): { at: string; steps: string[] } {
         next.hash = url.hash;
         url = next;
         steps.push("server");
+        continue;
+      }
+      // The console, before its router: Hub's address while it was the beta (main.tsx).
+      const plain = withoutBeta(url.pathname);
+      if (plain !== url.pathname) {
+        url = new URL(plain + url.search + url.hash, HUB);
+        steps.push("console");
         continue;
       }
       // The console's old «Команда → Люди»: the registry, Hub «Люди» (App.tsx `TeamPeopleToHub`).
@@ -209,6 +217,12 @@ describe("old addresses", () => {
     }
     // It never leaves the site.
     expect(workboardSecondBoardRedirect({ method: "GET", url: "/workboard/classic//evil.example/x" })).toBe("/workboard//evil.example/x");
+  });
+
+  it("takes only Hub's own old prefix off, and never leaves the site", () => {
+    for (const path of ["/betamax", "/beta1/x", "/settings/beta"]) expect(withoutBeta(path)).toBe(path);
+    expect(withoutBeta("/beta/")).toBe("/");
+    expect(withoutBeta("/beta//evil.example/x")).toBe("/evil.example/x");
   });
 
   it("sends a Workboard page on the team's former name on with nothing lost once nginx says it moved, and leaves everything else alone", () => {

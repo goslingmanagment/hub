@@ -4,7 +4,6 @@
   /* ── Shared by the settings screens ──────────────────────────────────── */
   .settings-notices { display: grid; gap: 8px; }
   .settings-notices:empty { display: none; }
-  .settings-segmented { justify-self: start; max-width: 100%; }
   .settings-link {
     color: var(--color-text-primary);
     text-decoration: none;

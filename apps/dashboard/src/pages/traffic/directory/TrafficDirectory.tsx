@@ -1,7 +1,6 @@
 import { Suspense, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowUpRight } from "lucide-react";
-import { routerPath } from "@/lib/hubEdition";
 import { rememberTraffic } from "@/lib/trafficNavigation";
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
@@ -82,8 +81,7 @@ export function TrafficDirectory() {
     <div onClickCapture={(event) => {
       const anchor = event.target instanceof Element ? event.target.closest("a") : null;
       if (anchor?.origin !== window.location.origin) return;
-      const path = routerPath(anchor.pathname);
-      if (path !== DIRECTORY && path.startsWith("/traffic")) rememberTraffic(search);
+      if (anchor.pathname !== DIRECTORY && anchor.pathname.startsWith("/traffic")) rememberTraffic(search);
     }}>
       <SectionTabs sub label="Источники" current={all ? ALL : DIRECTORY}
         items={[{ to: DIRECTORY, label: "По страницам" }, { to: ALL, label: "Все источники" }]} />

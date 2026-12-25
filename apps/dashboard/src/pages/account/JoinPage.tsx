@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { EntryBrand, PasswordInput } from "@/components/ui/EntryForm";
@@ -58,7 +57,7 @@ function Unusable({ message }: { message: string }) {
   return (
     <Card>
       <p role="alert" className="entry-text">{message}</p>
-      {isHubBeta && <Link to="/login" className="btn entry-submit mt-5">Вернуться ко входу</Link>}
+      <Link to="/login" className="btn entry-submit mt-5">Вернуться ко входу</Link>
     </Card>
   );
 }

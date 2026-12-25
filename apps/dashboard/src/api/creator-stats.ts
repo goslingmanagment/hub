@@ -33,24 +33,24 @@ const STALE = 60_000;
  * «Главное» and «Доход Fansly» read this one answer (one key, one cache).
  * Read-only, like every insights route: it serves what the hourly poll wrote.
  */
-export function useCreatorStats(pageLabel: string, days: CreatorStatsDays, options: { enabled?: boolean } = {}) {
+export function useCreatorStats(pageLabel: string, days: CreatorStatsDays) {
   return useQuery({
     meta: STATS_META,
     queryKey: ["creatorStats", pageLabel, days],
     queryFn: () => kernel.creatorStatsOverview({ params: { pageLabel }, query: { days } }),
-    enabled: (options.enabled ?? true) && pageLabel.length > 0,
+    enabled: pageLabel.length > 0,
     placeholderData: samePage(pageLabel),
     staleTime: STALE,
   });
 }
 
 /** Countries, tags, active hours, benchmarks and media shown (`/stats/creator/audience`). */
-export function useCreatorStatsAudience(pageLabel: string, days: CreatorStatsDays, options: { enabled?: boolean } = {}) {
+export function useCreatorStatsAudience(pageLabel: string, days: CreatorStatsDays) {
   return useQuery({
     meta: STATS_META,
     queryKey: ["creatorStatsAudience", pageLabel, days],
     queryFn: () => kernel.creatorStatsAudience({ params: { pageLabel }, query: { days } }),
-    enabled: (options.enabled ?? true) && pageLabel.length > 0,
+    enabled: pageLabel.length > 0,
     placeholderData: samePage(pageLabel),
     staleTime: STALE,
   });

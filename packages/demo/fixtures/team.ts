@@ -1,5 +1,5 @@
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
-import { isValidBusinessDateString, teamPeopleSummaryBuilder, teamPersonShiftsBuilder, teamShiftsBuilder } from "@agency_hub_core/shared";
+import { isValidBusinessDateString, teamPeopleSummaryBuilder, teamPersonShiftsBuilder } from "@agency_hub_core/shared";
 
 import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import { DEMO_CHATTERS, DEMO_DATA_PAGES, demoFans, demoPage } from "../world.ts";
@@ -11,7 +11,6 @@ import { teamShiftReview, teamShiftReviewChat, teamShiftReviewSearch, teamShiftR
 import {
   DAY,
   HOUR,
-  MIN,
   between,
   clamp,
   intBetween,
@@ -300,12 +299,6 @@ function salesReplies(request: DemoRequest, scope: readonly string[], period: De
   return { from: isoAt(from), to: isoAt(to), pages, chatters, serverNow: request.now.toISOString() };
 }
 
-function parseInstant(value: string | undefined): number | null | undefined {
-  if (value === undefined) return undefined;
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? at : null;
-}
-
 /**
  * The period of «Команда»'s reads (`from`…`to`, Moscow days, both included), as Hub checks it: at most 31 days, beginning
  * today at the latest; its pages (one asked, or the viewer's).
@@ -331,23 +324,6 @@ export const teamHandlers: DemoHandlers = {
   teamShiftReviewSummary,
   teamShiftReviewChat,
   teamShiftReviewSearch,
-  teamShifts: (request) => {
-    const scope = teamViewerPages(request);
-    if (!scope) return FORBIDDEN();
-    const pageLabel = queryString(request, "pageLabel");
-    if (pageLabel !== undefined) {
-      if (!demoPage(pageLabel)) return demoError(404, "Not Found", `Страницы «${pageLabel}» нет.`);
-      if (!scope.includes(pageLabel)) return demoError(403, "Forbidden", `Страница «${pageLabel}» вам не назначена.`);
-    }
-    const toParsed = parseInstant(queryString(request, "to"));
-    const fromParsed = parseInstant(queryString(request, "from"));
-    if (toParsed === null || fromParsed === null) return demoError(400, "Bad Request", "from и to — время в формате RFC 3339.");
-    const to = toParsed ?? request.now.getTime();
-    const from = fromParsed ?? to - DAY;
-    if (from >= to || to - from > 7 * DAY + MIN) return demoError(400, "Bad Request", "Окно — не больше 7 дней.");
-    return builtOf(teamShiftsBuilder, request, { from: isoAt(from), to: isoAt(to), pageLabel })!;
-  },
-
   teamShiftSales: (request) => {
     const scope = teamViewerPages(request);
     if (!scope) return FORBIDDEN();

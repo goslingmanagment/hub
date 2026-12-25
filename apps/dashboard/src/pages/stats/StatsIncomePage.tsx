@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useCreatorStats } from "@/api/creator-stats";
 import { useFanslyMonths } from "@/api/insights";
 import { IncomeTiles, MismatchPanel, MonthsPanel, RevenueByDayPanel } from "@/components/creator-stats/IncomePanels";
@@ -71,21 +70,10 @@ export function StatsIncomePage() {
           {(data) => (
             <div className="stats-stack">
               <IncomeTiles stats={data} view={check} pageLabel={pageLabel} />
-              {isHubBeta ? (
-                <>
-                  {check.check.kind === "differs" && (
-                    <MismatchPanel key={`${pageLabel}-${days}`} check={check.check} pageLabel={pageLabel} today={today} hubDays={check.hubDays} />
-                  )}
-                  <RevenueByDayPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
-                </>
-              ) : (
-                <>
-                  <RevenueByDayPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
-                  {check.check.kind === "differs" && (
-                    <MismatchPanel key={`${pageLabel}-${days}`} check={check.check} pageLabel={pageLabel} today={today} hubDays={check.hubDays} />
-                  )}
-                </>
+              {check.check.kind === "differs" && (
+                <MismatchPanel key={`${pageLabel}-${days}`} check={check.check} pageLabel={pageLabel} today={today} hubDays={check.hubDays} />
               )}
+              <RevenueByDayPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
             </div>
           )}
         </QueryGate>

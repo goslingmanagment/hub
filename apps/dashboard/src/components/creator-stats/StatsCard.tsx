@@ -117,24 +117,3 @@ export function Parts({ parts }: { parts: ReadonlyArray<string | null | undefine
     </>
   );
 }
-
-/** A strip's heading with the period it compares with, once for the strip; `open`: today (UTC) is in it and still counting. */
-export function StripHeading({ title, compare, open = false, action }: {
-  title: string;
-  compare?: string | null | undefined;
-  open?: boolean;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="stats-strip-heading">
-      <h2 className="section-title">{title}</h2>
-      {(compare || open) && (
-        <span className="stats-strip-compare">
-          {compare && `к ${compare}`}
-          {open && <span className="stats-strip-open">{compare ? " · " : ""}сегодня ещё идёт</span>}
-        </span>
-      )}
-      {action && <span className="stats-strip-action">{action}</span>}
-    </div>
-  );
-}

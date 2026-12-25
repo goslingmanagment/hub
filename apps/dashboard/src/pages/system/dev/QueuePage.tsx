@@ -1,17 +1,15 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { useLogPage } from "./useLogPage";
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { FindField } from "@/components/ui/FindField";
 import { useAdminQueueJobs } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
-
 import { freshOf, MomentCell } from "../shared.js";
+import { useLogPage } from "./useLogPage";
 
 const STATE_FILTERS = [
   { value: "all", label: "Все" },
@@ -76,7 +74,7 @@ export function QueuePage() {
   const header = (
     <>
       <PageHeader fresh={freshOf(query)} />
-      <div className={isHubBeta ? "hub-filters" : "sys-seg-scroll"}>
+      <div className="hub-filters">
         <Segmented
           label="Состояние задачи"
           value={stateFilter}
@@ -85,10 +83,10 @@ export function QueuePage() {
             const query = new URLSearchParams(search);
             if (next === "all") query.delete("state");
             else query.set("state", next);
-            void navigate({ search: query.toString(), hash: isHubBeta ? "queue" : "" }, { state: location.state });
+            void navigate({ search: query.toString(), hash: "queue" }, { state: location.state });
           }}
         />
-        {isHubBeta && <FindField label="Задача или ID" value={needle} onChange={setNeedle} />}
+        <FindField label="Задача или ID" value={needle} onChange={setNeedle} />
       </div>
     </>
   );
@@ -102,7 +100,6 @@ export function QueuePage() {
     );
   }
 
-
   return (
     <div className="space-y-6 sys-screen">
       {header}
@@ -113,64 +110,64 @@ export function QueuePage() {
       )}
       <section className="card" aria-label="Задачи">
         <div className="table-wrap" ref={page.top} tabIndex={page.footer ? -1 : undefined}>
-        <table className="data-table hub-records data-table-dense sys-queue">
-          <thead>
-            <tr>
-              {COLUMNS.map((col) => <th key={col} className={col === "Повторов" ? "num" : undefined}>{col}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {jobs.length === 0 && (
+          <table className="data-table hub-records data-table-dense sys-queue">
+            <thead>
               <tr>
-                <td colSpan={COLUMNS.length} className="text-center text-text-secondary">
-                  {filter ? "Среди последних задач совпадений нет." : "Задач нет."}
-                </td>
+                {COLUMNS.map((col) => <th key={col} className={col === "Повторов" ? "num" : undefined}>{col}</th>)}
               </tr>
-            )}
-            {jobs.slice(page.start, page.end).map(({ job, rowId }) => {
-              const isExpanded = expandedId === rowId;
-              const toggle = () => setExpandedId(isExpanded ? null : rowId);
+            </thead>
+            <tbody>
+              {jobs.length === 0 && (
+                <tr>
+                  <td colSpan={COLUMNS.length} className="text-center text-text-secondary">
+                    {filter ? "Среди последних задач совпадений нет." : "Задач нет."}
+                  </td>
+                </tr>
+              )}
+              {jobs.slice(page.start, page.end).map(({ job, rowId }) => {
+                const isExpanded = expandedId === rowId;
+                const toggle = () => setExpandedId(isExpanded ? null : rowId);
 
-              return (
-                <Fragment key={rowId}>
-                  <tr
-                    className="sys-click-row"
-                    onClick={toggle}
-                    tabIndex={0}
-                    aria-expanded={isExpanded}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        toggle();
-                      }
-                    }}
-                  >
-                    <td><span className="sys-code sys-code-strong">{job.name ?? "—"}</span></td>
-                    <td className="status-col"><JobState state={job.state} /></td>
-                    <td data-field="Создана" className="muted"><MomentCell at={job.createdOn} /></td>
-                    <td data-field="Запущена" className="muted"><MomentCell at={job.startedOn} /></td>
-                    <td data-field="Завершена" className="muted"><MomentCell at={job.completedOn} /></td>
-                    <td data-field="Повторов" className="num">{job.retryCount ?? 0}</td>
-                  </tr>
-                  {isExpanded && (
-                    <tr data-job-detail={rowId} className="sys-detail-row">
-                      <td colSpan={COLUMNS.length} className="sys-event-cell">
-                        <div className="sys-event-detail">
-                          {isHubBeta && job.id != null && <span className="sys-code">ID · {job.id}</span>}
-                          {job.data != null && <JsonBlock title="Данные" value={job.data} />}
-                          {job.output != null && <JsonBlock title="Результат" value={job.output} />}
-                          {job.data == null && job.output == null && (
-                            <p className="cell-second">У задачи нет ни данных, ни результата.</p>
-                          )}
-                        </div>
-                      </td>
+                return (
+                  <Fragment key={rowId}>
+                    <tr
+                      className="sys-click-row"
+                      onClick={toggle}
+                      tabIndex={0}
+                      aria-expanded={isExpanded}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          toggle();
+                        }
+                      }}
+                    >
+                      <td><span className="sys-code sys-code-strong">{job.name ?? "—"}</span></td>
+                      <td className="status-col"><JobState state={job.state} /></td>
+                      <td data-field="Создана" className="muted"><MomentCell at={job.createdOn} /></td>
+                      <td data-field="Запущена" className="muted"><MomentCell at={job.startedOn} /></td>
+                      <td data-field="Завершена" className="muted"><MomentCell at={job.completedOn} /></td>
+                      <td data-field="Повторов" className="num">{job.retryCount ?? 0}</td>
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+                    {isExpanded && (
+                      <tr data-job-detail={rowId} className="sys-detail-row">
+                        <td colSpan={COLUMNS.length} className="sys-event-cell">
+                          <div className="sys-event-detail">
+                            {job.id != null && <span className="sys-code">ID · {job.id}</span>}
+                            {job.data != null && <JsonBlock title="Данные" value={job.data} />}
+                            {job.output != null && <JsonBlock title="Результат" value={job.output} />}
+                            {job.data == null && job.output == null && (
+                              <p className="cell-second">У задачи нет ни данных, ни результата.</p>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
         {page.footer}
       </section>

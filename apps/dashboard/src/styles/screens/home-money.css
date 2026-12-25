@@ -1,33 +1,7 @@
 /* The classes of the home-money screens. Only this group edits this file, and every
    rule goes inside @layer components (design/build-rules.md). */
 @layer components {
-  /* ── Главная: the two lines above the money ──────────────────────────── */
-  /* Главная: «Ждут вас» as three tiles, one per product (its number and the oldest matter), then «Продукты». */
-  .home-strip-block { display: flex; flex-direction: column; gap: 12px; }
-  .home-waiting { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .home-tile { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; min-width: 0; color: inherit; }
-  .home-tile:hover .home-tile-name { text-decoration: underline; text-underline-offset: 3px; }
-  .home-tile-head { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
-  .home-tile-name { font-weight: 600; }
-  .home-tile-count { font-size: 28px; line-height: 34px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
-  .home-tile-none { font-size: 15px; line-height: 34px; color: var(--color-text-muted); }
-  .home-tile-oldest { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--color-text-secondary); min-width: 0; }
-  .home-tile-oldest-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .home-tile-age { flex: 0 0 auto; color: var(--color-text-muted); }
-  .home-strip { padding: 4px 0; }
-  .home-strip-row { display: flex; align-items: baseline; gap: 16px; padding: 8px 24px; font-size: 15px; line-height: 24px; }
-  .home-strip-row + .home-strip-row { border-top: 1px solid var(--color-border-light); }
-  .home-strip-label { flex: 0 0 88px; font-weight: 600; color: var(--color-text-primary); }
-  a.home-strip-label:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .home-strip-items { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 0 24px; min-width: 0; }
-  .home-strip-item { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; border-radius: 4px; }
-  .home-strip-item:hover > span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
-  .home-count { font-weight: 600; color: var(--color-accent); font-variant-numeric: tabular-nums; }
-
-  /* ── Главная: tiles, table, footnote ─────────────────────────────────── */
-  .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .home-tiles-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-mover { font-size: 20px; line-height: 36px; }
+  /* ── Главная: table, footnote ────────────────────────────────────────── */
   .home-footnote { font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   .home-table .row-group td { font-weight: 600; }
   .home-table tbody tr.is-expanded td { background: var(--color-hover-alt); }
@@ -53,7 +27,6 @@
   .home-sort[data-active="true"], .home-sort[data-active="true"] svg { color: var(--color-text-primary); }
   .audience-cell { display: inline-flex; flex-direction: column; align-items: flex-end; }
   .audience-note { font-size: 14px; line-height: 20px; color: var(--color-text-muted); }
-  .home-page-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 
   /* ── An expanded row of a table: replaces ov-detail* ─────────────────── */
   .data-table tr.row-detail > td { padding: 16px 24px 24px 56px; background: var(--color-hover-alt); white-space: normal; }
@@ -72,13 +45,10 @@
   .row-detail-table .data-table th:last-child, .row-detail-table .data-table td:last-child { padding-right: 16px; }
   .row-detail-skeleton { display: grid; gap: 12px; padding: 16px; }
 
-
   /* ── Деньги → Операции ───────────────────────────────────────────────── */
-  .tx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* A list's sticky header keeps the card's rounded top. */
   .card > .table-wrap > .data-table-sticky thead th:first-child { border-top-left-radius: var(--radius-card); }
   .card > .table-wrap > .data-table-sticky thead th:last-child { border-top-right-radius: var(--radius-card); }
-  .tx-differ { display: block; margin-top: 4px; color: var(--color-warning-text); }
   .tx-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; }
   .tx-field { display: grid; gap: 4px; }
   .tx-field .select { width: auto; min-width: 224px; }
@@ -93,7 +63,6 @@
     .page-actions > .segmented.tx-period, .tx-filters .segmented.segmented { max-width: calc(100vw - 32px); overflow-x: auto; }
     .tx-field { min-width: 0; max-width: 100%; }
     .tx-field .select { min-width: 0; width: 100%; }
-    .tx-tiles { grid-template-columns: minmax(0, 1fr); }
     .tx-filters { flex-direction: column; align-items: stretch; }
     .tx-reportable { margin-left: 0; }
   }
@@ -181,42 +150,15 @@
   }
   @media (max-width: 639px) { .ofc-tiles { grid-template-columns: minmax(0, 1fr); } }
 
-  @media (max-width: 1023px) {
-    .home-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
   @media (max-width: 767px) {
-    .home-strip-row { flex-direction: column; gap: 4px; padding: 8px 16px; }
-    .home-strip-label { flex: 0 0 auto; }
-    .home-waiting { grid-template-columns: 1fr; }
-    .home-strip-item { white-space: normal; flex-wrap: wrap; column-gap: 8px; }
     .data-table tr.row-detail > td { padding: 12px 16px 16px; }
   }
 }
 
 /* ── Деньги → Месяц: the ledger's month card ───────────────────────────── */
 @layer components {
-  .month-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .month-bar-note { font-size: 14px; line-height: 20px; color: var(--color-text-muted); }
-  .month-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    gap: 24px 48px;
-    padding: 20px 24px 24px;
-  }
-  @media (max-width: 1100px) { .month-head { grid-template-columns: minmax(0, 1fr); } }
-  .month-label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
   .month-value { margin-top: 4px; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
-  .month-means { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   .month-check { margin-top: 12px; font-size: 14px; line-height: 20px; }
-  .month-equal { color: var(--color-success-text, var(--color-text-primary)); font-weight: 500; }
-  .month-differs { color: var(--color-warning-text, var(--color-text-primary)); font-weight: 500; }
-  .month-side { display: grid; align-content: start; gap: 16px; }
-  .month-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
-  .month-line:last-child { border-bottom: 0; padding-bottom: 0; }
-  .month-line-label { font-size: 15px; line-height: 22px; color: var(--color-text-primary); }
-  .month-line-value { font-size: 15px; line-height: 22px; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
-  .month-line-strong { font-weight: 600; }
-  .month-line-means { grid-column: 1 / -1; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   .month-states { display: grid; padding: 0 24px 12px; }
   .month-states > li {
     display: grid;
@@ -226,10 +168,7 @@
     padding: 12px 0;
     border-top: 1px solid var(--color-border);
   }
-  @media (max-width: 767px) { .month-states > li { grid-template-columns: minmax(0, 1fr) auto; } .month-state-means { grid-column: 1 / -1; grid-row: 2; } }
-  .month-state-label { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--color-text-primary); }
-  .month-state-means { font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
-  .month-state-value { font-size: 15px; line-height: 22px; text-align: right; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+  @media (max-width: 767px) { .month-states > li { grid-template-columns: minmax(0, 1fr) auto; } }
   .month-foot { display: grid; gap: 8px; font-size: 14px; line-height: 20px; color: var(--color-text-muted); }
   .month-notes { display: grid; gap: 4px; list-style: disc; padding-left: 20px; color: var(--color-text-secondary); }
 }

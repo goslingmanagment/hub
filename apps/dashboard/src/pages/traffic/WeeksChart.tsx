@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { isHubBeta } from "@/lib/hubEdition";
 import { DayLine } from "./DayLine.js";
 import type { DaySlot } from "./trafficDays.js";
 
@@ -34,13 +33,13 @@ export function WeeksChart({ slots, values, hints, max, weeks, title, format }: 
   const count = weeks.length;
   const [visible, setVisible] = useState(count);
   const [first, setFirst] = useState(0);
-  const scrollable = isHubBeta && visible > 0 && visible < count;
+  const scrollable = visible > 0 && visible < count;
 
   // Fit whole weeks, including their captions. Keep native touch scrolling
   // and give keyboard and mouse users the same one-week step.
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (!isHubBeta || !box) return;
+    if (!box) return;
     const measure = () => setVisible(Math.min(count, Math.max(1, Math.floor(box.clientWidth / 119))));
     const observer = new ResizeObserver(measure);
     observer.observe(box);

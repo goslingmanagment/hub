@@ -7,14 +7,14 @@
   :where(b, strong) { font-weight: 610; }
   .card, .stat-grid, .ui-card { box-shadow: var(--hub-shadow); border-radius: var(--radius-card); }
   .card { min-width: 0; }
-  .card-title, .section-title, .page-inline-title {
+  .card-title, .section-title {
     font-size: 17.5px;
     line-height: 1.35;
     font-weight: 610;
     letter-spacing: -.028em;
     overflow-wrap: anywhere;
   }
-  .card-description, .table-toolbar-note, .field-help, .field-hint {
+  .card-description, .table-toolbar-note, .field-hint {
     color: var(--ui-text-3); font-size: 13px; line-height: 1.48;
   }
   .card-header { align-items: center; padding: var(--hub-pad) var(--hub-pad) 15px; gap: 12px; flex-wrap: wrap; }
@@ -31,7 +31,7 @@
   .btn, .ui-btn, .chip, .chip-open, .chip-clear {
     font-weight: 525; font-size: 13.5px; letter-spacing: -.01em;
   }
-  .btn, .chip, .ui-btn--secondary { box-shadow: var(--shadow-raised); }
+  .btn, .chip { box-shadow: var(--shadow-raised); }
   .btn { min-height: 37px; padding-inline: 14px; }
   .btn-ghost { box-shadow: none; }
   .btn-primary { font-weight: 580; }
@@ -63,7 +63,6 @@
   .data-table .num { letter-spacing: -.015em; }
   .data-table .muted { color: var(--ui-text-3); }
   .row-group td { background: var(--ui-hover-soft); font-weight: 600; }
-  .row-group .meta { font-size: 12.5px; }
   .row-total td { background: var(--ui-hover-soft); border-top-color: var(--ui-line); }
   @media (max-width: 767px) {
     .data-table td { font-size: 13px; }

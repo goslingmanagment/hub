@@ -58,9 +58,9 @@ export function Card({ title, children, aside, muted = false }: { title: ReactNo
   );
 }
 
-/** The browser as it shows now: a new screenshot each second while `live`
- *  and the page is visible, the last one kept on screen meanwhile. */
-export function LiveScreenshot({ urlFor, live }: { urlFor: (tick: number) => string; live: boolean }) {
+/** The browser as it shows now: a new screenshot each second while the page
+ *  is visible, the last one kept on screen meanwhile. */
+export function LiveScreenshot({ urlFor }: { urlFor: (tick: number) => string }) {
   const [tick, setTick] = useState(0);
   const [shown, setShown] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -75,39 +75,31 @@ export function LiveScreenshot({ urlFor, live }: { urlFor: (tick: number) => str
   useEffect(() => () => {
     if (timer.current !== null) clearTimeout(timer.current);
   }, []);
-  useEffect(() => {
-    if (!live) {
-      setShown(null);
-      setFailed(false);
-    }
-  }, [live]);
   const url = urlFor(tick);
   return (
     <div className="login-screen">
       {shown !== null && <img src={shown} alt="Экран серверного браузера" className="absolute inset-0 h-full w-full object-contain" />}
-      {live && (
-        // The next screenshot loads unseen and replaces the shown one.
-        <img
-          key={url}
-          src={url}
-          alt=""
-          aria-hidden
-          className="hidden"
-          onLoad={() => {
-            setShown(url);
-            setFailed(false);
-            next();
-          }}
-          onError={() => {
-            setFailed(true);
-            next();
-          }}
-        />
-      )}
+      {/* The next screenshot loads unseen and replaces the shown one. */}
+      <img
+        key={url}
+        src={url}
+        alt=""
+        aria-hidden
+        className="hidden"
+        onLoad={() => {
+          setShown(url);
+          setFailed(false);
+          next();
+        }}
+        onError={() => {
+          setFailed(true);
+          next();
+        }}
+      />
       {shown === null && (
         <div className="login-screen-empty">
           <MonitorSmartphone size={28} aria-hidden />
-          {live ? (failed ? "Снимка пока нет: браузер ещё не открыл экран входа." : "Загружаем снимок…") : "Снимок появится, когда вход открыт."}
+          {failed ? "Снимка пока нет: браузер ещё не открыл экран входа." : "Загружаем снимок…"}
         </div>
       )}
     </div>

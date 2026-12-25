@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Link } from "react-router";
 import { KernelApiError } from "@/api/sdk";
 import { useAgentReport } from "@/api/reports";
@@ -34,9 +33,9 @@ export function TrafficSummaryPage() {
   }
 
   return (
-    <div className={isHubBeta ? "stack" : "space-y-6"}>
-      {isHubBeta && <PageHeader fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }}
-        actions={<Link className="btn btn-sm" to="/system/reports">Все отчёты</Link>} />}
+    <div className="stack">
+      <PageHeader fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching, frozen: true }}
+        actions={<Link className="btn btn-sm" to="/system/reports">Все отчёты</Link>} />
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       <AgentReportCard report={data.report} body={data.report.body} now={Date.parse(data.serverNow)} />
     </div>

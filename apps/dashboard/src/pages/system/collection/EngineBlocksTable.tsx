@@ -1,5 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { Segmented } from "@/components/ui/Segmented";
 import { Fragment, useState } from "react";
 import type { AdminSyncBlockResponse, SyncBlocksPage } from "@agency_hub_core/contracts";
 import { toast } from "sonner";
@@ -12,6 +10,7 @@ import {
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { RowMenu, type RowMenuItem } from "@/components/ui/RowMenu";
+import { Segmented } from "@/components/ui/Segmented";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { COLLECTION_STATUS } from "@/lib/statusWords";
 import { SYNC_LEVER_LABELS } from "@/pages/settings/sync/syncVocabulary";
@@ -37,7 +36,7 @@ import {
   type EngineBlock,
   type EngineLeverAction,
 } from "@/pages/settings/engine/engineBlockDisplay";
-import { engineReadingWords, type EngineReadingState } from "@/pages/settings/engine/engineDisplay";
+import { READING_STATE_WORDS, type EngineReadingState } from "@/pages/settings/engine/engineDisplay";
 import { MomentCell, momentOr, RowChevron } from "../shared.js";
 
 /** The states in which nothing of a block is due: no host runs the page, or every key of it is stopped. */
@@ -143,7 +142,7 @@ function BlockDetail({ block, now }: { block: EngineBlock; now: number }) {
   ];
   return (
     <div className="sys-detail">
-      {!engine.ownerRunning && <p>Если сервер сбора не ведёт страницу: {engineReadingWords(state, "ru").detail}</p>}
+      {!engine.ownerRunning && <p>Если сервер сбора не ведёт страницу: {READING_STATE_WORDS[state].detail}</p>}
       {engine.stops.length > 0 && (
         <ul className="sys-lines">
           {engine.stops.map((stop) => (
@@ -229,11 +228,11 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
   return (
     <section className="card" aria-labelledby="engine-blocks-title">
       <div className="card-header">
-        <h2 id="engine-blocks-title" className="card-title">{isHubBeta ? "Блоки данных" : "Что собирается"}</h2>
-        {isHubBeta && <Segmented label="Состояние блоков" value={cut} onChange={setCut} options={[
+        <h2 id="engine-blocks-title" className="card-title">Блоки данных</h2>
+        <Segmented label="Состояние блоков" value={cut} onChange={setCut} options={[
           { value: "all", label: "Все", count: blocks.length },
           { value: "attention", label: "С проблемами", count: attention.length },
-        ]} />}
+        ]} />
       </div>
       <div className="table-wrap">
         <table className="data-table sys-blocks">

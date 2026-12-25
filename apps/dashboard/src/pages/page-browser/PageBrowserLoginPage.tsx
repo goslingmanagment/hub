@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { ExternalLink } from "lucide-react";
@@ -17,9 +16,8 @@ import { KernelApiError } from "@/api/sdk";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { Disclosure } from "@/components/ui/Disclosure";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { Skeleton, Spinner } from "@/components/ui/Skeleton";
-import { buildPageCollectionRoute, decodeRouteSegment } from "@/lib/navigation";
+import { decodeRouteSegment } from "@/lib/navigation";
 import { Card, Chip, LiveScreenshot, LoginForm, OpenLoginDialog } from "./loginParts.js";
 import { browserProblemDetail, loginViewOf, stepProblemText, type LoginView } from "./pageBrowserLoginView.js";
 import { pageBrowserErrorView, type PageBrowserErrorView } from "./pageBrowserErrors.js";
@@ -199,17 +197,9 @@ export function PageBrowserLoginPage() {
   const { pageLabel: raw = "" } = useParams<{ pageLabel: string }>();
   const pageLabel = decodeRouteSegment(raw);
   const login = usePageBrowserLogin(pageLabel);
-  const header = !isHubBeta && (
-    <PageHeader
-      title="Вход в Fansly"
-      description="Браузер страницы входит в Fansly со своего устройства и IP. Пароль и код нигде не сохраняются."
-      actions={<Link to={buildPageCollectionRoute(pageLabel)} className="btn">Сбор данных страницы</Link>}
-    />
-  );
   if (login.isPending) {
     return (
       <div className="login-page">
-        {header}
         <div className="login-grid">
           <Card title="Экран браузера"><div className="login-screen"><Skeleton width="100%" className="!h-full" /></div></Card>
           <Card title="Вход в Fansly"><Skeleton width="80%" /></Card>
@@ -221,7 +211,6 @@ export function PageBrowserLoginPage() {
     const notFound = login.error instanceof KernelApiError && login.error.status === 404;
     return (
       <div className="login-page">
-        {header}
         {notFound
           ? <StatusPanel title="Такой страницы нет" description="Её нет среди доступных вам." action={<Link to="/" className="btn btn-sm">На главную</Link>} />
           : <NoAnswerPanel retry={login.refetch} />}
@@ -233,15 +222,14 @@ export function PageBrowserLoginPage() {
   const live = data.login.state === "wanted" && view.kind !== "unreachable";
   return (
     <div className="login-page">
-      {header}
-      <div className={!isHubBeta || live ? "login-grid" : "login-closed"}>
-        {(!isHubBeta || live) && (
-          <Card title="Экран браузера" aside={<span className="login-card-note">{live ? "обновляется раз в секунду" : "не показывается, пока вход закрыт"}</span>}>
-            <LiveScreenshot urlFor={(tick) => pageBrowserScreenshotUrl(pageLabel, tick)} live={live} />
+      <div className={live ? "login-grid" : "login-closed"}>
+        {live && (
+          <Card title="Экран браузера" aside={<span className="login-card-note">обновляется раз в секунду</span>}>
+            <LiveScreenshot urlFor={(tick) => pageBrowserScreenshotUrl(pageLabel, tick)} />
           </Card>
         )}
         <Body data={data} view={view} pageLabel={pageLabel} />
-        {isHubBeta && !live && (
+        {!live && (
           <aside className="login-explanation">
             <h2 className="card-title">Как проходит вход</h2>
             <p>Hub откроет экран браузера этой страницы с её устройства и IP. На время входа сбор данных приостановится.</p>

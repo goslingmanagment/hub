@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 /**
  * Group fans-page: a page's own Fansly screens (its account, its management and the login, under Настройки → Модели и страницы since
  * its card left on 12.11) and connecting a page (design/screens/fans-page.md). «Фаны» itself is Workboard's since
@@ -50,7 +49,6 @@ function FanslyPage({ children }: { children: ReactNode }) {
   if (pageCatalogState === "error") return <NoAnswerPanel retry={retryPageCatalog} />;
   if (!page) return <StatusPanel title="Такой страницы нет" description="Её нет среди доступных вам." action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
   if (page.platform !== "fansly") return <StatusPanel title="Этот экран есть только у страниц Fansly" action={<Link to="/settings/pages" className="btn btn-sm">Модели и страницы</Link>} />;
-  if (!isHubBeta) return <>{children}</>;
   return (
     <>
       <PageHeader title={`${page.label} · Fansly`} actions={(

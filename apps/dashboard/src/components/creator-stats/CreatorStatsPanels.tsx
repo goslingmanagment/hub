@@ -17,7 +17,7 @@ import { ruPlural } from "@/lib/plural";
 
 import { DayChart } from "./DayChart.js";
 import { CheckWord, RefundLink } from "./StatsCheck.js";
-import { StripHeading, ChartBody, KpiDelta, Parts, StatsCard, StatsEmpty, formatSignedCount } from "./StatsCard.js";
+import { ChartBody, KpiDelta, Parts, StatsCard, StatsEmpty, formatSignedCount } from "./StatsCard.js";
 import type { FanslyMoney, StatsCheckView } from "./creator-stats-money.js";
 import {
   HOUR_IN_PROGRESS_NOTE,
@@ -194,9 +194,9 @@ function countParts(parts: ReadonlyArray<[string, number | null | undefined]>): 
     .map(([label, value]) => `${label} ${formatCount(value)}`);
 }
 
-/** «Охват»: what Fansly showed of the page. Views are video and photo views together. */
 type ReachMetric = "views" | "watchMs" | "uniques" | "profile";
 
+/** «Охват»: what Fansly showed of the page, each tile the switch of the chart. Views are video and photo views together. */
 export function ReachPanel({ stats, pageLabel, periodText, money }: {
   stats: CreatorStats;
   pageLabel: string;
@@ -245,16 +245,16 @@ export function ReachPanel({ stats, pageLabel, periodText, money }: {
         <div id="reach-chart">
           {metric === "profile"
             ? <ProfilePanel stats={stats} pageLabel={pageLabel} periodText={periodText} />
-            : <BetaViewsPanel metric={metric} stats={stats} pageLabel={pageLabel} periodText={periodText} />}
+            : <ViewsPanel metric={metric} stats={stats} pageLabel={pageLabel} periodText={periodText} />}
         </div>
-        <BetaConversionStrip stats={stats} money={money} />
+        <ConversionStrip stats={stats} money={money} />
       </div>
     </section>
   );
 }
 
 /** «Деньги и подписчики». Money is Fansly's, after refunds; whether Hub's sales agree is said under it. */
-export function BetaMoneyStrip({ stats, pageLabel, periodKey, check }: {
+export function MoneyStrip({ stats, pageLabel, periodKey, check }: {
   stats: CreatorStats;
   pageLabel: string;
   periodKey: string;
@@ -332,7 +332,7 @@ function percentOrDash(value: number | null): string {
  * tiles' own numbers above; income per paying fan only from Fansly's summary of
  * exactly this window (paying fans are no sum of days).
  */
-function BetaConversionStrip({ stats, money }: {
+function ConversionStrip({ stats, money }: {
   stats: CreatorStats;
   money: FanslyMoney | null;
 }) {
@@ -402,7 +402,7 @@ const SPLIT_SERIES: ChartSeries[] = [
 /** A photo line beside its source's video line: the same colour, quieter. */
 const PHOTO_LINE_OPACITY = 0.45;
 
-function BetaViewsPanel({ stats, pageLabel, periodText, metric }: {
+function ViewsPanel({ stats, pageLabel, periodText, metric }: {
   stats: CreatorStats;
   pageLabel: string;
   periodText: string;
@@ -520,7 +520,7 @@ function profileSeriesOf(key: string, options: { uniques?: boolean; splitShown?:
   }
 }
 
-export function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
+function ProfilePanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
   const [measure, setMeasure] = useState<ProfileMeasure>("profileVisits");
   const days = useWindowDays(stats.window);
   const from = coveredFrom(stats, "series:profile:day");
@@ -958,264 +958,6 @@ export function LastHoursPanel({ stats, pageLabel }: {
           caption="Просмотры по часам"
         />
       )}
-    </StatsCard>
-  );
-}
-
-// Classic statistics view. Both editions use the same underlying calculations.
-export function ReachStrip({ stats, compare, open = false }: { stats: CreatorStats; compare: string | null; open?: boolean }) {
-  const h = headline(stats);
-  const forYou = h.uniqueViewers(0);
-  const feedVideo = h.uniqueViewers(1);
-  const feedPhoto = h.uniqueImageViewers(1);
-  const split = (h.imageViews.value ?? 0) > 0 ? countParts([["видео", h.videoViews.value], ["фото", h.imageViews.value]]) : [];
-  const feed = countParts([["видео", feedVideo?.value], ["фото", feedPhoto?.value]]);
-  return (
-    <section aria-label="Охват">
-      <StripHeading title="Охват" compare={compare} open={open} />
-      <div className="stat-grid stats-strip">
-        <div className="stat">
-          <p className="stat-label">Просмотры</p>
-          <p className="stat-value">{shown(h.views.value)}</p>
-          <p className="stat-meta"><KpiDelta kpi={h.views} /></p>
-          {split.length > 0 && <p className="stat-meta stats-meta-quiet"><Parts parts={split} /></p>}
-        </div>
-        <div className="stat">
-          <p className="stat-label">Время просмотра видео</p>
-          <p className="stat-value">{shown(h.watchMs.value, wholeUnits(formatWatchTime))}</p>
-          <p className="stat-meta"><KpiDelta kpi={h.watchMs} unit="duration" /></p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Уникальные зрители For You</p>
-          <p className="stat-value">{h.state === "exact" ? shown(forYou?.value) : "—"}</p>
-          <p className="stat-meta stats-meta-quiet">
-            {h.state !== "exact" ? summaryReason(h.state) : feed.length > 0 ? <>в ленте подписок: <Parts parts={feed} /></> : null}
-          </p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Визиты профиля</p>
-          <p className="stat-value">{shown(h.profileVisits.value)}</p>
-          <p className="stat-meta"><KpiDelta kpi={h.profileVisits} /></p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function MoneyStrip({ stats, compare, open = false, pageLabel, periodKey, check }: {
-  stats: CreatorStats;
-  compare: string | null;
-  open?: boolean;
-  pageLabel: string;
-  periodKey: string;
-  check: StatsCheckView;
-}) {
-  const location = useLocation();
-  const h = headline(stats);
-  const money = check.money;
-  const previous = h.earnings?.previous ?? null;
-  const delta = money !== null && previous !== null && check.range?.clippedFrom === null ? sumMills([money.earnings, -previous]) : null;
-  const pct = delta !== null && previous ? (Number(delta) / Math.abs(previous)) * 100 : null;
-  const home = `/?${new URLSearchParams({ page: pageLabel, period: periodKey })}`;
-  const window = check.hub.data?.platformWindows[0];
-  const operations = buildRevenueTransactionsRoute({
-    pageLabel,
-    from: window?.from ?? null,
-    to: window?.to ?? null,
-    backTo: `${location.pathname}${location.search}`,
-  });
-  return (
-    <section aria-label="Деньги и подписчики">
-      <StripHeading
-        title="Деньги и подписчики"
-        compare={compare}
-        open={open}
-        action={<Link to={home} className="link">Открыть на Главной</Link>}
-      />
-      <div className="stat-grid stats-strip">
-        <div className="stat">
-          <p className="stat-label">Доход по данным Fansly</p>
-          <p className="stat-value">{money === null ? "—" : formatMills(money.earnings)}</p>
-          <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
-          {money !== null && money.refundedNet > 0n && (
-            <p className="stat-meta stats-meta-quiet"><Parts parts={[`продажи ${formatMills(money.salesNet)}`, `возвраты −${formatMills(money.refundedNet)}`]} /></p>
-          )}
-          <div className="stat-meta stats-check-line">
-            {check.hub.data ? (
-              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact /></Link>
-            ) : (
-              <CheckWord check={check.check} compact retry={check.hub.refetch} />
-            )}
-          </div>
-          {check.refunds !== null && (check.refunds.unlinkedCount > 0 || check.refunds.hasUnresolved) && (
-            <p className="stat-meta"><RefundLink pageLabel={pageLabel} count={check.refunds.unlinkedCount} /></p>
-          )}
-        </div>
-        <div className="stat">
-          <p className="stat-label">Платящие фаны</p>
-          <p className="stat-value">{h.state === "exact" ? shown(h.payingFans?.value) : "—"}</p>
-          <p className="stat-meta stats-meta-quiet">
-            {h.state !== "exact"
-              ? summaryReason(h.state)
-              : h.newPayingFans?.value != null ? `из них новых — ${formatCount(h.newPayingFans.value)}` : null}
-          </p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Подписчиков по данным Fansly</p>
-          <p className="stat-value">{shown(h.subscribers.value)}</p>
-          <p className="stat-meta"><KpiDelta kpi={h.subscribers} /></p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Прирост фолловеров</p>
-          <p className="stat-value">{shown(h.netFollows.value, formatSignedCount)}</p>
-          <p className="stat-meta"><KpiDelta kpi={h.netFollows} /></p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function ConversionStrip({ stats, money, compare, open = false }: {
-  stats: CreatorStats;
-  money: FanslyMoney | null;
-  compare: string | null;
-  open?: boolean;
-}) {
-  const c = conversions(stats, money);
-  const per = c.perPayer;
-  const perDelta = per.value !== null && per.previous !== null ? per.value - per.previous : null;
-  const perPct = perDelta !== null && per.previous !== null && per.previous !== 0n
-    ? (Number(perDelta) / Math.abs(Number(per.previous))) * 100
-    : null;
-  return (
-    <section aria-label="Конверсии и чек">
-      <StripHeading title="Конверсии и чек" compare={compare} open={open} />
-      <div className="stat-grid stats-strip">
-        <div className="stat">
-          <p className="stat-label">Визит → фоллоу</p>
-          <p className="stat-value">{percentOrDash(c.visitToFollow)}</p>
-          <p className="stat-meta stats-meta-quiet">
-            {c.follows !== null && c.visits !== null
-              ? <Parts parts={[`${formatCount(c.follows)} ${ruPlural(c.follows, "фоллов", "фоллова", "фолловов")}`, `из ${formatCount(c.visits)} ${ruPlural(c.visits, "визита", "визитов", "визитов")}`]} />
-              : c.visits === null || c.visits === 0 ? "визитов профиля нет" : "данных о фолловах нет"}
-          </p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Фоллоу → новая подписка</p>
-          <p className="stat-value">{percentOrDash(c.followToSubscription)}</p>
-          <p className="stat-meta stats-meta-quiet">
-            {c.subscriptionsNew !== null
-              ? `${formatCount(c.subscriptionsNew)} ${ruPlural(c.subscriptionsNew, "новая подписка", "новые подписки", "новых подписок")}`
-              : "данных о подписках нет"}
-          </p>
-        </div>
-        <div className="stat">
-          <p className="stat-label">Доход на платящего</p>
-          <p className="stat-value">{per.value === null ? "—" : formatMills(per.value)}</p>
-          {per.reason === null ? (
-            <>
-              <p className="stat-meta"><MoneyDelta mills={perDelta} pct={perPct} /></p>
-              {per.newShare !== null && <p className="stat-meta stats-meta-quiet">новых среди платящих:{"\u00a0"}{formatPercent(per.newShare)}</p>}
-            </>
-          ) : (
-            <p className="stat-meta stats-meta-quiet">{per.reason}</p>
-          )}
-        </div>
-        <div className="stat">
-          <p className="stat-label">Средний чек</p>
-          <p className="stat-value">{c.averageCheck === null ? "—" : formatMills(c.averageCheck)}</p>
-          <p className="stat-meta stats-meta-quiet">
-            {c.purchases !== null && c.purchases > 0
-              ? <Parts parts={["до возвратов", `${formatCount(c.purchases)} ${ruPlural(c.purchases, "покупка", "покупки", "покупок")}`]} />
-              : "покупок нет"}
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function ViewsPanel({ stats, pageLabel, periodText }: { stats: CreatorStats; pageLabel: string; periodText: string }) {
-  const [measure, setMeasure] = useState<ViewsMeasure>("views");
-  const days = useWindowDays(stats.window);
-  const from = coveredFrom(stats, "series:views:day");
-  const sources = useMemo(() => [...new Set(stats.views.map((row) => row.source))].sort((a, b) => a - b), [stats.views]);
-  const series = useMemo(() => sourceSeries(sources), [sources]);
-
-  const bars = useMemo(() => {
-    if (measure === "uniques") return null;
-    if (measure === "split") {
-      const rows = pivotDays(days, stats.views.flatMap((row) => [
-        { day: row.day, key: "video", value: row.views },
-        { day: row.day, key: "photo", value: row.imageViews },
-      ]), (row) => row.key, (row) => row.value, ["video", "photo"], from);
-      return { ...periodBars(stats.window, rows, ["video", "photo"]), series: SPLIT_SERIES };
-    }
-    const valueOf = measure === "watchMs" ? (row: CreatorStats["views"][number]) => row.watchMs : rowTotalViews;
-    const keys = series.map((entry) => entry.key);
-    const rows = pivotDays(days, stats.views, (row) => String(row.source), valueOf, keys, from);
-    return { ...periodBars(stats.window, rows, keys), series };
-  }, [days, from, measure, series, stats.views, stats.window]);
-
-  const uniques = useMemo(() => {
-    if (measure !== "uniques") return null;
-    const withPhotos = sources.filter((source) => stats.views.some((row) => row.source === source && (row.uniqueImageViewers ?? 0) > 0));
-    const lines: ChartSeries[] = [
-      ...sources.map((source) => ({ key: `${source}:video`, label: sourceLabel(source), color: sourceColor(source) })),
-      ...withPhotos.map((source) => ({
-        key: `${source}:photo`, label: `${sourceLabel(source)}, фото`, color: sourceColor(source), fillOpacity: PHOTO_LINE_OPACITY,
-      })),
-    ];
-    const rows = pivotDays(days, stats.views.flatMap((row) => [
-      { day: row.day, key: `${row.source}:video`, value: row.uniqueViewers },
-      { day: row.day, key: `${row.source}:photo`, value: row.uniqueImageViewers },
-    ]), (row) => row.key, (row) => row.value, lines.map((line) => line.key), from);
-    return { rows, lines };
-  }, [days, from, measure, sources, stats.views]);
-
-  const share = forYouShare(stats);
-  const watch = averageWatch(stats);
-  const unit: Unit = measure === "watchMs" ? "duration" : "count";
-  const description = `Доля For You — ${share === null ? "—" : formatPercent(share)} всех просмотров (видео и фото; в For You только видео). Средний досмотр видео — ${watch === null ? "—" : formatPercent(watch)}.`;
-  return (
-    <StatsCard
-      wide
-      id="stats-views"
-      title="Просмотры по источникам"
-      description={description}
-      measure={(
-        <Segmented
-          label="Показатель"
-          value={measure}
-          onChange={setMeasure}
-          options={[
-            { value: "views", label: "Просмотры" },
-            { value: "split", label: "Видео и фото" },
-            { value: "watchMs", label: "Время" },
-            { value: "uniques", label: "Уникальные" },
-          ]}
-        />
-      )}
-    >
-      {stats.views.length === 0 ? (
-        <StatsEmpty>На {pageLabel} за {periodText} Fansly не прислал просмотров.</StatsEmpty>
-      ) : uniques !== null ? (
-        <ChartBody
-          chart={<DayChart fromZero rows={uniques.rows} series={uniques.lines} height={300} note={dayNote} unfinished={dayUnfinished} />}
-          rows={uniques.rows}
-          columns={dayColumns(uniques.lines, "count")}
-          rowKey={(row) => row.bucketStart}
-          caption="Уникальные зрители по дням: видео и фото отдельно"
-        />
-      ) : bars !== null ? (
-        <ChartBody
-          chart={<PartsBars rows={bars.rows} series={withTotals(bars.series, bars.rows, unit)} unit={unit} mode={bars.mode} height={300} />}
-          rows={bars.rows}
-          columns={dayColumns(bars.series, unit, { total: "Всего", mode: bars.mode })}
-          rowKey={(row) => row.bucketStart}
-          caption={measure === "watchMs" ? "Время просмотра видео" : "Просмотры"}
-        />
-      ) : null}
     </StatsCard>
   );
 }

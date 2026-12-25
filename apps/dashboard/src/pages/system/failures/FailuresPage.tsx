@@ -1,5 +1,4 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { useBetaLayout } from "@/lib/useBetaLayout";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { NotificationsIncidentItem } from "@agency_hub_core/contracts";
 import { Power } from "lucide-react";
@@ -141,7 +140,7 @@ export function FailuresPage() {
   const status = statusOf(search);
   const kind = search.get("kind") ?? undefined;
   const offset = Math.max(0, Number(search.get("offset") ?? 0) || 0);
-  const limit = useBetaLayout("(max-width: 767px)") ? 15 : LIMIT;
+  const limit = useMediaQuery("(max-width: 767px)") ? 15 : LIMIT;
   const filters = useRef<HTMLDivElement>(null);
   const failureId = search.get("failure");
   const pageLabel = filter.page ?? undefined;
@@ -167,12 +166,12 @@ export function FailuresPage() {
   const refilter = (patch: Record<string, string | null>) => change({ ...patch, offset: null, failure: null });
   function changePage(next: number) {
     change({ offset: next === 0 ? null : String(next), failure: null });
-    if (isHubBeta) filters.current?.scrollIntoView({ block: "start" });
+    filters.current?.scrollIntoView({ block: "start" });
   }
 
   const ofapiOff = ofapi.status === "off";
   const items = list.data?.items ?? [];
-  const paginated = status !== "open" && Boolean(list.data && (list.data.total > limit || (isHubBeta && offset > 0)));
+  const paginated = status !== "open" && Boolean(list.data && (list.data.total > limit || offset > 0));
   const greyed = ofapiOff && status !== "resolved" ? items.filter((item) => item.status === "open" && isOfapiOffFailure(item)) : [];
   const main = items.filter((item) => !greyed.includes(item));
   const selected = failureId === null ? null : items.find((item) => String(item.id) === failureId) ?? null;
@@ -221,7 +220,7 @@ export function FailuresPage() {
             ))}
           </select>
         </div>
-        {isHubBeta && (kind || openKinds.size > 1) && (
+        {(kind || openKinds.size > 1) && (
           <div className="hub-kind-row">
             {kind ? (
               <button type="button" className="hub-drill" onClick={() => refilter({ kind: null })}>Сбросить вид сбоя</button>
@@ -296,7 +295,7 @@ export function FailuresPage() {
             </section>
           ) : (
             <div className="card">
-              {isHubBeta ? <StatusPanel title="Здесь только сбои выключенного OnlyFans API" description="Пока API выключен, действий не требуется." /> : <StatusPanel title="Открытых сбоев нет" description="Ниже только сбои выключенного OnlyFans API: чинить их нечего." />}
+              <StatusPanel title="Здесь только сбои выключенного OnlyFans API" description="Пока API выключен, действий не требуется." />
             </div>
           )}
           {greyed.length > 0 && (

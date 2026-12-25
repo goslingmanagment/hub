@@ -7,9 +7,10 @@ import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateTime, formatMomentAgo } from "@/lib/format";
-import { applicationStatusWord } from "./ModelApplicationsPage.js";
+import { FillingProgress, applicationStatusWord } from "./ModelApplicationsPage";
 
 /**
  * Команда → Анкеты → one questionnaire: its answers by section, refreshed every
@@ -63,48 +64,57 @@ export function ModelApplicationPage() {
 
   const now = Date.parse(data.serverNow);
   const groups = answersBySection(data.answers);
-  const line = [
-    `${data.filled} из ${data.total}`,
-    ...(data.section === null ? [] : [`раздел «${data.section}»`]),
-    `начала ${formatDateTime(data.startedAt, { yearUnlessCurrent: true })}`,
-    `обновлено ${formatMomentAgo(data.updatedAt, now)}`,
-    ...(data.googleStatus === null
-      ? []
-      : [`Google-форма: ${GOOGLE_WORD[data.googleStatus]}${data.googleStatus === "failed" && data.googleError ? ` (${data.googleError})` : ""}`]),
-  ].join(" · ");
-
   return (
     <div className="team-screen">
       <PageHeader
         title={data.name ?? "Анкета без имени"}
-        description={<><StatusBadge status={applicationStatusWord(data)} /> {line}</>}
         fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching }}
       />
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
-      {data.answersFrom === "snapshot" && (
-        <Notice>Ещё не отправлена: ответы на момент последнего сохранения страницы, обновляются сами.</Notice>
-      )}
+      <section className="card card-body application-summary" aria-label="Состояние анкеты">
+        <div>
+          <StatusBadge status={applicationStatusWord(data)} />
+          {data.section && <strong>{data.section}</strong>}
+          <FillingProgress item={data} />
+        </div>
+        <div className="hub-meta">
+          <span>Начала {formatDateTime(data.startedAt, { yearUnlessCurrent: true })}</span>
+          <span title={formatDateTime(data.updatedAt)}>Обновлено {formatMomentAgo(data.updatedAt, now)}</span>
+          {data.googleStatus && <span>Google-форма {GOOGLE_WORD[data.googleStatus]}</span>}
+        </div>
+        {data.googleStatus === "failed" && data.googleError && <Notice>{data.googleError}</Notice>}
+        {data.answersFrom === "snapshot" && <p className="hub-meta">Черновик. Ответы обновляются при сохранении на сайте.</p>}
+      </section>
       {groups.length === 0 ? (
         <StatusPanel
           title={data.answersFrom === "none" ? "Ответов пока нет" : "Все ответы пустые"}
           description={data.answersFrom === "none" ? "Страница анкеты ещё не прислала ни одного ответа." : undefined}
         />
       ) : (
-        groups.map((group, index) => (
-          <section key={group.section} className="card" aria-labelledby={`application-section-${index}`}>
-            <header className="card-header">
-              <h2 id={`application-section-${index}`} className="card-title">{group.section}</h2>
-            </header>
-            <dl className="card-body application-answers">
-              {group.answers.map((answer) => (
-                <div key={answer.key} className="application-answer">
-                  <dt className="muted">{answer.label}</dt>
-                  <dd className="whitespace-pre-wrap">{answer.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))
+        <div className="application-reader">
+          {groups.length > 1 && (
+            <SectionIndex rail label="К ответам" items={groups.map((group, index) => ({
+              id: `application-section-${index}`, label: group.section, count: group.answers.length,
+            }))} />
+          )}
+          <div className="stack">
+            {groups.map((group, index) => (
+              <section key={group.section} className="card" aria-labelledby={`application-section-${index}`}>
+                <header className="card-header">
+                  <h2 id={`application-section-${index}`} className="card-title">{group.section}</h2>
+                </header>
+                <dl className="card-body application-answers">
+                  {group.answers.map((answer) => (
+                    <div key={answer.key} className="application-answer">
+                      <dt className="muted">{answer.label}</dt>
+                      <dd className="whitespace-pre-wrap">{answer.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

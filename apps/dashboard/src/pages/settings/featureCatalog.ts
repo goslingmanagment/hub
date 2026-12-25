@@ -136,11 +136,11 @@ export function configHomeHref(key: string): { to: string; hint: string } {
 }
 
 /** A feature's own parameters. The list's `?view=` and `?q=` no longer act and are not carried. */
-export function featureSettingsHref(feature: HubFeature, _source?: URLSearchParams): string {
+export function featureSettingsHref(feature: HubFeature): string {
   return `/settings/ai/features/${encodeURIComponent(feature.id)}`;
 }
 
 /** Back to the list with the feature's row open. */
-export function featureReturnHref(feature: HubFeature, _source?: URLSearchParams): string {
+export function featureReturnHref(feature: HubFeature): string {
   return `/settings/ai/features?feature=${encodeURIComponent(feature.id)}`;
 }

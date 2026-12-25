@@ -23,9 +23,7 @@ vi.mock("../apps/dashboard/src/api/sdk.ts", () => ({
   },
 }));
 
-import {
-  resolveBooleanToggle,
-} from "../apps/dashboard/src/pages/settings/ConfigurationTab.tsx";
+import { resolveBooleanToggle } from "../apps/dashboard/src/pages/settings/ConfigurationEditors.tsx";
 
 function configItem(overrides: Partial<ConfigItem> = {}): ConfigItem {
   return {

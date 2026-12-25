@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -26,7 +25,6 @@ import { useAdminUsers } from "@/api/adminUsers";
 import { KernelApiError } from "@/api/sdk";
 import { ModalShell } from "@/components/shared/ModalShell";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
-import { StaleDataNotice } from "@/components/shared/StaleDataNotice";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Tooltip } from "@/components/shared/Tooltip";
 
@@ -91,6 +89,7 @@ import {
 } from "./collectionModel.js";
 import { DisclosureCard } from "@/components/ui/DisclosureCard";
 import { ConfirmModal } from "@/components/shared/ConfirmModal";
+import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { formatBytes } from "@/lib/format";
 import { OFAPI_OFF_REASON } from "@/lib/statusWords";
@@ -399,7 +398,7 @@ function RulesScreen() {
         ofapi={ofapi}
         detail={off && pausedAudit ? `Фоновый сбор на паузе с ${localDateTime(pausedAudit.createdAt)} · ${actorName(pausedAudit.actorUserId)}.` : undefined}
       />
-      {snapshotQuery.isError && <StaleDataNotice title="Показаны последние загруженные настройки" error={snapshotQuery.error} />}
+      {snapshotQuery.isError && <Notice tone="warning" role="status">Показаны последние загруженные настройки</Notice>}
       {snapshot.backgroundPaused && !off && (
         <PausedBanner
           snapshot={snapshot}
@@ -433,21 +432,11 @@ function RulesScreen() {
               Повторить
             </button>
           )}
-          {isHubBeta ? (
-            !off && !snapshot.backgroundPaused && <button
-              type="button"
-              className="btn btn-sm btn-danger-outline"
-              disabled={busy || blocked !== null}
-              title={blocked ?? undefined}
-              onClick={() => openPausePreview(false)}
-            >
-              Остановить фоновый сбор
-            </button>
-          ) : (
+          {!off && !snapshot.backgroundPaused && (
             <button
               type="button"
               className="btn btn-sm btn-danger-outline"
-              disabled={snapshot.backgroundPaused || busy || blocked !== null}
+              disabled={busy || blocked !== null}
               title={blocked ?? undefined}
               onClick={() => openPausePreview(false)}
             >
@@ -465,13 +454,11 @@ function RulesScreen() {
         </div>
       )}
 
-      {isHubBeta ? (
-        off ? (
-          <details className="card hub-archive">
-            <summary>Лимиты и расход кредитов</summary>
-            <UsageSummary views={views} totals={totals} />
-          </details>
-        ) : <UsageSummary views={views} totals={totals} />
+      {off ? (
+        <details className="card hub-archive">
+          <summary>Лимиты и расход кредитов</summary>
+          <UsageSummary views={views} totals={totals} />
+        </details>
       ) : (
         <UsageSummary views={views} totals={totals} />
       )}
@@ -1243,7 +1230,7 @@ export function JobsCard(props: { snapshot: OfapiCollectionSnapshot; scope: Coll
   const active = jobs.filter((job) => ACTIVE_JOB_STATES.has(job.state)).length;
   // Paused, blocked and otherwise actionable jobs must stay in view. Only
   // collapse older finished runs in the unfiltered history.
-  const compact = isHubBeta && !stateFilter && jobs.length > active + 6;
+  const compact = !stateFilter && jobs.length > active + 6;
   const visibleJobs = compact && !showHistory
     ? [...jobs.filter((job) => ACTIVE_JOB_STATES.has(job.state)), ...jobs.filter((job) => !ACTIVE_JOB_STATES.has(job.state)).slice(0, 6)]
     : jobs;

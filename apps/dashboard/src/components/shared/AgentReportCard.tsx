@@ -1,6 +1,5 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
-import { useBetaLayout } from "@/lib/useBetaLayout";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Segmented } from "@/components/ui/Segmented";
 import "@agency_hub_core/ui/styles/markdown.css";
 
@@ -51,10 +50,10 @@ export function AgentReportCard({ report, body, now, titled = true }: {
   titled?: boolean;
 }) {
   // The page, the card or the first Markdown heading names a report once.
-  const narrow = useBetaLayout("(max-width: 767px)");
+  const narrow = useMediaQuery("(max-width: 767px)");
   const [layout, setLayout] = useState<"records" | "grid">("records");
-  const titleOnCard = titled && (!isHubBeta || !/^\s*#\s/u.test(body));
-  const content = !isHubBeta ? body : body.replace(/^\s*#\s+([^\r\n]+)\r?\n/u, (line, heading: string) =>
+  const titleOnCard = titled && !/^\s*#\s/u.test(body);
+  const content = body.replace(/^\s*#\s+([^\r\n]+)\r?\n/u, (line, heading: string) =>
     !titled && heading.trim() === report.title.trim() ? "" : line);
   const by = report.publishedBy === null ? null : `агент «${report.publishedBy.name}»`;
   return (

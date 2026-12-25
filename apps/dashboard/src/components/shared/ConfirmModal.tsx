@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Disclosure } from "@/components/ui/Disclosure";
 import { Notice } from "@/components/ui/Notice";
 import { Spinner } from "@/components/ui/Skeleton";
 import { ModalShell } from "./ModalShell.js";
@@ -21,11 +20,9 @@ export function ConfirmModal({
   title,
   message,
   facts,
-  details,
   confirmLabel,
   pendingLabel,
   cancelLabel = "Отмена",
-  closeLabel = "Закрыть",
   tone = "danger",
   initialFocus = "first",
   error,
@@ -36,13 +33,10 @@ export function ConfirmModal({
   title: string;
   message: ReactNode;
   facts?: readonly ConfirmFact[];
-  /** Under the facts, folded: «Подробнее». */
-  details?: ReactNode;
   confirmLabel: string;
   /** The verb in progress: «Утверждаем…». */
   pendingLabel?: string;
   cancelLabel?: string;
-  closeLabel?: string;
   tone?: "danger" | "primary";
   /** `cancel`: the focus starts on the way out, when what follows cannot be undone. */
   initialFocus?: "first" | "cancel";
@@ -56,7 +50,7 @@ export function ConfirmModal({
     if (!isPending) onClose();
   };
   return (
-    <ModalShell title={title} onClose={close} closeLabel={closeLabel} size="confirm">
+    <ModalShell title={title} onClose={close} size="confirm">
       <p className="dialog-text">{message}</p>
       {facts && facts.length > 0 && (
         <dl className="confirm-facts">
@@ -68,12 +62,11 @@ export function ConfirmModal({
           ))}
         </dl>
       )}
-      {details && <Disclosure label="Подробнее">{details}</Disclosure>}
       {error && <Notice tone="danger" role="alert">{error}</Notice>}
       <div className="dialog-actions">
         {error ? (
           <button type="button" onClick={close} className="btn" data-autofocus>
-            {closeLabel}
+            Закрыть
           </button>
         ) : (
           <>

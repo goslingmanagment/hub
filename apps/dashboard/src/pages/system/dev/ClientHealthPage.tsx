@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MOSCOW_TIME_ZONE, toBusinessDate } from "@agency_hub_core/shared";
@@ -94,7 +93,6 @@ export function ClientHealthPage() {
   }
 
   const model = clientHealthPageModel(data);
-
   const critical = new Set(CRITICAL_COUNTERS.map(([code]) => code));
   const counters = model.counters.filter((row) => !critical.has(row.code));
 
@@ -117,18 +115,16 @@ export function ClientHealthPage() {
           </div>
         </div>
       ) : (
-        <div className={isHubBeta ? "stack" : "space-y-6 sys-screen"}>
-          {isHubBeta && (
-            <div className="hub-filters">
-              <Segmented label="Отчёты расширения" value={detail} onChange={setDetail} options={[
-                { value: "report", label: "ChatSpace", count: model.reports },
-                { value: "speed", label: "Скорость" },
-                { value: "counters", label: "Счётчики", count: counters.length },
-                { value: "cache", label: "Хранилище" },
-              ]} />
-            </div>
-          )}
-          {(!isHubBeta || detail === "report") && (
+        <div className="stack">
+          <div className="hub-filters">
+            <Segmented label="Отчёты расширения" value={detail} onChange={setDetail} options={[
+              { value: "report", label: "ChatSpace", count: model.reports },
+              { value: "speed", label: "Скорость" },
+              { value: "counters", label: "Счётчики", count: counters.length },
+              { value: "cache", label: "Хранилище" },
+            ]} />
+          </div>
+          {detail === "report" && (
             <Section
               title="Проверка страницы ChatSpace"
               description={<>Всего отчётов: {formatCount(model.reports)}, с ошибкой: {formatCount(model.failedReports)}.</>}
@@ -165,7 +161,7 @@ export function ClientHealthPage() {
             </Section>
           )}
 
-          {(!isHubBeta || detail === "speed") && (
+          {detail === "speed" && (
             <Section
               title="Скорость"
               description="Сколько времени занимают действия расширения, по версиям."
@@ -222,7 +218,7 @@ export function ClientHealthPage() {
             </Section>
           )}
 
-          {(!isHubBeta || detail === "counters") && (
+          {detail === "counters" && (
             <Section
               title="Счётчики"
               description="Сколько раз за период случилось событие, по всем версиям вместе."
@@ -255,7 +251,7 @@ export function ClientHealthPage() {
             </Section>
           )}
 
-          {(!isHubBeta || detail === "cache") && (
+          {detail === "cache" && (
             <Section
               title="Сколько расширение держит у себя"
               description="Размер сохранённых данных и журналов расширения и число его элементов на странице ChatSpace."

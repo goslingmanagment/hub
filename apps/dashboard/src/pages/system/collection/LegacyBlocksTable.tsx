@@ -248,7 +248,7 @@ export function LegacyBlocksTable({ page, ofapi, blocked }: { page: SyncBlocksPa
                       {!off && block.state !== "not_available" && (
                         <>
                           <span className="cell-second sys-clamp">{formatBlockSummary(block)}</span>
-                          <SyncBlockProgress block={block} width="max-w-[180px]" />
+                          <SyncBlockProgress block={block} />
                         </>
                       )}
                     </td>

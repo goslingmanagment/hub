@@ -38,11 +38,6 @@ export function mskDayStart(now: Date, days: number): number {
   return Math.floor(local / DAY_MS) * DAY_MS - MSK_OFFSET_MS + days * DAY_MS;
 }
 
-/** A Moscow hour (fractional) on the day `days` from today, as a Date. */
-export function mskAt(now: Date, days: number, hour: number): Date {
-  return new Date(mskDayStart(now, days) + hour * HOUR_MS);
-}
-
 /** "YYYY-MM-DD" of an instant in Moscow. */
 export function mskDayKey(at: Date | number): string {
   const time = typeof at === "number" ? at : at.getTime();

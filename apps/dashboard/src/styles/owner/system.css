@@ -9,7 +9,6 @@
 .sys-screen .data-table :is(.sys-actions, .status-col) { vertical-align: middle; }
 .sys-screen .data-table .status-col { white-space: normal; }
 .sys-screen .sys-code { font-size: 12px; }
-.sys-screen .sys-screen { padding: 0; }
 .sys-screen .card-header .hub-count { vertical-align: middle; margin-left: 4px; }
 .sys-screen .sys-off-icon { flex: none; }
 .sys-screen .sys-detail-row > td, .sys-screen .state-detail-row > td { background: var(--ui-hover-soft); }

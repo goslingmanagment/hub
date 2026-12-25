@@ -7,13 +7,13 @@ import {
 } from "./syncBlockDisplay.js";
 
 /** A block's progress: a bar and what it counts. Nothing when there is none to show. */
-export function SyncBlockProgress({ block, width = "max-w-[200px]" }: { block: SyncBlockStatus; width?: string }) {
+export function SyncBlockProgress({ block }: { block: SyncBlockStatus }) {
   const mode = getBlockProgressBarMode(block);
   if (mode === "hidden" || !block.progress) return null;
   const caption = formatBlockProgressCaption(block) ?? block.progress.label;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <div className={`h-1.5 w-full flex-1 ${width} overflow-hidden rounded-full bg-hover`}>
+      <div className="h-1.5 w-full max-w-[180px] flex-1 overflow-hidden rounded-full bg-hover">
         {mode === "determinate"
           ? (
             <div

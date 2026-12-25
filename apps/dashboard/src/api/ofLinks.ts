@@ -1,6 +1,5 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
-import { isHubBeta } from "@/lib/hubEdition";
 import { kernel } from "./sdk.js";
 
 /** «Ссылки OnlyFans»: a local read of the link series (no vendor call). The
@@ -15,7 +14,6 @@ export function useOfLinks(pageId?: number | undefined, options: { enabled?: boo
     queryFn: ({ signal }) => kernel.ofLinksGet({ query: pageId === undefined ? {} : { pageId } }, { signal }),
     enabled: options.enabled ?? true,
     refetchInterval: OF_LINKS_REFRESH_MS,
-    ...(isHubBeta ? {} : { placeholderData: keepPreviousData }),
     meta: { suppressGlobalError: true },
   });
 }
@@ -42,7 +40,6 @@ export function useOfLinkChannels(
     queryFn: ({ signal }) => kernel.ofLinksChannelsGet({ query }, { signal }),
     enabled: options.enabled ?? true,
     refetchInterval: OF_LINKS_REFRESH_MS,
-    ...(isHubBeta ? {} : { placeholderData: keepPreviousData }),
     meta: { suppressGlobalError: true },
   });
 }
@@ -54,7 +51,6 @@ export function useOfLinkHistory(query: { pageId: number; linkKind: "tracking" |
     queryFn: ({ signal }) => kernel.ofLinksHistoryGet({ query }, { signal }),
     enabled: options.enabled ?? true,
     refetchInterval: OF_LINKS_REFRESH_MS,
-    ...(isHubBeta ? {} : { placeholderData: keepPreviousData }),
     meta: { suppressGlobalError: true },
   });
 }

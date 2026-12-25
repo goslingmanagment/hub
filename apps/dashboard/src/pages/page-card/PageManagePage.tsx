@@ -1,5 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { SectionIndex } from "@/components/ui/SectionIndex";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { Paperclip } from "lucide-react";
@@ -8,6 +6,7 @@ import { usePageChangeSets, usePageManageState, usePageManageSwitch } from "@/ap
 import { useDashboardShell } from "@/components/layout/DashboardShellContext";
 import { NoAnswerPanel } from "@/components/shared/StatusPanel";
 import { Notice } from "@/components/ui/Notice";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Switch } from "@/components/ui/Switch";
 import { formatAgo, formatCount } from "@/lib/format";
@@ -58,13 +57,11 @@ export function PageManagePage() {
   return (
     <div className="pc-account">
       <SwitchCard label={label} state={data} />
-      {isHubBeta && (
-        <SectionIndex label="Управление страницей" items={[
-          { id: "pm-sets-title", label: "Изменения" },
-          { id: "pm-face-title", label: "Данные страницы" },
-          { id: "pm-form", label: "Подготовить изменение" },
-        ]} />
-      )}
+      <SectionIndex label="Управление страницей" items={[
+        { id: "pm-sets-title", label: "Изменения" },
+        { id: "pm-face-title", label: "Данные страницы" },
+        { id: "pm-form", label: "Подготовить изменение" },
+      ]} />
       <PageChangeSets
         pageLabel={label}
         sets={sets.data?.sets ?? []}
@@ -164,7 +161,7 @@ function FaceCard({ state, names, onEdit }: { state: PageManageState; names: Nam
     <section className="card" aria-labelledby="pm-face-title">
       <div className="card-header">
         <div>
-          <h2 id="pm-face-title" className="card-title">{isHubBeta ? "По последним данным Hub" : "Что Hub знает о странице"}</h2>
+          <h2 id="pm-face-title" className="card-title">По последним данным Hub</h2>
           <p className="card-description">С этим сверяется изменение. Перед каждой записью Hub читает страницу заново.</p>
         </div>
       </div>

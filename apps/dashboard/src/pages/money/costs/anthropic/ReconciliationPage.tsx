@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type {
@@ -143,15 +142,13 @@ function CsvUpload({ data }: { data: Data }) {
 
   const orgOf = (target: Account) => data.orgs.find((org) => org.accountIds.includes(target.id)) ?? null;
 
-  const form = (
-    <>
+  return (
+    <DisclosureCard title="Загрузить CSV" meta="Anthropic Cost" defaultOpen={!data.configured}>
       <div className="card-body space-y-4">
-        {isHubBeta && (
-          <p className="card-description">
-            Нужен CSV со страницы Cost в консоли Anthropic. Дни из файла заменят данные этой организации за те же даты.
-            Hub автоматически учитывает ключ «hub». Остальные ключи можно отметить вручную.
-          </p>
-        )}
+        <p className="card-description">
+          Нужен CSV со страницы Cost в консоли Anthropic. Дни из файла заменят данные этой организации за те же даты.
+          Hub автоматически учитывает ключ «hub». Остальные ключи можно отметить вручную.
+        </p>
         <div className="tx-filters">
           <label className="tx-field">
             <span className="field-label">Счёт, чей это файл</span>
@@ -263,26 +260,7 @@ function CsvUpload({ data }: { data: Data }) {
           />
         );
       })()}
-    </>
-  );
-
-  return isHubBeta ? (
-    <DisclosureCard title="Загрузить CSV" meta="Anthropic Cost" defaultOpen={!data.configured}>
-      {form}
     </DisclosureCard>
-  ) : (
-    <section className="card" aria-labelledby="csv-title">
-      <div className="card-header">
-        <div className="min-w-0">
-          <h2 id="csv-title" className="card-title">Загрузить CSV</h2>
-          <p className="card-description">
-            Со страницы Cost консоли Anthropic. Дни файла заменяют прежние данные этой организации. Ключ с именем «hub»
-            считается ключом Hub, остальные — нет, пока вы не отметите иначе.
-          </p>
-        </div>
-      </div>
-      {form}
-    </section>
   );
 }
 
@@ -360,25 +338,18 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
   return (
     <section className="card" aria-labelledby="rc-days-title">
       <div className="card-header">
-        {isHubBeta ? (
-          <>
-            <h2 id="rc-days-title" className="card-title">Сверка по дням</h2>
-            <Segmented label="Дни" value={filter} onChange={setFilter} options={[
-              { value: "all", label: "Все", count: allDays.length },
-              { value: "diff", label: "Расхождения", count: diff.size },
-              { value: "gaps", label: "Пропуски", title: "Нет данных или привязки ключей", count: gaps.size },
-            ]} />
-          </>
-        ) : (
-          <h2 id="rc-days-title" className="card-title">По дням</h2>
-        )}
+        <h2 id="rc-days-title" className="card-title">Сверка по дням</h2>
+        <Segmented label="Дни" value={filter} onChange={setFilter} options={[
+          { value: "all", label: "Все", count: allDays.length },
+          { value: "diff", label: "Расхождения", count: diff.size },
+          { value: "gaps", label: "Пропуски", title: "Нет данных или привязки ключей", count: gaps.size },
+        ]} />
       </div>
       {shownDays.length === 0 ? (
         <div className="card-body">
           <div className="empty">
             <p className="empty-title">
-              {!isHubBeta ? `За ${daysWord(days)} ни Hub, ни Anthropic трат не видели.`
-                : filter === "all" ? `За ${daysWord(days)} трат нет`
+              {filter === "all" ? `За ${daysWord(days)} трат нет`
                 : filter === "diff" ? "Дней с расхождениями нет" : "Дней с пропусками нет"}
             </p>
           </div>
@@ -412,7 +383,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                       return (
                         <Fragment key={key}>
                           <tr className={index === 0 ? "rc-day-first" : undefined}>
-                            <td className="whitespace-nowrap">{index === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                            <td className="whitespace-nowrap">{index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                             <td data-cell="wide">
                               <span className="font-medium">{row.label}</span>
                               {row.split && (
@@ -445,7 +416,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     })}
                     {others.map((line, index) => (
                       <tr key={`${day}|${line.orgId}|${line.kind}|${line.apiKeyId ?? ""}`} className={`rc-other${rows.length === 0 && index === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td className="whitespace-nowrap">{rows.length === 0 && index === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                         <td data-cell="wide" title={line.orgName ?? line.orgId}>
                           {OTHER_KIND[line.kind]}
                           {(line.kind === "key" || line.kind === "unknown") && ` «${line.keyName ?? line.apiKeyId}»`}
@@ -465,7 +436,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                     ))}
                     {unattributed && (
                       <tr className={`rc-other${rows.length === 0 && others.length === 0 ? " rc-day-first" : ""}`}>
-                        <td className="whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : isHubBeta && <span className="md:hidden">{dayLabel(day)}</span>}</td>
+                        <td className="whitespace-nowrap">{rows.length === 0 && others.length === 0 ? dayLabel(day) : <span className="md:hidden">{dayLabel(day)}</span>}</td>
                         <td data-cell="wide" title="Запросы Hub к Anthropic, где счёт не записан: до того, как Hub начал его отмечать">Hub без счёта</td>
                         <td data-field="Hub" className="num">{formatAiUsd(unattributed.hubMicroUsd)}</td>
                         <td data-field="Anthropic" className="num">—</td>
@@ -561,7 +532,7 @@ export function ReconciliationPage() {
   };
 
   return (
-    <div className={isHubBeta ? "stack" : "space-y-6"}>
+    <div className="stack">
       <PageHeader
         actions={(
           <Segmented<`${Days}`>
@@ -571,7 +542,7 @@ export function ReconciliationPage() {
             options={DAYS.map((value) => ({ value: `${value}` as const, label: daysWord(value) }))}
           />
         )}
-        window={isHubBeta ? "UTC · Сегодня и вчера суммы ещё меняются" : "Сутки по UTC, как у Anthropic. Сегодня и вчера Anthropic ещё досчитывает."}
+        window="UTC · Сегодня и вчера суммы ещё меняются"
         fresh={data ? { at: data.generatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() } : undefined}
       />
       {!data && query.isError ? (

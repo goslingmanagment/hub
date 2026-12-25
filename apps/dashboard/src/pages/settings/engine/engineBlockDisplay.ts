@@ -11,9 +11,9 @@ import {
   engineDurationText,
   engineReadingState,
   engineReadingTone,
-  engineReadingWords,
   engineStopText,
   engineWaitWords,
+  READING_STATE_WORDS,
   type EngineReadingState,
   type EngineStop,
 } from "./engineDisplay.js";
@@ -96,7 +96,7 @@ export function engineSubstreamState(block: EngineBlock, substream: EngineSubstr
 }
 
 export function engineStateLabel(state: EngineReadingState): string {
-  const { text } = engineReadingWords(state, "ru");
+  const { text } = READING_STATE_WORDS[state];
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -108,15 +108,9 @@ export function engineDueText(iso: string, now: number): string {
   return `через ${engineDurationText(seconds)}`;
 }
 
-/** A stop as the tab writes it. With `keysOf` (how many keys the block or the
- *  stream has) the keys are named unless the stop takes them all. */
+/** A stop as the tab writes it; `keysOf`: how many keys the block or the stream has. */
 export function engineBlockStopText(stop: EngineStop, now: number, keysOf?: number): string {
-  return engineStopText(stop, {
-    language: "ru",
-    until: (iso) => engineClockText(iso, now),
-    listKeys: keysOf !== undefined && stop.resources.length < keysOf,
-    keysOf,
-  });
+  return engineStopText(stop, { until: (iso) => engineClockText(iso, now), keysOf });
 }
 
 function lowerFirst(text: string): string {
@@ -153,7 +147,7 @@ export function engineAttentionText(info: Pick<EngineBlockInfo, "quarantined" | 
 export function engineSubstreamStateText(block: EngineBlock, substream: EngineSubstream): string {
   const state = engineSubstreamState(block, substream);
   if (engineReadingTone(state) === "ok") {
-    const waits = substream.statusReason?.code == null ? null : engineWaitWords(substream.statusReason.code, "ru");
+    const waits = substream.statusReason?.code == null ? null : engineWaitWords(substream.statusReason.code);
     if (waits !== null) return waits.charAt(0).toUpperCase() + waits.slice(1);
   }
   return engineStateLabel(state);

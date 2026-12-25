@@ -1,106 +1,82 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
-import { useLocation, useNavigate } from "react-router";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Activity, ArrowUpRight, Database, Download, FileClock, GalleryHorizontal, KeyRound, ListChecks,
+  ListFilter, Network, Radio, Settings2, SlidersHorizontal, SquareTerminal, type LucideIcon,
+} from "lucide-react";
+import { Link, useLocation } from "react-router";
+import { partOfAnchor, screenById, screenParts, type ScreenPart } from "@agency_hub_core/ui/screens";
 import { useAuthMe } from "@/api/queries";
 import { ScreenFrameContext, type ScreenFrame } from "@/components/ui/screenFrame";
-import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
-import { partOfAnchor, screenById, screenParts, type ScreenPart } from "@agency_hub_core/ui/screens";
+
+const ICONS: Record<string, LucideIcon> = {
+  log: FileClock, queue: ListChecks, database: Database, extension: Activity, connectivity: Network, config: Settings2,
+  state: Radio, collection: ListFilter, tools: KeyRound, media: GalleryHorizontal, exports: Download, actions: SlidersHorizontal,
+};
 
 /**
- * A screen that holds several things on one page (packages/ui/src/screens.ts
- * `parts`): OnlyFans API, Разработчик. Each section is a header with its name
- * and its sentence; it opens in place, and what it holds is built the first
- * time it opens (nothing is asked of Hub for a closed one) and kept while it
- * is closed again (a draft survives). The address's anchor opens its section
- * and brings it into view (`#queue`; `#config-<key>` opens `config`); with no
- * anchor the first is open, or none (`closed`: a screen whose sections are
- * equals). Opening one writes its anchor, so the address
- * names what is on the screen. A section's «Обновлено в …» stands in its own
- * header: inside it a screen's PageHeader is `inline`.
+ * The developer directory reads nothing until a tool opens. OnlyFans API
+ * opens the first permitted tool by default. Keep visited tools mounted so
+ * that switching sections preserves drafts and in-flight operations.
+ * Deep anchors (e.g. #config-<key>) are scrolled by the tool itself.
  */
 export function ScreenSections({ screenId, sections, top, closed = false }: {
   screenId: string;
-  /** What each section draws, by its id. A section without one is not shown. */
   sections: Readonly<Record<string, () => ReactNode>>;
-  /** Said once above every section (a notice that holds for all of them). */
   top?: ReactNode;
-  /** With no anchor every section starts closed: the screen is a list of them. */
   closed?: boolean;
 }) {
   const { data: auth } = useAuthMe();
   const role = auth?.user.role ?? "team_lead";
   const parts = useMemo(() => screenParts(screenById(screenId), role).filter((part) => sections[part.id] !== undefined), [role, screenId, sections]);
   const location = useLocation();
-  const navigate = useNavigate();
-  const anchored = partOfAnchor(parts, location.hash);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(anchored ? [anchored.id] : closed ? [] : parts.slice(0, 1).map((part) => part.id)));
-  const [built, setBuilt] = useState<ReadonlySet<string>>(open);
-  // Brought into view: the section an anchor names; a deeper anchor (`#config-<key>`) is the section's own to find.
-  const [arrival, setArrival] = useState<string | null>(anchored && location.hash === `#${anchored.id}` ? anchored.id : null);
+  const active = partOfAnchor(parts, location.hash) ?? (closed ? null : parts[0]);
+  const [built, setBuilt] = useState<ReadonlySet<string>>(new Set());
 
-  // A link to another section of this screen (a new anchor) opens it and brings it into view.
-  const lastHash = useRef(location.hash);
   useEffect(() => {
-    if (location.hash === lastHash.current) return;
-    lastHash.current = location.hash;
-    const part = partOfAnchor(parts, location.hash);
-    if (!part) return;
-    setOpen((current) => new Set([...current, part.id]));
-    setBuilt((current) => new Set([...current, part.id]));
-    setArrival(location.hash === `#${part.id}` ? part.id : null);
-  }, [location.hash, parts]);
-
-  // Kept in view while what it holds loads; the person's first touch of the page takes over.
-  useScrollToAnchor(arrival ?? "", arrival !== null);
-
-  const toggle = (part: ScreenPart) => {
-    const opening = !open.has(part.id);
-    setOpen((current) => {
-      const next = new Set(current);
-      if (opening) next.add(part.id);
-      else next.delete(part.id);
-      return next;
-    });
-    if (opening) {
-      setBuilt((current) => new Set([...current, part.id]));
-      lastHash.current = `#${part.id}`;
-      navigate({ pathname: location.pathname, search: location.search, hash: part.id }, { replace: true, state: location.state });
-    }
-  };
+    if (active) setBuilt((prev) => prev.has(active.id) ? prev : new Set([...prev, active.id]));
+  }, [active]);
 
   return (
     <>
       {top && <div className="screen-parts-top empty:hidden">{top}</div>}
-      <div className="screen-parts">
-        {parts.map((part) => (
-          <Section key={part.id} part={part} open={open.has(part.id)} built={built.has(part.id)} onToggle={() => toggle(part)}>
-            {sections[part.id]!()}
-          </Section>
-        ))}
-      </div>
+      <nav className={active ? "hub-tools" : "hub-directory"} aria-label="Разделы экрана">
+        {parts.map((part) => {
+          const Icon = ICONS[part.id] ?? SquareTerminal;
+          return (
+            <Link key={part.id} to={{ search: location.search, hash: part.id }} state={location.state} replace={!!active}
+              aria-current={part.id === active?.id ? "page" : undefined} title={active ? part.why : undefined}>
+              <span className="hub-glyph"><Icon size={active ? 16 : 20} aria-hidden /></span>
+              <span>
+                <span className="hub-tool-name">{part.label}</span>
+                {!active && <span className="hub-tool-info">{part.why}</span>}
+              </span>
+              {!active && <ArrowUpRight size={17} aria-hidden />}
+            </Link>
+          );
+        })}
+      </nav>
+      {parts.map((part) => (built.has(part.id) || part.id === active?.id) && (
+        <Section key={part.id} part={part} open={part.id === active?.id}>
+          {sections[part.id]!()}
+        </Section>
+      ))}
     </>
   );
 }
 
-function Section({ part, open, built, onToggle, children }: { part: ScreenPart; open: boolean; built: boolean; onToggle: () => void; children: ReactNode }) {
+function Section({ part, open, children }: { part: ScreenPart; open: boolean; children: ReactNode }) {
   const [windowSlot, setWindowSlot] = useState<HTMLElement | null>(null);
-  const frame = useMemo<ScreenFrame>(() => ({ mode: "inline", slots: { title: null, subtitle: null, actions: null, window: windowSlot } }), [windowSlot]);
-  const bodyId = `${part.id}-body`;
+  const frame = useMemo<ScreenFrame>(() => ({
+    mode: "section", slots: { title: null, subtitle: null, actions: null, window: windowSlot },
+  }), [windowSlot]);
   return (
-    <section id={part.id} className="screen-part" aria-labelledby={`${part.id}-title`}>
-      <div className="screen-part-head">
-        <button type="button" className="screen-part-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
-          <ChevronRight size={18} aria-hidden="true" className="screen-part-chevron" />
-          <span className="min-w-0">
-            <h2 id={`${part.id}-title`} className="screen-part-title">{part.label}</h2>
-            <span className="screen-part-why">{part.why}</span>
-          </span>
-        </button>
-        <span ref={setWindowSlot} className="screen-part-window" hidden={!open} />
-      </div>
-      <div id={bodyId} className="screen-part-body" hidden={!open}>
-        {built && <ScreenFrameContext.Provider value={frame}>{children}</ScreenFrameContext.Provider>}
-      </div>
+    <section id={part.id} className="hub-tool-view" hidden={!open} aria-labelledby={`${part.id}-title`}>
+      <header className="hub-tool-head">
+        <h2 id={`${part.id}-title`} className="sr-only">{part.label}</h2>
+        <span className="hub-tool-info">{part.why}</span>
+        <span className="screen-part-window" ref={setWindowSlot} />
+      </header>
+      <ScreenFrameContext.Provider value={frame}>{children}</ScreenFrameContext.Provider>
     </section>
   );
 }

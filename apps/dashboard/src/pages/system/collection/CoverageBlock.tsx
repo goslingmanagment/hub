@@ -43,9 +43,9 @@ function scopeText(row: FloorRow, pageId: number): string {
 /** «Что держит»: a stop, the attention sentence or why its work waits. */
 function holdText(stream: Engine["streams"][number]): string {
   const stop = stream.stops[0];
-  if (stop) return engineStopText(stop, { language: "ru", until: instant, listKeys: false });
+  if (stop) return engineStopText(stop, { until: instant });
   if (stream.needsAttention && stream.reason) return stream.reason.split(/;\s*pnpm\s/)[0]!.trim();
-  if (stream.waiting) return `${engineWaitLabel(stream.waiting.reason, "ru")}${stream.waiting.until ? ` до ${instant(stream.waiting.until)}` : ""}`;
+  if (stream.waiting) return `${engineWaitLabel(stream.waiting.reason)}${stream.waiting.until ? ` до ${instant(stream.waiting.until)}` : ""}`;
   return "—";
 }
 

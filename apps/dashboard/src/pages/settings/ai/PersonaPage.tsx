@@ -1,5 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { Disclosure } from "@/components/ui/Disclosure";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { AdminAiPersona } from "@agency_hub_core/contracts";
@@ -12,7 +10,7 @@ import { RowMenu } from "@/components/ui/RowMenu";
 import { SectionTabs } from "@/components/ui/SectionTabs";
 import { Skeleton, Spinner } from "@/components/ui/Skeleton";
 import { formatMomentAgo } from "@/lib/format";
-import { errorStatus, isConflict, isUnknownOutcome } from "../settingsFeedback.js";
+import { isConflict, isUnknownOutcome } from "../settingsFeedback.js";
 import { StaleNotice } from "../StaleNotice.js";
 import { ArchivePersonaConfirm } from "./ArchivePersonaConfirm.js";
 import { PersonaDiff } from "./PersonaDiff.js";
@@ -135,7 +133,7 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
       setView("edit");
       toast.success(`Персона «${saved.displayName}» сохранена`);
     } catch (error) {
-      setSaveError(isConflict(error) ? "conflict" : isUnknownOutcome(error) ? "unknown" : errorStatus(error) === 400 ? "refused" : "refused");
+      setSaveError(isConflict(error) ? "conflict" : isUnknownOutcome(error) ? "unknown" : "refused");
     }
   }
 
@@ -256,45 +254,23 @@ function PersonaEditor({ persona, tab, stale, staleAt, refetch }: {
       <SectionTabs label="Персона" items={tabs} current={tab === "openers" ? tabs[1]!.to : tabs[0]!.to} />
       <div className="stack">
         <div className="settings-notices">{notices}</div>
-        {isHubBeta ? (
-          tab === "instruction" ? (
-            <PersonaFields
-              displayName={displayName}
-              systemBlock={systemBlock}
-              readOnly={archived}
-              touched={touched}
-              onDisplayNameChange={(value) => { setDisplayName(value); setTouched(true); }}
-              onSystemBlockChange={(value) => { setSystemBlock(value); setTouched(true); }}
-              between={(
-                <dl className="hub-persona-meta">
-                  <div><dt>Внутреннее имя</dt><dd title="По этому имени приложения находят персону. Изменить его нельзя.">{persona.key}</dd></div>
-                  <div><dt>Версия инструкции</dt><dd>{base.version}</dd></div>
-                </dl>
-              )}
-            />
-          ) : (
-            <PersonaOpeners persona={persona} />
-          )
+        {tab === "instruction" ? (
+          <PersonaFields
+            displayName={displayName}
+            systemBlock={systemBlock}
+            readOnly={archived}
+            touched={touched}
+            onDisplayNameChange={(value) => { setDisplayName(value); setTouched(true); }}
+            onSystemBlockChange={(value) => { setSystemBlock(value); setTouched(true); }}
+            between={(
+              <dl className="hub-persona-meta">
+                <div><dt>Внутреннее имя</dt><dd title="По этому имени приложения находят персону. Изменить его нельзя.">{persona.key}</dd></div>
+                <div><dt>Версия инструкции</dt><dd>{base.version}</dd></div>
+              </dl>
+            )}
+          />
         ) : (
-          tab === "instruction" ? (
-            <>
-              <PersonaFields
-                displayName={displayName}
-                systemBlock={systemBlock}
-                readOnly={archived}
-                touched={touched}
-                onDisplayNameChange={(value) => { setDisplayName(value); setTouched(true); }}
-                onSystemBlockChange={(value) => { setSystemBlock(value); setTouched(true); }}
-              />
-              <Disclosure label="Подробнее">
-                <p>Внутреннее имя: <span className="font-medium text-text-primary">{persona.key}</span>. По нему приложения узнают персону, изменить его нельзя.</p>
-                <p>Версия: {persona.version}.</p>
-                <p>Где персона используется, Hub пока не показывает.</p>
-              </Disclosure>
-            </>
-          ) : (
-            <PersonaOpeners persona={persona} />
-          )
+          <PersonaOpeners persona={persona} />
         )}
       </div>
       {archiving && (

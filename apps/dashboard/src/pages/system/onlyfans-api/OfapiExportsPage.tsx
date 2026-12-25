@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -124,7 +123,7 @@ export function OfapiExportsPage() {
   const [profile, setProfile] = useState<OfapiTypedExportProfile>("profile_visitors");
   const [dates, setDates] = useState<{ from: string; to: string } | null>(null);
   const [today] = useState(Date.now);
-  const until = isHubBeta && ofapi.status === "off" ? Math.min(today, ARCHIVE_END) : today;
+  const until = ofapi.status === "off" ? Math.min(today, ARCHIVE_END) : today;
   const { from, to } = dates ?? { from: daysAgo(7, until), to: daysAgo(1, until) };
   const [maxCredits, setMaxCredits] = useState(10); const [startCredits, setStartCredits] = useState(2);
   const [fanType, setFanType] = useState<"all" | "active" | "expired" | "latest">("all");
@@ -216,7 +215,7 @@ export function OfapiExportsPage() {
       <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">С</span><input disabled={busy} className="input" type="date" value={from} onChange={e => { setDates({ from: e.target.value, to }); clearPreview(); }} /></label>
       <label className="w-[calc(50%-6px)] sm:w-40"><span className="field-label">По</span><input disabled={busy} className="input" type="date" max={daysAgo(1)} value={to} onChange={e => { setDates({ from, to: e.target.value }); clearPreview(); }} /></label>
       <span className="cell-second sys-export-utc">дни по UTC</span>
-      {isHubBeta && dates && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDates(null); clearPreview(); }}>
+      {dates && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDates(null); clearPreview(); }}>
         {ofapi.status === "off" ? "Неделя до отключения" : "Последние 7 дней"}
       </button>}
     </div>
@@ -248,7 +247,7 @@ export function OfapiExportsPage() {
     />}
     <section className="card" aria-labelledby="export-visitors-title">
       <div className="card-header">
-        <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">{isHubBeta ? "Категории могут пересекаться. Прочерк означает, что данных нет." : "Пропущенные дни остаются неизвестными; категории посетителей могут пересекаться."}</p></div>
+        <div className="min-w-0"><h2 id="export-visitors-title" className="card-title">Посетители профиля по дням{ofapi.status === "off" ? ` · ${OFAPI_FROZEN_NOTE}` : ""}</h2><p className="card-description">Категории могут пересекаться. Прочерк означает, что данных нет.</p></div>
         <label className="flex items-center gap-2 text-sm text-text-secondary"><span>Источник</span><select disabled={busy} className="select w-auto min-h-[32px] py-1" value={source} onChange={e => setSource(e.target.value as typeof source)}><option value="export">Выгрузка CSV</option><option value="rest">Дневной график</option></select></label>
       </div>
       {!windowError && pageId > 0 && visitors.isPending && <p role="status" className="px-6 py-4 text-text-secondary">Загружаем посетителей…</p>}
@@ -260,7 +259,7 @@ export function OfapiExportsPage() {
     <section className="card" aria-labelledby="export-jobs-title">
       <div className="card-header">
         <h2 id="export-jobs-title" className="card-title">Выгрузки</h2>
-        {owner && (!isHubBeta || ofapi.status !== "off") && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
+        {owner && ofapi.status !== "off" && Boolean(jobs.data?.jobs.length) && <label className="flex flex-wrap items-center gap-2 text-sm text-text-secondary"><span>Запуск или повтор: не больше</span><input disabled={writeOff !== null || busy} className="input min-h-[32px] w-20 py-1" type="number" min={1} max={50} value={startCredits} onChange={e => { setStartCredits(Number(e.target.value)); setApprovedPreview(null); setControlPreview(null); }} /><span>кредитов</span></label>}
       </div>
       {!validStartCredits && <div className="px-6 pt-4"><p role="alert" className="notice notice-danger">Лимит на запуск — целое число от 1 до 50.</p></div>}
       {pageId > 0 && jobs.isPending && <p role="status" className="px-6 py-4 text-sm text-text-muted">Загружаем выгрузки…</p>}

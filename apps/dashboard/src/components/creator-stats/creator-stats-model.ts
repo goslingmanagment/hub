@@ -2,7 +2,6 @@ import type { CreatorStatsOverviewResponse } from "@agency_hub_core/contracts";
 import { millsDividedBy, type Mills } from "@agency_hub_core/shared";
 import { addDays } from "@agency_hub_core/ui/moscow";
 
-import { businessDateRange } from "@/components/charts/scale";
 import { formatBusinessDateShort, formatDuration, formatSeconds } from "@/lib/format";
 
 // The shapes «Статистика» draws, built from Fansly's own answers. Fansly sends a
@@ -192,11 +191,6 @@ export function dayUnfinished(row: Record<string, unknown>): boolean {
 /** A chart row of an hour that is still counting. */
 export function hourUnfinished(row: Record<string, unknown>): boolean {
   return typeof row.bucketStart === "string" && bucketInProgress(row.bucketStart, HOUR_MS);
-}
-
-/** Every UTC day of the answer's window. */
-export function windowDays(stats: { window: { fromDay: string; toDay: string } }): string[] {
-  return businessDateRange(stats.window.fromDay, stats.window.toDay);
 }
 
 /** The UTC day `days` before or after `day`: calendar arithmetic, the same for a UTC and a Moscow day. */

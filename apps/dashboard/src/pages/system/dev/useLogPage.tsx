@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { Pagination } from "@/components/shared/Pagination";
-import { isHubBeta } from "@/lib/hubEdition";
 
 /** Slice the fetched history only after searching the full response. */
 export function useLogPage(scope: string, total: number) {
@@ -9,7 +8,7 @@ export function useLogPage(scope: string, total: number) {
   const limit = 15;
   const offset = cursor.scope === scope && cursor.offset < total ? cursor.offset : 0;
   if (cursor.scope !== scope || cursor.offset !== offset) setCursor({ scope, offset });
-  const paged = isHubBeta && total > limit;
+  const paged = total > limit;
   return {
     top,
     start: paged ? offset : 0,

@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { AgentHydrationRequest, AgentHydrationRequestDecideBody } from "@agency_hub_core/contracts";
 import { Link } from "react-router";
@@ -124,7 +123,6 @@ export function frozenHydrationDecisionSummary(body: AgentHydrationRequestDecide
     : `Зафиксирован отказ · причина: ${body.reason}`;
 }
 
-
 /**
  * All THREE ceilings, always. The OnlyFans capture lane refuses a job missing any
  * of them and dies on its first lease; one approval buys one attempt, so a form
@@ -139,7 +137,6 @@ const EMPTY_DRAFT: DecisionDraft = {
   allowMarkRead: false,
   reason: "",
 };
-
 
 /** The state list of the screen, `?state=`. */
 export const HYDRATION_STATE_FILTERS: ReadonlyArray<{ value: string; label: string }> = [
@@ -172,7 +169,6 @@ function decisionErrorText(error: unknown, definite: boolean): string {
           : "Не получилось. Hub вернул ошибку.";
   return definite ? phrase : `${phrase} Итог неизвестен. Сначала обновите список; повтор отправит точно то же решение, и дважды оно не применится.`;
 }
-
 
 /** "Одобрить · до 5 кредитов, 24 ч": the button says what it permits. */
 function approveLabel(draft: DecisionDraft): string {
@@ -321,25 +317,13 @@ export function AgentRequestsCard({ state, filterControl, pageLabel, ofapi, onSh
   return (
     <section className="card" aria-labelledby="agent-requests-title">
       <div className="card-header">
-        {isHubBeta ? (
-          <>
-            <div className="min-w-0">
-              <h2 id="agent-requests-title" className="card-title">
-                Заявки агентов {data && <span className="hub-count">{items.length}{all.length >= limit ? "+" : ""}</span>}
-              </h2>
-              <p className="card-description sys-measure">Чтение OnlyFans требует одобрения и расходует кредиты.</p>
-            </div>
-            {filterControl}
-          </>
-        ) : (
-          <div className="min-w-0">
-            <h2 id="agent-requests-title" className="card-title">Заявки агентов</h2>
-            <p className="card-description sys-measure">
-              На OnlyFans чтение истории тратит кредиты, поэтому заявка выполняется только после одобрения и только в пределах лимитов.
-              На Fansly одобрять нечего: историю читает сбор данных.
-            </p>
-          </div>
-        )}
+        <div className="min-w-0">
+          <h2 id="agent-requests-title" className="card-title">
+            Заявки агентов {data && <span className="hub-count">{items.length}{all.length >= limit ? "+" : ""}</span>}
+          </h2>
+          <p className="card-description sys-measure">Чтение OnlyFans требует одобрения и расходует кредиты.</p>
+        </div>
+        {filterControl}
       </div>
       {isError && data && (
         <div className="card-body sys-card-notice">

@@ -1,7 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { SearchFallback } from "@/components/ui/SearchFallback";
-import { FindField } from "@/components/ui/FindField";
-import { Segmented } from "@/components/ui/Segmented";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
@@ -24,10 +20,13 @@ import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { FindField } from "@/components/ui/FindField";
 import { KeyValue } from "@/components/ui/KeyValue";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RowMenu } from "@/components/ui/RowMenu";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateTime, formatAgo } from "@/lib/format";
 import { AGENT_KEY_STATUS } from "@/lib/statusWords";
@@ -265,41 +264,22 @@ function AgentKeysSection({ creating, onCreating }: { creating: boolean; onCreat
 
   return (
     <section className="card" aria-labelledby="agent-keys-title">
-      {isHubBeta ? (
-        <>
-          <div className="card-header">
-            <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
-            <Disclosure label="Права, срок и замена">
-              <p>Ключ агента из «Людей» даёт доступ только к отмеченным страницам и действиям. Без агента работают только сервисные ключи для входа через Hub и проверки ключей.</p>
-              <p>Срок продлевается при использовании, максимум до 365 дней с выпуска. У агента один ключ. Его права и страницы можно изменить на месте.</p>
-              <p>При замене новый ключ получает те же права и страницы. Старый работает ещё сутки и отключается сам.</p>
-            </Disclosure>
-          </div>
-          {items.length > 0 && (
-            <div className="hub-filters hub-key-filter">
-              <Segmented label="Отбор ключей" value={cut} onChange={setCut} options={[
-                { value: "all", label: "Все", count: matches.length },
-                { value: "active", label: "Действуют", count: active.length },
-                { value: "inactive", label: "Не действуют", count: inactive.length },
-              ]} />
-              <FindField label="Название, агент или страница" value={text} onChange={setText} />
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="card-header">
-          <div className="min-w-0">
-            <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
-            <p className="card-description sys-measure">
-              Каждый ключ принадлежит агенту из «Людей» и даёт ему только отмеченные страницы и только отмеченные права. Без
-              агента бывает только ключ сервиса: вход через хаб и проверка чужих ключей. Пока ключом пользуются, срок
-              продлевается, но не дальше 365 дней с выпуска.
-            </p>
-            <p className="card-description sys-measure">
-              У агента один действующий ключ. Его права и страницы меняются на месте, без нового ключа. Новый ключ выпускают
-              на замену старому: он получает те же права и страницы, а старый работает ещё сутки и отключается сам.
-            </p>
-          </div>
+      <div className="card-header">
+        <h2 id="agent-keys-title" className="card-title">Ключи доступа</h2>
+        <Disclosure label="Права, срок и замена">
+          <p>Ключ агента из «Людей» даёт доступ только к отмеченным страницам и действиям. Без агента работают только сервисные ключи для входа через Hub и проверки ключей.</p>
+          <p>Срок продлевается при использовании, максимум до 365 дней с выпуска. У агента один ключ. Его права и страницы можно изменить на месте.</p>
+          <p>При замене новый ключ получает те же права и страницы. Старый работает ещё сутки и отключается сам.</p>
+        </Disclosure>
+      </div>
+      {items.length > 0 && (
+        <div className="hub-filters hub-key-filter">
+          <Segmented label="Отбор ключей" value={cut} onChange={setCut} options={[
+            { value: "all", label: "Все", count: matches.length },
+            { value: "active", label: "Действуют", count: active.length },
+            { value: "inactive", label: "Не действуют", count: inactive.length },
+          ]} />
+          <FindField label="Название, агент или страница" value={text} onChange={setText} />
         </div>
       )}
       {isError && keys && (

@@ -2,28 +2,23 @@ import { Link } from "react-router";
 
 import { useCreatorStats } from "@/api/creator-stats";
 import {
-  ConversionStrip,
   EngagementPanel,
   FollowersPanel,
   LastHoursPanel,
   MoneyStrip,
-  ProfilePanel,
-  ReachStrip,
+  ReachPanel,
   SubscriptionsPanel,
   TiersPanel,
-  ViewsPanel,
 } from "@/components/creator-stats/CreatorStatsPanels";
 import {
   coveredFrom,
   expectedWindow,
-  formatStatsRange,
   freshness,
   mainCadence,
-  previousWindow,
   summaryState,
-  windowOpen,
   type CreatorStats,
 } from "@/components/creator-stats/creator-stats-model";
+import { SectionIndex } from "@/components/ui/SectionIndex";
 import { PERIOD_LABELS } from "@/lib/period";
 import { buildPageCollectionRoute } from "@/lib/navigation";
 
@@ -39,13 +34,6 @@ import {
 } from "./StatsScreen.js";
 import { useStatsCheck } from "./useStatsCheck.js";
 import { useStatsPage } from "./useStatsPage.js";
-
-/** «к 5 сент. – 4 окт.» once a strip, when Fansly compares this exact window. */
-function compareText(stats: CreatorStats): string | null {
-  if (summaryState(stats) !== "exact") return null;
-  const previous = previousWindow(stats.window);
-  return formatStatsRange(previous.fromDay, previous.toDay);
-}
 
 /** Nothing was ever read: no coverage and no rows at all. */
 function neverCollected(stats: CreatorStats): boolean {
@@ -87,32 +75,30 @@ export function StatsMainPage() {
         skeleton={(
           <div className="stats-stack">
             <TilesSkeleton />
-            <TilesSkeleton />
-            <TilesSkeleton />
             <div className="stats-grid"><CardSkeleton wide height={300} /><CardSkeleton /><CardSkeleton /></div>
           </div>
         )}
       >
-        {(data) => {
-          const compare = compareText(data);
-          const open = windowOpen(data.window);
-          return (
-            <div className="stats-stack">
-              <ReachStrip stats={data} compare={compare} open={open} />
-              <MoneyStrip stats={data} compare={compare} open={open} pageLabel={pageLabel} periodKey={periodKey} check={check} />
-              <ConversionStrip stats={data} money={check.money} compare={compare} open={open} />
-              <div className="stats-grid">
-                <ViewsPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <ProfilePanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <FollowersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <SubscriptionsPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <EngagementPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <TiersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
-                <LastHoursPanel stats={data} pageLabel={pageLabel} />
-              </div>
+        {(data) => (
+          <div className="stats-stack">
+            <ReachPanel stats={data} money={check.money} pageLabel={pageLabel} periodText={periodText} />
+            <SectionIndex label="К графику" items={[
+              { id: "stats-reach", label: "Охват" },
+              { id: "stats-money", label: "Доход" },
+              { id: "stats-followers-card", label: "Подписчики" },
+              { id: "stats-engagement-card", label: "Вовлечённость" },
+              { id: "stats-hours-card", label: "Последние 72 часа" },
+            ]} />
+            <MoneyStrip stats={data} pageLabel={pageLabel} periodKey={periodKey} check={check} />
+            <div className="stats-grid">
+              <FollowersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
+              <SubscriptionsPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
+              <EngagementPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
+              <TiersPanel stats={data} pageLabel={pageLabel} periodText={periodText} />
+              <LastHoursPanel stats={data} pageLabel={pageLabel} />
             </div>
-          );
-        }}
+          </div>
+        )}
       </QueryGate>
       <HowCounted>
         <p>Все числа на этой вкладке — данные самого Fansly. Hub читает их каждый час и каждый раз перечитывает последние 14 дней.</p>

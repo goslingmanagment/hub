@@ -111,7 +111,6 @@
   .chat-foot-text { color: var(--color-text-secondary); }
 
   /* ── The fan's card ──────────────────────────────────────────────── */
-  .fan-back { align-self: flex-start; font-size: 14px; line-height: 20px; }
   .fan-head-line { display: inline-flex; flex-wrap: wrap; gap: 0 4px; }
   .fan-head-line > * + *::before { content: "·"; margin-right: 4px; color: var(--color-text-muted); }
   /* «Был чарджбэк» beside the fan's facts (0454): a mark of its own, no separator dot inside its fill. */
@@ -171,17 +170,12 @@
   .fan-version-current { color: var(--color-text-secondary); }
 
   /* ── A page's card ───────────────────────────────────────────────── */
-  .page-card-notice { margin-bottom: 24px; }
-  .page-card-window:empty { display: none; }
-  .page-card-window:not(:empty) + * { margin-left: 8px; }
   .pc-account, .pc-promo, .pc-mass { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .summary-row-note { display: block; font-size: 14px; font-weight: 400; line-height: 20px; color: var(--color-text-secondary); }
   .fan-subtitle .summary-row-note { display: inline; font-weight: 400; }
-  .summary-collection { display: flex; flex-direction: column; gap: 16px; }
-  .summary-collection-word { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .summary-collection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+  .summary-collection-word { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .summary-collection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; font-size: 15px; }
-  .summary-collection-compact .card-body { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-  .summary-collection-compact .summary-collection-word { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 
   .account-looks { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px 32px; }
   .account-looks .kv { grid-template-columns: 120px minmax(0, 1fr); }
@@ -258,7 +252,6 @@
 
   /* ── The login and connecting a page ─────────────────────────────── */
   .login-page, .connect-page { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-  .login-page > .page-header { margin-bottom: 0; }
   .login-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; align-items: start; gap: 24px; }
   .login-side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .login-card .card-header { align-items: center; }

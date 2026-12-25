@@ -50,7 +50,6 @@ const LEDGER_SOURCE_LABELS: Readonly<Record<string, string>> = {
 };
 export const sourceLabel = (source: string) => LEDGER_SOURCE_LABELS[source] ?? source;
 
-
 export { credits, creditsToUsd, creditsWord, fmtCredits, operationLabel };
 export const daysWord = (value: number) => ruPlural(value, "день", "дня", "дней");
 /** A UTC day of the hub's ledger, written as a day: «4 нояб.». */
@@ -113,13 +112,12 @@ export function BudgetMeter({ spentToday, dailyCeiling, state, retryAt, ofapi }:
 }
 
 /** «Баланс»: one line, no fill; the increases found by the balance check are neutral marks. */
-export function BalanceChart({ days, balanceByDay, refills, usd, window, frozen }: {
+export function BalanceChart({ days, balanceByDay, refills, usd, window }: {
   days: string[];
   balanceByDay: Map<string, number>;
   refills: Array<{ day: string; credits: number; count: number }>;
   usd?: ((amount: number) => string) | undefined;
-  window?: string;
-  frozen?: boolean;
+  window: string;
 }) {
   const color = "var(--color-chart-blue)";
   // Draw only observed values. Missing days stay gaps.
@@ -137,7 +135,7 @@ export function BalanceChart({ days, balanceByDay, refills, usd, window, frozen 
     <section className="card" aria-labelledby="ofc-balance-title">
       <div className="card-header">
         <h2 id="ofc-balance-title" className="card-title">Баланс</h2>
-        <span className="text-sm text-text-secondary">{window ?? `Последние ${CHART_DAYS} дней${frozen ? ", по 1 ноября" : ""}`}</span>
+        <span className="text-sm text-text-secondary">{window}</span>
       </div>
       <div className="card-body">
         {!hasReadings ? (

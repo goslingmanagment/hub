@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import {
-  ArrowLeftRight,
   Banknote,
   BookOpen,
   CalendarClock,
@@ -91,8 +90,6 @@ export interface PlaceAccount {
   signOutFailed?: boolean;
   /** «Аккаунт и устройства» (Workboard's `/workboard/account`): devices, password, the person's AI spend. */
   onAccount?: () => void;
-  /** A full page load to the other edition of this product, if available. */
-  edition?: { label: string; href: string };
 }
 
 export interface PlaceSidebarProps {
@@ -226,10 +223,8 @@ function Items({ items, props }: { items: readonly MenuItem[]; props: PlaceSideb
 function Account({ account }: { account: PlaceAccount }) {
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
-  const { edition } = account;
   const items: MenuEntry[] = [
     ...(account.onAccount ? [{ label: NAME_MENU_ACCOUNT.label, icon: Smartphone, onSelect: account.onAccount }, { separator: true as const }] : []),
-    ...(edition ? [{ label: edition.label, icon: ArrowLeftRight, onSelect: () => window.location.assign(edition.href) }] : []),
     { group: "Тема" },
     ...THEME_OPTIONS.map((option) => ({
       label: option.label,
@@ -251,7 +246,7 @@ function Account({ account }: { account: PlaceAccount }) {
             <span className="ui-side__avatar" aria-hidden>{account.name.slice(0, 1).toUpperCase()}</span>
             <span className="ui-side__who">
               <span className="ui-side__name">{account.name}</span>
-              {(!edition || account.name !== roleWord(account.role)) && <span className="ui-side__role">{roleWord(account.role)}</span>}
+              {account.name !== roleWord(account.role) && <span className="ui-side__role">{roleWord(account.role)}</span>}
             </span>
             <ChevronsUpDown size={16} strokeWidth={1.75} aria-hidden className="ui-side__chevron" />
           </button>

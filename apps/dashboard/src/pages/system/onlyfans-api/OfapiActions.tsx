@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { OfapiAction, OfapiActionIntent } from "@agency_hub_core/contracts";
@@ -172,7 +171,7 @@ export function OfapiActions() {
     {showWorkspace && <section className="card" aria-labelledby="ofapi-actions-history-title">
       <div className="card-header">
         <h2 id="ofapi-actions-history-title" className="card-title">Последние действия</h2>
-        {isHubBeta && history.data && <Segmented label="Состояние действия" value={filter} onChange={setFilter} options={[
+        {history.data && <Segmented label="Состояние действия" value={filter} onChange={setFilter} options={[
           { value: "all", label: "Все", count: recent.length },
           { value: "unresolved", label: "Нужно проверить", count: unresolved.length },
         ]} />}
@@ -203,7 +202,7 @@ export function OfapiActions() {
       </fieldset>
         </details>
       </form>
-      <section hidden={isHubBeta && ofapi.status === "off" && !intent && !error} className="card min-w-0" aria-label="Результат действия">
+      <section hidden={ofapi.status === "off" && !intent && !error} className="card min-w-0" aria-label="Результат действия">
         {intent ? <>
           <div className="card-header">
             <div className="min-w-0"><h2 className="card-title">{reviewedForm?.label ?? intent.action}</h2><p className="card-description">{intent.pageLabel}</p></div>

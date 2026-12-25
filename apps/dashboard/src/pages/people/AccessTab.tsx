@@ -33,7 +33,7 @@ export function AccessTab({ person, part, onChanged }: { person: RegistryPerson;
           description={loginWords(login)}
           className="registry-login"
         >
-          <PersonAccess userId={login.userId} variant="page" part={part} onChanged={onChanged} onDeleted={onChanged} />
+          <PersonAccess userId={login.userId} part={part} onChanged={onChanged} onDeleted={onChanged} />
         </Section>
       ))}
       {deleted.length > 0 && part === "logins" && (

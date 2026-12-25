@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -43,7 +42,7 @@ export function SectionTabs({ items, label, sub = false, current: currentTo, end
   if (all.length < 2) return null;
   return (
     <nav aria-label={label} className={sub ? "section-subnav" : "section-tabs"}>
-      {isHubBeta && !sub && (all.length > 3 || end) && (
+      {!sub && (all.length > 3 || end) && (
         <Menu
           label={label}
           align="start"

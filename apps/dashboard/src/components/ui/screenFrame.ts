@@ -11,10 +11,9 @@ export interface ScreenFrame {
   /**
    * `section`: the header belongs to the section, a screen's title and sentence
    * are dropped. `deep`: the screen is the object, its title goes into the
-   * header. `inline`: the frame's header is about something else (a page's
-   * card), the screen keeps a smaller heading of its own.
+   * header.
    */
-  mode: "section" | "deep" | "inline";
+  mode: "section" | "deep";
   slots: {
     title: HTMLElement | null;
     subtitle: HTMLElement | null;
@@ -23,8 +22,11 @@ export interface ScreenFrame {
   };
 }
 
-export const ScreenFrameContext = createContext<ScreenFrame | null>(null);
+export const ScreenFrameContext = createContext<ScreenFrame>({
+  mode: "section",
+  slots: { title: null, subtitle: null, actions: null, window: null },
+});
 
-export function useScreenFrame(): ScreenFrame | null {
+export function useScreenFrame(): ScreenFrame {
   return useContext(ScreenFrameContext);
 }

@@ -1,10 +1,10 @@
-import { hubBase } from "@/lib/hubEdition";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 import { ChevronRight } from "lucide-react";
 import type { AdminAiChatterLimit, AdminAiSpendResponse, AdminChatterUsageResponse } from "@agency_hub_core/contracts";
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
 import { useAdminChatterUsage } from "@/api/adminUsage";
+import { AppLink } from "@/components/shared/AppLink";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { Notice } from "@/components/ui/Notice";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -183,7 +183,7 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
                           <ChevronRight size={16} aria-hidden="true" />
                         </button>
                         <div className="min-w-0">
-                          <a className="money-link font-medium" href={isChatter ? personHref(entry.userId) : hubBase + personHref(entry.userId, false)}>{entry.username}</a>
+                          <AppLink className="money-link font-medium" to={personHref(entry.userId, isChatter)}>{entry.username}</AppLink>
                           {entry.role && <div className="ai-sub">{ROLE_WORD[entry.role] ?? entry.role}</div>}
                         </div>
                       </div>

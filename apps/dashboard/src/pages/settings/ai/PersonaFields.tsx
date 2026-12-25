@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useBlocker } from "react-router";
@@ -47,40 +46,6 @@ export function PersonaFields({
   }
   const nameError = touched && !displayName.trim() ? "Нужно название." : undefined;
   const textError = touched && !/\S/.test(systemBlock) ? "Инструкция не может быть пустой." : undefined;
-  if (!isHubBeta) return (
-    <div className="persona-form">
-      <Field label="Название" hint="Его видят чаттеры, когда выбирают персону." error={nameError}>
-        <input
-          value={displayName}
-          maxLength={DISPLAY_NAME_MAX}
-          readOnly={readOnly}
-          aria-invalid={nameError !== undefined}
-          onChange={(event) => onDisplayNameChange(event.target.value)}
-          placeholder="например, Мия: нежная и игривая"
-          className="input"
-        />
-      </Field>
-      {between}
-      <div>
-        <label htmlFor="persona-system-block" className="field-label">Инструкция для ИИ</label>
-        <textarea
-          id="persona-system-block"
-          value={systemBlock}
-          maxLength={SYSTEM_BLOCK_MAX}
-          readOnly={readOnly}
-          aria-invalid={textError !== undefined}
-          onChange={(event) => onSystemBlockChange(event.target.value)}
-          placeholder="Кто она, как пишет, о чём говорит и чего избегает…"
-          className="textarea persona-textarea"
-        />
-        <div className="persona-counter">
-          <span>Характер, манера речи и ограничения персоны.</span>
-          <span className="tabular-nums">{formatCount(systemBlock.length)} из {formatCount(SYSTEM_BLOCK_MAX)} знаков</span>
-        </div>
-        {textError && <p className="field-error" role="alert">{textError}</p>}
-      </div>
-    </div>
-  );
 
   return (
     <div className={`persona-form hub-persona-form ${wide ? "is-wide" : ""}`}>

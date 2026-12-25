@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 export function ModalShell({
@@ -6,22 +6,17 @@ export function ModalShell({
   title,
   onClose,
   closeLabel = "Закрыть",
-  restoreFocusRef,
   // A dialog holding something the person cannot get back — a
   // one-time link shown once — refuses the casual dismissals. Escape and a
   // stray backdrop click stop closing it; only the explicit close button does.
   explicitCloseOnly = false,
-  wide = false,
   size,
 }: {
   children: ReactNode;
   title: string;
   onClose: () => void;
   closeLabel?: string;
-  restoreFocusRef?: RefObject<HTMLElement | null>;
   explicitCloseOnly?: boolean;
-  /** Room for charts side by side. */
-  wide?: boolean;
   /** `confirm`: the narrow window of a question (480). `short`: a form of a few
    *  fields or a window of settings (560). */
   size?: "confirm" | "short";
@@ -57,12 +52,9 @@ export function ModalShell({
       ?? dialog?.querySelector<HTMLElement>("button:not([disabled])");
     focusable?.focus();
     return () => {
-      const target = previouslyFocused?.isConnected && previouslyFocused.getClientRects().length > 0
-        ? previouslyFocused
-        : restoreFocusRef?.current;
-      target?.focus();
+      if (previouslyFocused?.isConnected && previouslyFocused.getClientRects().length > 0) previouslyFocused.focus();
     };
-  }, [restoreFocusRef]);
+  }, []);
 
   return (
     <div
@@ -77,7 +69,7 @@ export function ModalShell({
         tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`dialog ${size === "confirm" ? "dialog-confirm" : size === "short" ? "dialog-short" : wide ? "dialog-wide" : "dialog-form"}`}
+        className={`dialog ${size === "confirm" ? "dialog-confirm" : size === "short" ? "dialog-short" : "dialog-form"}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dialog-head">

@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { useOfLinkChannels, useOfLinks } from "@/api/ofLinks";
+import { useDashboardShell } from "@/components/layout/DashboardShellContext";
+import { scopedTraffic } from "@/lib/trafficNavigation";
 import { KernelApiError } from "@/api/sdk";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
 import { formatMills } from "@/lib/format";
@@ -25,14 +28,30 @@ const METRICS: ReadonlyArray<{ value: SourceMetric; label: string; title: string
  * read (`ofLinksGet`): no request reaches OnlyFans. What is drawn comes from sourceView.ts.
  */
 export function TrafficSourcePage() {
+  const [params] = useSearchParams();
+  const scope = params.get("scope");
+  const { key } = useParams();
+  return scope ? <ScopedSource key={key} label={scope} /> : <SourceDetails key={key} />;
+}
+
+function ScopedSource({ label }: { label: string }) {
+  const { pageCatalogState, findPageByLabel, retryPageCatalog } = useDashboardShell();
+  if (pageCatalogState === "loading") return <TableSkeleton rows={5} columns={4} />;
+  if (pageCatalogState === "error") return <NoAnswerPanel retry={retryPageCatalog} />;
+  const page = findPageByLabel(label);
+  if (!page || page.platform !== "onlyfans") return <StatusPanel title="Такой страницы OnlyFans нет" />;
+  return <SourceDetails key={page.id} pageId={page.id} label={label} />;
+}
+
+function SourceDetails({ pageId, label }: { pageId?: number; label?: string }) {
   const key = useParams().key ?? "";
   const valid = /^[a-z0-9][a-z0-9_-]{0,63}\.[a-z0-9][a-z0-9_-]{0,63}$/.test(key);
   const range = sourceRange(moscowToday());
-  const recent = useOfLinkChannels({ ...range, days: true, channelKey: key }, { enabled: valid });
+  const recent = useOfLinkChannels({ ...range, pageId, days: true, channelKey: key }, { enabled: valid });
   const counter = recent.data?.channels[0]?.counterPage != null;
   // All time, with what was paid and the journal's rows; a counter source's days too (its total is their sum).
-  const allTime = useOfLinkChannels({ paid: true, payments: true, channelKey: key, days: counter }, { enabled: valid && recent.data !== undefined });
-  const links = useOfLinks(undefined, { enabled: valid });
+  const allTime = useOfLinkChannels({ pageId, paid: true, payments: true, channelKey: key, days: counter }, { enabled: valid && recent.data !== undefined });
+  const links = useOfLinks(pageId, { enabled: valid });
   const [metric, setMetric] = useState<SourceMetric>("fans");
   const [allPayments, setAllPayments] = useState(false);
 
@@ -58,7 +77,11 @@ export function TrafficSourcePage() {
       <PageHeader
         title={view.title}
         description={view.facts.length > 0 ? <span className="tl-facts">{view.facts.join(" · ")}</span> : undefined}
-        fresh={{ at: view.dataAt ?? recent.data.generatedAt }}
+        fresh={{
+          at: view.dataAt ?? recent.data.generatedAt,
+          refreshing: recent.isFetching || allTime.isFetching || links.isFetching,
+          onRefresh: () => void Promise.all([recent.refetch(), allTime.refetch(), links.refetch()]),
+        }}
       />
       <QueryNotice
         error={recent.isError || allTime.isError || links.isError}
@@ -66,8 +89,9 @@ export function TrafficSourcePage() {
         retry={() => Promise.all([recent.refetch(), allTime.refetch(), links.refetch()])}
         at={recent.dataUpdatedAt}
       />
-      <div className="ts-sheet tl-sheet tsrc-sheet card">
+      <div className="ts-sheet tl-sheet tsrc-sheet">
         <div className="tl-figures">
+          <h2 className="tl-figure-label">За всё время{label && " · " + label}</h2>
           {allTime.data ? (
             <>
               <div className="tl-figure-row">
@@ -78,7 +102,9 @@ export function TrafficSourcePage() {
                   </p>
                 ))}
               </div>
-              {view.clicks && <p className="tl-clicks">{view.clicks} за всё время</p>}
+              {view.clicks && <p className="tl-clicks">{view.clicks}</p>}
+              {label && allTime.data.channels.some((row) => row.contractors.length > 0) &&
+                <p className="tl-clicks">Выплаты подрядчикам указаны по всем страницам.</p>}
             </>
           ) : allTime.isError ? <NoAnswerPanel retry={allTime.refetch} /> : <TableSkeleton rows={1} columns={3} />}
         </div>
@@ -100,7 +126,7 @@ export function TrafficSourcePage() {
           />
         </section>
 
-        <LinksSection view={view} />
+        <LinksSection key={key} view={view} scope={label} />
         <PaymentsSection view={view} all={allPayments} showAll={() => setAllPayments(true)} loading={!allTime.data} />
         {view.contractors.length > 0 && <ContractorsSection view={view} />}
       </div>
@@ -108,13 +134,18 @@ export function TrafficSourcePage() {
   );
 }
 
-function LinksSection({ view }: { view: SourcePageView }) {
+function LinksSection({ view, scope }: { view: SourcePageView; scope?: string }) {
+  const [search, setSearch] = useState("");
+  const shown = view.links.filter((link) => `${link.name} ${link.page}`.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <section className="tl-section" aria-label="Ссылки">
-      <h2 className="tl-section-title">Ссылки</h2>
+      <div className="tl-section-head">
+        <h2 className="tl-section-title">Ссылки <span className="hub-count">{shown.length}</span></h2>
+        {view.links.length > 3 && <FindField label="Ссылка или страница" value={search} onChange={setSearch} />}
+      </div>
       {view.links.length === 0 ? <p className="tsrc-quiet">Ссылок нет</p> : (
         <div className="table-wrap">
-          <table className="data-table tsrc-links">
+          <table className="data-table tsrc-links hub-records">
             <thead>
               <tr>
                 <th scope="col">Ссылка</th>
@@ -126,14 +157,15 @@ function LinksSection({ view }: { view: SourcePageView }) {
               </tr>
             </thead>
             <tbody>
-              {view.links.map((link) => (
+              {shown.length === 0 && <tr><td colSpan={6}>Таких ссылок нет</td></tr>}
+              {shown.map((link) => (
                 <tr key={link.key} className={link.quiet ? "tsrc-link-quiet" : undefined}>
-                  <td><Link className="link" to={link.to}>{link.name}</Link></td>
-                  <td>{link.page}</td>
-                  <td>{link.state ?? "—"}</td>
-                  <td className="num">{link.clicks}</td>
-                  <td className="num">{link.fans}</td>
-                  <td className="num">{link.brought}</td>
+                  <td><Link className="hub-drill" to={scopedTraffic(link.to, scope)}>{link.name}</Link></td>
+                  <td data-field="Страница">{link.page}</td>
+                  <td data-field="Состояние">{link.state ?? "—"}</td>
+                  <td data-field="Клики" className="num">{link.clicks}</td>
+                  <td data-field="Фаны" className="num">{link.fans}</td>
+                  <td data-field="Принесли" className="num">{link.brought}</td>
                 </tr>
               ))}
             </tbody>
