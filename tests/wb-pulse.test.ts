@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
 } from "@agency_hub_core/db";
-import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
+import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, pulseRecentConversation, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
 import { DAY, HOUR, midnightOf } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { readTalks } from "../apps/runtime/src/services/fan-pulse-read.ts";
@@ -102,7 +102,7 @@ describe("a fan's row", () => {
     const fresh = { ...initial, chat: tail, olderOut: olderOut[0] ?? null };
     expect(fanAnswersAt(fresh, around, NOW - 1).fan).toMatchObject({ ...expected, author: null });
     expect(fanAnswersAt(fresh, around, NOW).fan).toMatchObject({
-      shift: true, lane: "check", reconnect: false, nextCheck: expected.nextCheck, contact: { stage: "backlog", attempts: 2 },
+      shift: false, lane: "check", reconnect: false, nextCheck: expected.nextCheck, contact: { stage: "backlog", attempts: 2 },
     });
   });
 
@@ -137,23 +137,23 @@ describe("a fan's row", () => {
     const due = new Date(NOW).toISOString();
     expect(at(sent, sent - 61 * DAY, [1, 2], NOW)).toMatchObject({ contact: { attempts: 1, interval: 30 } });
     expect(at(sent, first, [1, 2], NOW - 1)).toMatchObject({ shift: false, nextCheck: due, contact: { attempts: 2 } });
-    expect(at(first, sent, [1, 2], NOW)).toMatchObject({ shift: true, nextCheck: due, otherContact: { author: "Other" } });
-    expect(at(first, sent, [1, 2], NOW + DAY)).toMatchObject({ shift: true, nextCheck: due });
+    expect(at(first, sent, [1, 2], NOW)).toMatchObject({ lane: "check", shift: false, nextCheck: due, otherContact: { author: "Other" } });
+    expect(at(first, sent, [1, 2], NOW + DAY)).toMatchObject({ lane: "check", shift: false, nextCheck: due });
     expect(at(first, sent, [1], NOW - 1)).toMatchObject({ shift: false, nextCheck: null, contact: null, otherContact: null });
-    expect(at(first, sent, [1], NOW)).toMatchObject({ shift: true, otherContact: null });
+    expect(at(first, sent, [1], NOW)).toMatchObject({ lane: "check", shift: false, otherContact: null });
   });
 
-  it("returns an outstanding manual check to reactivation after a full day without personal messages", () => {
+  it("keeps a manual check and its reading mark when the last personal message ages out of the recent filter", () => {
     const due = NOW + 21 * MINUTE + 123;
     const one = reading([fan(NOW - 6 * DAY), team(due - DAY), said(NOW - HOUR, "bulk", "Announcement")], { custom: true });
     const get = (t: number) => fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(t));
     const before = get(NOW);
     expect(before.doc.fan).toMatchObject({ shift: false, lane: "check", reason: "order" });
-    expect(before.dueAt).toEqual(new Date(due));
-    expect(get(due - 1).doc.fan).toMatchObject({ shift: false });
+    expect(pulseRecentConversation(before.doc.fan!, due - 1)).toBe(true);
     const returned = get(due).doc.fan;
-    expect(returned).toMatchObject({ shift: true, lane: "check", reason: "order" });
-    expect(returned?.version).not.toBe(before.doc.fan?.version);
+    expect(pulseRecentConversation(returned!, due)).toBe(false);
+    expect(returned).toMatchObject({ shift: false, lane: "check", reason: "order" });
+    expect(returned?.version).toBe(before.doc.fan?.version);
   });
 
   it("wakes at the exact end of a repeat pause even if the fan has been quiet for 90 days", () => {
@@ -165,7 +165,7 @@ describe("a fan's row", () => {
     const before = get(due - 1);
     expect(before.doc.fan).toMatchObject({ shift: false, nextCheck: new Date(due).toISOString() });
     expect(before.dueAt).toEqual(new Date(due));
-    expect(get(due).doc.fan).toMatchObject({ shift: true, lane: "check", reconnect: false, contact: { stage: "backlog" } });
+    expect(get(due).doc.fan).toMatchObject({ shift: false, lane: "check", reconnect: false, contact: { stage: "backlog" } });
   });
 
   it("reads beyond a busy chat's short tail before declaring a gap or omitting its contacts", async () => {

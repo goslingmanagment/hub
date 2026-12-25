@@ -15,11 +15,17 @@ export function pulseRecentConversation(row: Conversation, now: number) {
   return Math.max(ms(row.lastIn), ms(row.lastOut), ms(row.otherContact?.at ?? null)) > now - DAY;
 }
 
-/** Replies have their own queue. A check in a live conversation stays in «Проверить»,
- * unless a specific review date has already arrived. Never promote a deferred row. */
-export function pulseOnShift(row: Conversation & Pick<WbPulseFan, "shift" | "lane" | "nextCheck">, now: number) {
-  if (!row.shift || row.lane === "answer") return false;
-  return !pulseRecentConversation(row, now) || (!!row.nextCheck && ms(row.nextCheck) <= now);
+type Action = Pick<WbPulseFan, "lane" | "reconnect">;
+const outreach = (row: Action) => row.lane === "personal" || row.lane === "return";
+
+/** A possible topic is still a review until the rule clears it for contact. */
+export function pulseNeedsReview(row: Action) {
+  return row.lane === "check" || (outreach(row) && !row.reconnect);
+}
+
+/** «На смену» is for ready reactivation only. A review deadline never clears a chat for contact. */
+export function pulseOnShift(row: Conversation & Action & Pick<WbPulseFan, "shift" | "nextCheck">, now: number) {
+  return row.shift && outreach(row) && row.reconnect && ms(row.nextCheck) <= now && !pulseRecentConversation(row, now);
 }
 
 /** What the queues ask of a row. */
@@ -43,7 +49,7 @@ export const PULSE_QUEUES = {
   answer: seen((r) => r.lane === "answer"),
   return: seen((r) => r.lane === "return"),
   personal: seen((r) => r.lane === "personal"),
-  check: seen((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
+  check: seen(pulseNeedsReview),
   all: visible,
   soon: seen((r) => r.signal === "soon"),
   whales: seen(whale),
@@ -75,10 +81,11 @@ export function pulseQueueCounts(rows: readonly WbPulseQueued[], now: number): R
   return Object.fromEntries(FAN_PULSE_QUEUES.map((name) => [name, rows.filter((r) => PULSE_QUEUES[name](r, now)).length])) as Record<WbPulseQueue, number>;
 }
 
-type Place = Pick<WbPulseFan, "priority" | "grossMills" | "member" | "shift" | "lane"> & { metrics: Pick<WbPulseFan["metrics"], "spend30Mills"> };
+type Place = Action & Pick<WbPulseFan, "priority" | "grossMills" | "member" | "shift"> & { metrics: Pick<WbPulseFan["metrics"], "spend30Mills"> };
 
 /** Replies and checks keep their spend tie-break when they leave the reactivation list. */
-const recentSpend = (row: Place) => row.shift || row.lane === "answer" || row.lane === "check" ? row.metrics.spend30Mills : 0;
+const ranked = (row: Action & Pick<WbPulseFan, "shift">) => row.shift || row.lane === "answer" || pulseNeedsReview(row);
+const recentSpend = (row: Place) => ranked(row) ? row.metrics.spend30Mills : 0;
 export const comparePulsePriority = (a: Place, b: Place | WbPulsePosition["after"]) =>
   b.priority - a.priority || ("recent" in b ? b.recent : recentSpend(b)) - recentSpend(a) || b.grossMills - a.grossMills || a.member - b.member;
 
@@ -118,7 +125,7 @@ type ShiftFacts = Conversation & Pick<WbPulseFan, "shift" | "lane" | "reason" | 
  * The team can interrupt the silence on either page. The fan's own last message orders the remaining chats. */
 function quietWhale(row: ShiftFacts, incoming: number, now: number) {
   const cutoff = now - 5 * DAY;
-  return row.shift && row.lane !== "answer" && spenderTierOf(row.grossMills) === "Whale"
+  return (pulseOnShift(row, now) || pulseNeedsReview(row)) && spenderTierOf(row.grossMills) === "Whale"
     && row.hasChat && !row.access && !row.historyPaused && row.reason !== "history"
     && row.contact?.stage !== "waiting" && row.contact?.stage !== "backlog" && ms(row.nextCheck) <= now
     && incoming > 0 && incoming <= cutoff && ms(row.lastOut) <= cutoff && ms(row.otherContact?.at ?? null) <= cutoff;
@@ -135,30 +142,31 @@ export function pulseRecentlyDue(row: Pick<WbPulseFan, "nextCheck">, now: number
 export function pulsePriorityGroup(row: ShiftFacts, now: number) {
   const incoming = ms(row.lastIn);
   if (quietWhale(row, incoming, now)) return "quietWhales";
-  const pending = row.lane === "answer" || (row.lane === "check" && !row.shift && row.metrics.pendingSince && incoming > ms(row.lastOut));
+  const pending = row.lane === "answer" || (pulseNeedsReview(row) && row.metrics.pendingSince && incoming > ms(row.lastOut));
   if (pending && incoming > 0 && incoming <= now) {
     if (incoming > now - HOUR) return "hour";
     if (incoming > now - DAY) return "day";
   }
   if (row.lane === "answer") return "earlier";
+  if (row.reconnect) return "focus";
   if ((row.needsAttention && row.contact?.stage !== "priority") || row.reason === "tip" || row.reason === "missedReply") return "review";
-  if (row.contact?.stage === "priority" || row.reconnect) return "focus";
+  if (row.contact?.stage === "priority") return "priorityReview";
   if (pulseRecentlyDue(row, now)) return "due";
   if (row.contact?.stage === "backlog") return "backlog";
   return "routine";
 }
 
 // Keep the priority order in each queue, including replies outside the shift.
-const shiftPriority = { quietWhales: 8000, focus: 7000, hour: 6000, day: 5000, earlier: 4000, review: 3000, due: 1500, routine: 1000, backlog: 900 };
+const sectionPriority = { quietWhales: 8000, focus: 7000, priorityReview: 7000, hour: 6000, day: 5000, earlier: 4000, review: 3000, due: 1500, routine: 1000, backlog: 900 };
 type PriorityFacts = ShiftFacts & Pick<WbPulseDoc, "score">
   & { metrics: Pick<WbPulseDoc["metrics"], "usualReplyMinutes"> };
 
 export function pulsePriority(row: PriorityFacts, seenAt: string | null, now: number): number {
-  if (row.shift || row.lane === "answer" || (row.lane === "check" && pulseRecentConversation(row, now))) {
+  if (ranked(row)) {
     const group = pulsePriorityGroup(row, now);
     // The top section has no upper bound. Its minute count uses the same fixed clock across a paged walk.
-    if (group === "quietWhales") return shiftPriority[group] + Math.floor((now - ms(row.lastIn)) / 60_000);
-    return shiftPriority[group] + (row.lane === "answer" ? 2 : 0) + (spenderTierOf(row.grossMills) === "Whale" ? 1 : 0);
+    if (group === "quietWhales") return sectionPriority[group] + Math.floor((now - ms(row.lastIn)) / 60_000);
+    return sectionPriority[group] + (row.lane === "answer" ? 2 : 0) + (spenderTierOf(row.grossMills) === "Whale" ? 1 : 0);
   }
   const { score, lastIn, metrics, access } = row;
   const silent = lastIn ? (now - ms(lastIn)) / DAY : 90;

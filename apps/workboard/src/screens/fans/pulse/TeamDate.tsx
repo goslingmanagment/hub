@@ -54,7 +54,7 @@ export function TeamDate({ row, board }: { row: Row; board: PulseBoard }) {
       <label>Повод<select value={purpose} onChange={(event) => choose(event.target.value as Schedule["purpose"])}>
         {Object.entries(labels).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
       </select></label>
-      <small>Чат вернётся в смену для проверки. Дата общая для страницы. Автоотправки нет.</small>
+      <small>В назначенный день ищите чат во вкладке «Проверить». Дата общая для страницы. Автоотправки нет.</small>
       <div>
         <button className="wb-hot" type="submit" disabled={busy || date < tomorrow}>Сохранить</button>
         {current && <button type="button" disabled={busy} onClick={() => save.mutate(null)}>Снять дату</button>}

@@ -1,5 +1,5 @@
 import {
-  comparePulsePriority, pulseAccessPending, pulseInRadar as inRadar, pulseOnShift, pulseVisible as visible, pulseWhale as whale,
+  comparePulsePriority, pulseAccessPending, pulseInRadar as inRadar, pulseNeedsReview, pulseOnShift, pulseVisible as visible, pulseWhale as whale,
 } from "@agency_hub_core/shared";
 import type { FanPulseRow } from "@agency_hub_core/contracts";
 
@@ -203,12 +203,12 @@ export function action(r: Row) {
     return "Пока рано";
   }
   if (r.reason === "history") return titles.history;
+  if (r.reconnect) return "Пора написать";
   if (c?.stage === "priority") return "В приоритете";
   if (c?.stage === "watch") return "На заметку";
   if (c?.stage === "backlog") return "Проверить · 90+ д";
   if (c && (r.reason === "noTopic" || r.reason === "rhythm" || r.reason === "oldTurn")) return "Срок подошёл";
   if (r.lane === "check" && r.fundraiser?.similarTask) return "Сверить отправку";
-  if (r.reconnect) return "Пора написать";
   if (r.reason === "teamDate") return onPause(r) ? "Назначено" : "Пора проверить";
   if (r.reminder) return onPause(r) ? "Ждём дату" : "Сверить дату";
   if (r.lane === "check" && r.reason === "repeat") return "Сверить отклик";
@@ -323,9 +323,9 @@ export function collections(rows: Row[], asOf: string) {
     if (pulseOnShift(r, now)) g.shift.rows.push(r);
     if (r.reconnect) g.reconnect.rows.push(r);
     if (radar) g.risk.rows.push(r);
-    if (r.lane === "answer" || r.lane === "return" || r.lane === "personal" || r.lane === "check") g[r.lane].rows.push(r);
+    if (r.lane === "answer" || r.lane === "return" || r.lane === "personal") g[r.lane].rows.push(r);
     else if (onPause(r)) g.pause.rows.push(r);
-    if (!r.reconnect && (r.lane === "return" || r.lane === "personal")) g.check.rows.push(r);
+    if (pulseNeedsReview(r)) g.check.rows.push(r);
     if (r.signal === "soon") g.soon.rows.push(r);
     if (whale(r)) {
       g.whales.rows.push(r);

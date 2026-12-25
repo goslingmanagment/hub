@@ -113,7 +113,7 @@ export function PageIdentity({ page, pages, queue, mask }: {
 }
 
 const metrics = {
-  shift: "На смену", reconnect: "Пора написать", answer: "Ответить", return: "Вернуть", risk: "По сроку", all: "Видны",
+  shift: "На смену", check: "Проверить", reconnect: "Пора написать", answer: "Ответить", return: "Вернуть", risk: "По сроку", all: "Видны",
   whaleRisk: "Киты в риске", whales: "Киты от $600", written: "Я писал · 30 дн.", personal: "Личное",
   mine: "Мои задания", reviewed: "Ручной разбор", tips: "Чаевые · 7 дн.", pause: "Пауза", archive: "Архив",
   access: "Сверить доступ", channel: "Чат недоступен", other: "Вне доступа",
@@ -121,7 +121,7 @@ const metrics = {
 const headings = { ...metrics, ranking: "Spenders" };
 type Column = keyof typeof headings;
 const layouts = {
-  wide: ["shift", "risk", "answer", "pause", "compare", "all", "ranking"],
+  wide: ["shift", "risk", "answer", "check", "compare", "all", "ranking"],
   medium: ["shift", "risk", "answer", "compare", "ranking"],
   small: ["shift", "risk", "compare"],
   mini: ["shift", "risk"],

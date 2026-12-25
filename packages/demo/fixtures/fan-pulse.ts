@@ -1,5 +1,5 @@
 import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
-import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulseOnShift, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulseNeedsReview, pulseOnShift, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoFanAvatar, demoPageAvatar } from "../avatars.ts";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
@@ -185,7 +185,7 @@ function queuesOf(rows: readonly FanPulseRow[], now: number): Record<FanPulseQue
   const lane = (name: FanPulseRow["lane"]) => seen.filter((r) => r.lane === name);
   return {
     shift: seen.filter((r) => r.shift), reconnect: seen.filter((r) => r.reconnect), risk, answer: lane("answer"), return: lane("return"), personal: lane("personal"),
-    check: seen.filter((r) => r.lane === "check" || !r.reconnect && (r.lane === "return" || r.lane === "personal")),
+    check: seen.filter(pulseNeedsReview),
     all: seen, soon: seen.filter((r) => r.signal === "soon"), whales: seen.filter(whale),
     whaleRisk: risk.filter(whale), afterGoal: seen.filter((r) => whale(r) && r.hasChat && r.signal !== "missing" && !!r.fundraiser?.afterDialogue),
     cohort: rows.filter((r) => !!r.review?.checkpoint), reviewed: rows.filter((r) => !!r.review?.checkpoint?.outcome),

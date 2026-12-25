@@ -36,8 +36,8 @@ describe("the walk of a queue", () => {
     const whale = SPENDER_TIERS[0].fromMills;
     const fan = (member: number, patch: Partial<FanPulseRow>) => {
       const row = {
-        member, grossMills: whale, shift: true, account: "seen", needsAttention: false, reconnect: false, hasChat: true,
-        lane: "check", reason: "fundraiser", lastIn: ago(5 * DAY), lastOut: ago(5 * DAY), nextCheck: ago(0),
+        member, grossMills: whale, shift: true, account: "seen", needsAttention: false, reconnect: true, hasChat: true,
+        lane: "personal", reason: "topic", lastIn: ago(5 * DAY), lastOut: ago(5 * DAY), nextCheck: ago(0),
         metrics: { pendingSince: null, usualReplyMinutes: 10, spend30Mills: 0 }, ...patch,
       } as FanPulseRow;
       return { ...row, priority: pulsePriority({ ...row, score: 0 }, null, now) };
@@ -47,12 +47,20 @@ describe("the walk of a queue", () => {
     const fifthDay = fan(3, {});
     const returnChat = fan(4, { lane: "return", reason: "topic", reconnect: true, grossMills: whale - 1, lastIn: ago(14 * DAY) });
     const live = fan(5, { lane: "answer", reason: "newTurn", lastIn: ago(60_000), nextCheck: null, grossMills: whale * 3 });
-    const recentlyContacted = fan(6, { lastIn: ago(40 * DAY), nextCheck: null, otherContact: { at: ago(HOUR), author: null, pageLabel: "other" } });
-    const rows = [live, recentlyContacted, returnChat, fifthDay, bigger, oldest];
+    const recentlyContacted = fan(6, { lane: "check", reconnect: false, lastIn: ago(40 * DAY), nextCheck: null,
+      otherContact: { at: ago(HOUR), author: null, pageLabel: "other" } });
+    const overdue = fan(7, { lane: "check", reason: "fundraiser", reconnect: false, shift: false, lastIn: ago(35 * DAY) });
+    // Older rows can still carry the previous shift flag while the board refreshes.
+    const topic = fan(8, { lane: "personal", reconnect: false, lastIn: ago(23 * DAY) });
+    const unresolved = fan(9, { lane: "return", reconnect: false, lastIn: ago(14 * DAY) });
+    const manual = fan(10, { lane: "check", reason: "order", reconnect: false, grossMills: whale - 1 });
+    const rows = [live, recentlyContacted, manual, returnChat, unresolved, topic, fifthDay, bigger, oldest, overdue];
     const screen = collections(rows, ago(0));
     expect(screen.shift.rows.map(r => r.member)).toEqual([1, 2, 3, 4]);
     expect(screen.answer.rows).toEqual([live]);
-    expect(screen.check.rows).toContain(recentlyContacted);
+    expect(screen.check.rows).toEqual([recentlyContacted, manual, unresolved, topic, overdue]);
+    expect(pulseSlice(rows, { queue: "check", now, limit: 3 })).toEqual({ rows: [overdue, topic, unresolved], matched: 5, more: true });
+    expect(pulsePriorityGroup(overdue, now)).toBe("quietWhales");
     expect(pulsePriorityGroup(fifthDay, now)).toBe("quietWhales");
     for (const patch of [
       { lastIn: null }, { lastIn: ago(5 * DAY - 1) }, { lastOut: ago(5 * DAY - 1) }, { nextCheck: ago(-1) },
@@ -61,7 +69,7 @@ describe("the walk of a queue", () => {
     ] as const) expect(pulsePriorityGroup({ ...oldest, ...patch }, now)).not.toBe("quietWhales");
     const first = pulseSlice(rows, { queue: "shift", now, limit: 1 });
     expect(first.rows).toEqual([oldest]);
-    expect(oldest).toMatchObject({ lane: "check", reason: "fundraiser", reconnect: false });
+    expect(oldest).toMatchObject({ lane: "personal", reconnect: true });
     const { after } = pulsePosition(oldest, now);
     expect(pulseSlice(rows, { queue: "shift", now, limit: 5, after })).toEqual({ rows: [bigger, fifthDay, returnChat], matched: 4, more: false });
   });
