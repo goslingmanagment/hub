@@ -245,6 +245,10 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   const { fan, patch, queues } = fanAnswersAt(one, around, now.getTime());
   const midnight = midnightOf(now.getTime());
   const account = accountAt(one, now.getTime(), chat ?? null, around.live);
+  // The reader's last visible team message can give them a different deadline.
+  // Ask the clock at each known deadline instead of approximating it between probes.
+  const checks = [fan.nextCheck, ...[patch, ...(patch.beside?.answers ?? [])].flatMap(({ base, own }) =>
+    [base.nextCheck, ...own.map(({ value }) => value.nextCheck)])];
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
@@ -261,6 +265,7 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
     ownerDoc: null,
     audience: { chatPages: [page] },
     dueAt: probeDue((moment) => fanAnswersAt(one, around, moment.getTime()), now, midnight + DAY - now.getTime(), [
+      ...checks.map((at) => at ? Date.parse(at) : null),
       facts.queue?.leaseUntil, facts.queue?.timing?.deferred, facts.queue?.timing?.end,
       facts.leasedUntil, facts.heldUntil, facts.quarantinedUntil, facts.history === "awaited" ? now.getTime() + PROOF_WAIT : null,
     ].map((until) => (until == null ? null : new Date(until))), 3 * HOUR),

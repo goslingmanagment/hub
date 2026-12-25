@@ -215,7 +215,7 @@ function ContactSummary({ row, board, mask }: Context) {
   const team = teamContact(row, mask);
   const sentLast = team.at && (!row.lastIn || team.at > row.lastIn);
   const fromPayment = startsWithPayment(row);
-  const reason = c.stage === "backlog" ? "Фан не писал и не платил 90 дней или дольше."
+  const reason = c.stage === "backlog" ? "Фан не писал и не платил 90 дней или дольше." + (c.attempts ? " Попыток без ответа · " + c.attempts + "." : "")
     : c.attempts ? "Попыток без ответа · " + c.attempts + ". Интервал до следующей проверки · " + c.interval + " д."
     : c.group === "active" ? "До паузы фан писал в " + c.days + " из 14 дней."
     : c.group === "new" ? "Пауза началась в первый месяц после первой оплаты. Первая проверка через 7 дней."

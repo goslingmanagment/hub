@@ -1,5 +1,5 @@
 import type { FanPulsePage } from "@agency_hub_core/contracts";
-import { millsToDollarsNumber, pulseAccessPending, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
+import { millsToDollarsNumber, pulseAccessPending, pulseRecentlyDue, pulseTaskState, spenderTierOf } from "@agency_hub_core/shared";
 import { action, cues, lanes, markKey, millis, readyToWrite, subject, teamWroteLast, titles, whale, type Collection, type Marks, type Row } from "./model.js";
 
 export const fields = {
@@ -105,9 +105,11 @@ const changes = [
   ["Без личных реплик", (r: Row) => r.review?.checkpoint?.first === "quiet"],
   ["Есть пробел", (r: Row) => r.review?.checkpoint?.first === "ambiguous"],
 ] as const;
+const oldChat = (r: Row) => r.contact?.stage === "backlog";
 const shift = (now: number) => [
   ["Все", () => true],
   ["Важные", (r: Row) => r.needsAttention],
+  ["Давние 90+ д", oldChat, "Срок проверки наступил. Фан не писал и не платил 90 дней или дольше. Сверьте переписку перед контактом."],
   ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
   ["Пауза 7+ д", (r: Row) => r.contact?.stage === "priority"],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
@@ -134,16 +136,16 @@ const assignments = (now: number) => [
   ["Приостановлены", (r: Row) => r.queue?.timing?.paused === true],
 ] as const;
 
-/** One turn in sixty Moscow days for each old chat. The group is stable across changes to the list,
- * the reader's marks and priority. It is only a way to split manual review, never a contact suggestion. */
+/** Include every newly due chat, then split the rest over sixty Moscow days.
+ * The rotation is a convenience for manual review and never gates the shift. */
 export function dailyBacklog(page: string, now: number) {
   const day = Math.floor((now + 3 * 3_600_000) / 86_400_000);
   const offset = [...page].reduce((n, c) => (n * 31 + c.charCodeAt(0) * 17) % 60, 0);
-  return (r: Row) => r.contact?.stage === "backlog" && (r.member % 60 + offset) % 60 === day % 60;
+  return (r: Row) => oldChat(r) && (pulseRecentlyDue(r, now) || (r.member % 60 + offset) % 60 === day % 60);
 }
 const checks = (page: string, now: number) => [
   ["Все", () => true],
-  ["Давние 90+ д", (r: Row) => r.contact?.stage === "backlog"],
+  ["Давние 90+ д", oldChat],
   ["Сегодня из 90+", dailyBacklog(page, now)],
   ["Архив без даты", (r: Row) => r.reason === "history" && !r.nextCheck],
   ["Фан назвал дату", (r: Row) => !!r.reminder && r.reminder.kind !== "weekend"],

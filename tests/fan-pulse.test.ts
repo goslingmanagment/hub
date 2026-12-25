@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PulseAccount, PulseEvent, PulsePayment, PulseTalk } from "@agency_hub_core/db";
-import { millsFromDollars, pulseTaskState } from "@agency_hub_core/shared";
+import { millsFromDollars, PULSE_QUEUES, pulsePriorityGroup, pulseTaskState } from "@agency_hub_core/shared";
 import { peerWeekBounds, pulseSunday } from "../apps/runtime/src/services/fan-pulse-calibration.ts";
 import { cadence, DAY, HOUR } from "../apps/runtime/src/services/fan-pulse-metrics.ts";
 import { contactReport, contactTries } from "../apps/runtime/src/services/fan-pulse-report.ts";
@@ -649,20 +649,59 @@ describe("Contact dates on a shared shift", () => {
     expect(row([...refused, fan(6, "I need some space")])).toMatchObject({ reason: "space", shift: false, nextCheck: null });
   });
 
-  it("keeps a past campaign review in the old base, with one optional day in each sixty and no shift reminder", () => {
+  it("returns an old chat on the actual campaign deadline, independently of its optional review day", () => {
     const old = row([fan(120, "Thanks"), team(119.99), campaign(10)]);
-    expect(old).toMatchObject({ shift: false, reason: "fundraiser", reconnect: false, contact: { stage: "backlog" } });
-    const deferred = row([fan(120, "Thanks"), team(119.99), campaign(2)]);
+    expect(old).toMatchObject({ shift: true, reason: "fundraiser", reconnect: false, contact: { stage: "backlog" } });
+    const lines = [fan(120, "Thanks"), team(119.99), campaign(2)];
+    const deferred = row(lines);
     expect(deferred).toMatchObject({ shift: false, nextCheck: iso(at(-5)) });
     expect(deferred.contact).toBeUndefined();
-    const midnight = Date.parse("2026-03-30T21:00:00Z");
+    const due = at(-5);
+    expect(atTime(due - 1, lines).shift).toBe(false);
+    const returned = atTime(due, lines);
+    expect(returned).toMatchObject({ shift: true, lane: "check", reason: "fundraiser", nextCheck: iso(due), reconnect: false });
+    const midnight = Date.parse("2026-04-04T21:00:00Z");
     const days = Array.from({ length: 60 }, (_, i) => midnight + i * DAY);
     for (const member of [1, 2, 1024, 987654]) {
+      expect(dailyBacklog("sample", due)({ ...returned, member })).toBe(true);
       const selected = days.filter((t) => dailyBacklog("sample", t)({ ...old, member }));
       expect(selected).toHaveLength(1);
       expect(dailyBacklog("sample", selected[0]! + DAY - 1)({ ...old, member })).toBe(true);
       expect(dailyBacklog("sample", selected[0]!)({ ...deferred, member })).toBe(false);
     }
+  });
+
+  it("returns a retry at its deadline after 90 quiet days and starts a fresh pause only after personal outreach", () => {
+    const lines = [fan(108), team(60, "Hello", true), team(30, "How are you?", true)];
+    const due = at(30) + 60 * DAY;
+    const before = atTime(due - 1, lines);
+    expect(before).toMatchObject({ shift: false, contact: { stage: "waiting", interval: 60 }, nextCheck: iso(due) });
+    const dueRow = atTime(due, lines);
+    expect(dueRow).toMatchObject({ shift: true, lane: "check", reconnect: false, contact: { stage: "backlog" }, nextCheck: iso(due) });
+    expect(PULSE_QUEUES.shift(dueRow, due)).toBe(true);
+    expect(marked(collections([dueRow], iso(due)), new Map([[markKey(before), "seen"]])).shift.rows).toEqual([dueRow]);
+    expect(pulsePriorityGroup(dueRow, due)).toBe("due");
+    const later = atTime(due + DAY, [...lines, line(due + 500, "bulk", "Weekend")]);
+    expect(later).toMatchObject({ shift: true, nextCheck: iso(due), reconnect: false });
+    expect(pulsePriorityGroup(later, due + DAY)).toBe("backlog");
+    const urgent = atTime(due, [...lines, line(due, "in", "Can you help me?")]);
+    expect(urgent.priority).toBeGreaterThan(dueRow.priority);
+    expect(dueRow.priority).toBeGreaterThan(later.priority);
+    const sent = atTime(due, [...lines, line(due, "out", "Hello again", true)]);
+    expect(sent).toMatchObject({ shift: false, author: "Agent", lastOut: iso(due), nextCheck: iso(due + 60 * DAY) });
+    expect(atTime(due, lines, { teamSentAt: due - 1 })).toMatchObject({ shift: false, nextCheck: null });
+    expect(atTime(due, [...lines, line(due, "in", "Please stop messaging me")])).toMatchObject({ shift: false, reason: "boundary" });
+    expect(atTime(due, lines, { unavailable: true })).toMatchObject({ shift: false, reason: "access" });
+  });
+
+  it("does not lose an overdue check at the 90-day boundary or advance the date of the next one", () => {
+    const lines = [fan(90), team(90 - 1 / 24)];
+    const before = atTime(now - 1, lines);
+    const crossing = row(lines);
+    expect(before).toMatchObject({ shift: true, contact: { stage: "due" } });
+    expect(crossing).toMatchObject({ shift: true, nextCheck: before.nextCheck, contact: { stage: "backlog" }, reconnect: false });
+    expect(row(lines, { teamDate: { revision: 1, schedule: { day: "2026-04-06", purpose: "topic" } } }))
+      .toMatchObject({ shift: false, nextCheck: "2026-04-05T21:00:00.000Z" });
   });
 
   it("uses full days, keeps the pre-pause activity and brings a read row back at the higher priority", () => {
@@ -722,7 +761,7 @@ describe("Contact dates on a shared shift", () => {
     const burst = [7.03, 7.02, 7.01, 7].map((n) => fan(n, "Thanks"));
     expect(row(burst)).toMatchObject({ shift: false, nextCheck: iso(now + 7 * DAY), contact: { group: "rare", days: 1 } });
     const old = pulseRow({ ...account, olderIn: new Date(at(200)), olderOut: { at: new Date(at(190)), author: "Team" } }, undefined, now);
-    expect(old).toMatchObject({ shift: false, lane: "check", lastOut: iso(at(190)), author: "Team", contact: { stage: "backlog" } });
+    expect(old).toMatchObject({ shift: true, lane: "check", reconnect: false, lastOut: iso(at(190)), author: "Team", contact: { stage: "backlog" } });
     expect(row([line(at(3), "bulk", "Announcement")], fresh)).toMatchObject({ lastOut: null, nextCheck: iso(now + DAY) });
   });
 

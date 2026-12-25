@@ -95,8 +95,14 @@ export function pulseAccessAt(access: WbPulseFan["access"], seenAt: string | nul
   return { ...access, signal: "online", signalAt: seenAt };
 }
 
-type ShiftFacts = Pick<WbPulseFan, "lane" | "reason" | "lastIn" | "lastOut" | "needsAttention" | "reconnect">
+type ShiftFacts = Pick<WbPulseFan, "lane" | "reason" | "lastIn" | "lastOut" | "needsAttention" | "reconnect" | "nextCheck">
   & { contact?: WbPulseDoc["contact"] | undefined; metrics: Pick<WbPulseFan["metrics"], "pendingSince"> };
+
+/** Keep a newly due check visible for a full day, even when it falls just before Moscow midnight. */
+export function pulseRecentlyDue(row: Pick<WbPulseFan, "nextCheck">, now: number) {
+  const due = ms(row.nextCheck);
+  return due > 0 && due > now - DAY && due <= now;
+}
 
 /** A check may be about a fresh incoming turn, but it never becomes permission to answer.
  * Use the last inbound line for freshness: a run can have started days before the fan came back. */
@@ -110,11 +116,13 @@ export function pulsePriorityGroup(row: ShiftFacts, now: number) {
   if (row.lane === "answer") return "earlier";
   if ((row.needsAttention && row.contact?.stage !== "priority") || row.reason === "tip" || row.reason === "missedReply") return "review";
   if (row.contact?.stage === "priority" || row.reconnect) return "focus";
+  if (pulseRecentlyDue(row, now)) return "due";
+  if (row.contact?.stage === "backlog") return "backlog";
   return "routine";
 }
 
 // Separate the shift from the lower, continuous scores of deferred and unavailable chats.
-const shiftPriority = { hour: 6000, day: 5000, earlier: 4000, review: 3000, focus: 2000, routine: 1000 };
+const shiftPriority = { hour: 6000, day: 5000, earlier: 4000, review: 3000, focus: 2000, due: 1500, routine: 1000, backlog: 900 };
 type PriorityFacts = ShiftFacts & Pick<WbPulseDoc, "shift" | "score" | "access" | "grossMills">
   & { metrics: Pick<WbPulseDoc["metrics"], "usualReplyMinutes"> };
 

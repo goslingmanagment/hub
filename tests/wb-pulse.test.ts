@@ -82,6 +82,18 @@ const cases: Record<string, { one: FanReading; turns: string[] }> = {
 };
 
 describe("a fan's row", () => {
+  it("wakes at the exact end of a repeat pause even if the fan has been quiet for 90 days", () => {
+    const due = NOW + 37 * MINUTE + 123;
+    const one = reading([fan(due - 105 * DAY), team(due - 30 * DAY)], {}, {
+      member: { ...member, lastPaid: new Date(due - 105 * DAY) },
+    });
+    const get = (t: number) => fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(t));
+    const before = get(due - 1);
+    expect(before.doc.fan).toMatchObject({ shift: false, nextCheck: new Date(due).toISOString() });
+    expect(before.dueAt).toEqual(new Date(due));
+    expect(get(due).doc.fan).toMatchObject({ shift: true, lane: "check", reconnect: false, contact: { stage: "backlog" } });
+  });
+
   it("reads beyond a busy chat's short tail before declaring a gap or omitting its contacts", async () => {
     const tail = reading([fan(NOW - DAY), team(NOW - HOUR)]).chat!;
     const clipped = { ...tail, partial: true };
