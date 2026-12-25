@@ -61,7 +61,7 @@ export function AiLimitsPage() {
   const { day, today, go } = useLimitsDay();
   const live = day >= today;
   const { hash } = useLocation();
-  const { data, isLoading, isError, isFetching, isPlaceholderData, refetch, dataUpdatedAt } = useAdminAiChatterLimits(day, live);
+  const { data, isLoading, isError, isFetching, refetch, dataUpdatedAt } = useAdminAiChatterLimits(day, live);
   const [editing, setEditing] = useState<AdminAiChatterLimit | null>(null);
   const [cut, setCut] = useListState<"all" | "pool" | "blocked">("cut", "all");
   const [query, setQuery] = useListState<string>("query", "");
@@ -83,8 +83,7 @@ export function AiLimitsPage() {
     return () => window.clearTimeout(timer);
   }, [data, hash, term, cut]);
 
-  const shownDay = isHubBeta && isPlaceholderData ? day : data?.day ?? day;
-  const dayLabel = formatBusinessDateShort(shownDay);
+  const dayLabel = formatBusinessDateShort(data?.day ?? day);
   const header = (
     <PageHeader
       actions={(
@@ -98,11 +97,11 @@ export function AiLimitsPage() {
     />
   );
 
-  if ((isHubBeta && isPlaceholderData) || (isLoading && !data)) {
+  if (isLoading) {
     return (
       <>
         {header}
-        <div className={`stack ${isPlaceholderData ? "opacity-60" : ""}`}><StatCardSkeleton count={3} /><div className="card"><TableSkeleton rows={4} columns={4} /></div></div>
+        <div className="stack"><StatCardSkeleton count={3} /><div className="card"><TableSkeleton rows={4} columns={4} /></div></div>
       </>
     );
   }
@@ -131,7 +130,7 @@ export function AiLimitsPage() {
   return (
     <>
       {header}
-      <div className={`stack ${isPlaceholderData ? "opacity-60" : ""}`}>
+      <div className="stack">
         {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} />}
         <StatGrid className="settings-pool">
           <Stat

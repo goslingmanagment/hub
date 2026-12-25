@@ -15,7 +15,7 @@ const WORKBOARD_WAITING = "/workboard/waiting";
 
 /**
  * A matter's link from Hub: Hub's own paths open here; a Workboard address is a page load on Hub's name, which Hub's
- * server hands to the team's name signed in (signin-handoff.ts); ContentOps' is its own site.
+ * server hands to the team's name signed in (signin-handoff.ts); another site opens in its own tab.
  */
 function hubLink(link: string, children: ReactNode): ReactNode {
   if (import.meta.env.MODE === "demo" && (link.startsWith("/api/") || !link.startsWith("/") || link.startsWith("//"))) {
@@ -23,6 +23,9 @@ function hubLink(link: string, children: ReactNode): ReactNode {
   }
   if (/^\/(?:workboard|contentops|api)\//.test(link)) {
     return <a href={link} className="wt-go">{children}<ArrowUpRight size={14} aria-hidden /></a>;
+  }
+  if (/^https?:\/\//.test(link)) {
+    return <a href={link} target="_blank" rel="noreferrer" className="wt-go">{children}<ArrowUpRight size={14} aria-hidden /></a>;
   }
   return <Link to={link} className="wt-go">{children}</Link>;
 }

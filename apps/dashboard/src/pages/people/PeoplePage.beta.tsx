@@ -11,6 +11,7 @@ import { hubPersonPath } from "@agency_hub_core/contracts";
 import { lastSeenOf, liveLogins, slotSummary, unsettledNotes, type RegistryLogin, type RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, PERSON_ROLE_WORD, PERSON_STATE_WORD, ROLE_WORD } from "@agency_hub_core/ui/people/words";
+import { QueryNotice } from "@/components/shared/QueryNotice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { InvitePerson } from "./InvitePerson";
 import { LinkReveal, type RevealedLink } from "./LinkReveal";
@@ -79,6 +80,7 @@ export function PeoplePage() {
         <Card><ErrorState onRetry={() => void registry.refetch()} retrying={registry.isFetching} /></Card>
       ) : (
         <div className="hub-people">
+          <QueryNotice error={registry.isError} stale retry={registry.refetch} at={registry.dataUpdatedAt} />
           {proposed.length > 0 && (
             <details className="card hub-proposals">
               <summary>Предложения агентов <span className="hub-count">{proposed.length}</span><ChevronDown size={17} /></summary>

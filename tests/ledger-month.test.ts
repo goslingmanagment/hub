@@ -1,5 +1,5 @@
 import { MOSCOW_TIME_ZONE, resolvePeriodBounds } from "@agency_hub_core/shared";
-import { monthCheck } from "../apps/dashboard/src/pages/money/month/check.ts";
+import { incomeOf, monthCheck } from "../apps/dashboard/src/pages/money/month/check.ts";
 import { monthCut, monthWindow } from "../apps/dashboard/src/pages/money/month/window.ts";
 import { describe, expect, it } from "vitest";
 
@@ -112,6 +112,13 @@ describe("«Доход страниц» against Главная", () => {
   it("equal to the cent is equal: of the whole month, or so far when the card is of a cut inside it", () => {
     expect(monthCheck({ pagesNetMills: 1_000_004, hubMills: 1_000_001, cut: null })).toEqual({ kind: "equal" });
     expect(monthCheck({ pagesNetMills: 1_000_004, hubMills: 1_000_001, cut })).toEqual({ kind: "equal_so_far", cut });
+  });
+
+  it("Hub's income whose re-read failed is no income: the old answer beside the error is neither «совпадает» nor «сейчас»", () => {
+    expect(incomeOf({ data: { netEarningsMills: 1_000_000 }, isError: false })).toBe(1_000_000);
+    expect(incomeOf({ data: { netEarningsMills: 0 }, isError: false })).toBe(0);
+    expect(incomeOf({ data: { netEarningsMills: 1_000_000 }, isError: true })).toBeNull();
+    expect(incomeOf({ data: undefined, isError: false })).toBeNull();
   });
 
   it("a ledger short of Hub's income as of its own cut is a difference in the month going on too, never «the hour of lag»", () => {

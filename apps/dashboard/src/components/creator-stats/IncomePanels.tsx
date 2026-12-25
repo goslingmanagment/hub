@@ -82,7 +82,7 @@ export function IncomeTiles({ stats, view, pageLabel }: { stats: CreatorStats; v
           <p className="stat-meta"><MoneyDelta mills={delta} pct={pct} /></p>
           {money !== null && money.refundedNet > 0n && <p className="stat-meta stats-meta-quiet"><SalesLine sales={money.salesNet} refunds={money.refundedNet} /></p>}
         </div>
-        {hub.data ? (
+        {hub.data && !hub.isError ? (
           <Link className="stat" to={hubRoute(pageLabel, window?.from ?? null, window?.to ?? null, backTo)}>
             <p className="stat-label">По операциям Hub {isHubBeta && <ArrowUpRight size={14} className="inline" aria-hidden />}</p>
             <p className="stat-value">{formatMills(hub.data.totalNetMills)}</p>

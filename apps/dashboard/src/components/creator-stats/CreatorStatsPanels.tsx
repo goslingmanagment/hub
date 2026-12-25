@@ -268,12 +268,10 @@ export function BetaMoneyStrip({ stats, pageLabel, periodKey, check }: {
   const pct = delta !== null && previous ? (Number(delta) / Math.abs(previous)) * 100 : null;
   const home = `/?${new URLSearchParams({ page: pageLabel, period: periodKey })}`;
   const window = check.hub.data?.platformWindows[0];
-  const operations = buildRevenueTransactionsRoute({
-    pageLabel,
-    from: window?.from ?? null,
-    to: window?.to ?? null,
-    backTo: `${location.pathname}${location.search}`,
-  });
+  // Without the window's bounds «Операции» would open on all time.
+  const operations = window?.from && window.to
+    ? buildRevenueTransactionsRoute({ pageLabel, from: window.from, to: window.to, backTo: `${location.pathname}${location.search}` })
+    : null;
   return (
     <section id="stats-money" aria-label="Деньги и подписчики">
       <div className="stats-strip-heading">
@@ -289,10 +287,10 @@ export function BetaMoneyStrip({ stats, pageLabel, periodKey, check }: {
             <p className="stat-meta stats-meta-quiet"><Parts parts={[`продажи ${formatMills(money.salesNet)}`, `возвраты −${formatMills(money.refundedNet)}`]} /></p>
           )}
           <div className="stat-meta stats-check-line">
-            {check.hub.data ? (
-              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact retry={check.hub.refetch} /></Link>
+            {operations && check.check.kind !== "no-answer" ? (
+              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact /></Link>
             ) : (
-              <CheckWord check={check.check} compact retry={check.hub.refetch} />
+              <CheckWord check={check.check} compact retry={check.retry} />
             )}
           </div>
           {check.refunds !== null && (check.refunds.unlinkedCount > 0 || check.refunds.hasUnresolved) && (

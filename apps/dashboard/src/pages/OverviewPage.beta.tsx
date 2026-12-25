@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, TrendingDown, TrendingUp } from "lucide-react";
 import type { OverviewRevenueResponse } from "@agency_hub_core/contracts";
-import { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, HOME_CHART_HIDDEN_MODELS, compareMode, modelWindows } from "./OverviewPage.js";
+import { NEXT_SORT, SORT_TEXT, AGENCY_DAY_GOAL, compareMode, modelWindows } from "./OverviewPage.js";
 import { useAuthMe, useOverview, useOverviewRevenue } from "@/api/queries";
 import { useOfapiStatus } from "@/api/waiting";
 import { usePeriodStore, type PeriodOption } from "@/stores/periodStore";
@@ -198,7 +198,7 @@ function ModelCharts({ report, period, backTo, scope, onScope, returnFocus }: {
     ? report.pages.find((item) => item.pageLabel === scope.slice(5) && item.status !== "deleted") : undefined;
   const models = report.models
     .filter((model) => list
-      ? model.status !== "retired" && !HOME_CHART_HIDDEN_MODELS.has(model.modelSlug) && (model.netEarningsMills !== 0 || Boolean(model.previousNetEarningsMills))
+      ? model.status !== "retired" && (model.netEarningsMills !== 0 || Boolean(model.previousNetEarningsMills))
       : scope === `model:${model.modelSlug}`)
     .sort((a, b) => b.netEarningsMills - a.netEarningsMills || a.modelSlug.localeCompare(b.modelSlug));
   const charts = page ? [page] : models;
@@ -623,9 +623,9 @@ export function OverviewPage() {
   }
 
   return (
-    <div ref={root} className="space-y-6 overview-body" onFocusCapture={(event) => { lastFocus.current = event.target.id; }}>
+    <div ref={root} className="space-y-6 overview-body" onFocusCapture={(event) => { if (event.target.id) lastFocus.current = event.target.id; }}>
       <PageHeader
-        window={report ? revenueWindowLabel({ windows: report.platformWindows, period }) : undefined}
+        window={report ? revenueWindowLabel({ windows: headerWindows, period, pageLabel }) : undefined}
         fresh={revenue.dataUpdatedAt ? {
           at: revenue.dataUpdatedAt,
           refreshing,

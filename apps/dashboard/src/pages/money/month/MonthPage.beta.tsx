@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { PeriodStepper } from "@/components/ui/PeriodStepper";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDateTime, formatMills } from "@/lib/format";
-import { monthCheck } from "./check";
+import { incomeOf, monthCheck } from "./check";
 import { monthCut, monthWindow, stepMonth } from "./window";
 
 /** The ledger's money, or «—» where it has none (a field it did not count is never a zero). */
@@ -170,8 +170,8 @@ function Card({ month, card, hub, cut, hubAtCut }: {
 }) {
   // Like beside like: a card of a cut inside the month against Hub's income up to that cut, else the whole month.
   const like = cut === null ? hub : hubAtCut;
-  const likeMills = like.data?.netEarningsMills ?? null;
-  const nowMills = hub.data?.netEarningsMills ?? null;
+  const likeMills = incomeOf(like);
+  const nowMills = incomeOf(hub);
   // To the cent: the ledger keeps whole cents, Hub keeps mills; both are compared as the cents they print.
   const check = likeMills === null || card.pagesNetMills === null ? null : monthCheck({ pagesNetMills: card.pagesNetMills, hubMills: likeMills, cut });
   const states = STATES.map((state) => ({ ...state, amount: card[state.key] }));

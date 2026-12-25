@@ -20,7 +20,7 @@ import { Pagination } from "@/components/shared/Pagination";
 import { ChainMoney } from "@/components/shared/ChainMoney";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { SkeletonRows } from "@/components/shared/TableSkeleton";
 import { formatCount, formatDateTime, formatMills, formatWindowRange } from "@/lib/format";
 import { buildFanProfileNavigation, buildPageRoute } from "@/lib/navigation";
 import { safeBackTo } from "@/lib/overviewNavigation";
@@ -152,8 +152,8 @@ export function TransactionsPage() {
   const parsed = parseTransactionUrl(search, { pageLabel: filter.page, platform, period });
   const params = parsed.success ? { ...parsed.data, limit: compact ? 15 : parsed.data.limit } : undefined;
   const query = useRevenueTransactions(params);
-  const data = query.data;
-  const compatible = Boolean(data && params && (query.isPlaceholderData || matchesTransactionScope(data, params)));
+  // Only an answer for these very filters has a sum and rows here.
+  const data = query.data && params && matchesTransactionScope(query.data, params) ? query.data : undefined;
   const back = search.has("backTo") ? safeBackTo(search) : null;
   const here = `${location.pathname}${location.search}`;
   const showPage = !params?.pageLabel;
@@ -207,26 +207,21 @@ export function TransactionsPage() {
         action={<Link to="/" className="btn btn-sm">К доходу</Link>}
       />
     );
-  } else if (!data && query.isError) {
-    body = <NoAnswerPanel retry={query.refetch} />;
-  } else if (!data) {
-    body = <div className="card"><TableSkeleton rows={8} columns={columns} /></div>;
-  } else if (!compatible) {
-    body = <StatusPanel title="Сервер не подтвердил выбранные фильтры" description="По такому ответу сумму не сверить, поэтому список скрыт." />;
   } else {
+    const noSum = query.isLoading ? "…" : "—";
     const types = [...reportableTransactionTypes, ...(!params.reportableOnly ? ["payout_reversal"] : [])];
     const filtered = Boolean(params.type || params.state);
     body = (
       <>
         <section className="card tx-overview" aria-label="Итого и фильтры">
-          <div className="tx-totals" aria-live="polite" aria-busy={query.isPlaceholderData}>
+          <div className="tx-totals" aria-live="polite" aria-busy={query.isLoading}>
             <div>
               <span>После комиссии</span>
-              <strong>{query.isPlaceholderData ? "…" : formatMills(data.summary!.netAmountMills)}</strong>
+              <strong>{data ? formatMills(data.summary!.netAmountMills) : noSum}</strong>
             </div>
             <div>
               <span>Операций</span>
-              <strong>{query.isPlaceholderData ? "…" : formatCount(data.total)}</strong>
+              <strong>{data ? formatCount(data.total) : noSum}</strong>
             </div>
             <label className="tx-reportable">
               <input type="checkbox" checked={params.reportableOnly} onChange={() => update(params.reportableOnly
@@ -257,10 +252,12 @@ export function TransactionsPage() {
             )}
           </div>
         </section>
-        <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
-        {query.isPlaceholderData && !matchesTransactionScope(data, params) ? (
-          <div className="card"><TableSkeleton rows={8} columns={columns} /></div>
-        ) : data.items.length === 0 ? (
+        {data && <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />}
+        {!data && query.isError ? (
+          <NoAnswerPanel retry={query.refetch} />
+        ) : !data && query.data ? (
+          <StatusPanel title="Сервер не подтвердил выбранные фильтры" description="По такому ответу сумму не сверить, поэтому список скрыт." />
+        ) : data?.items.length === 0 ? (
           data.total > 0 ? (
             <StatusPanel title="На этой странице списка записей нет" action={<button type="button" className="btn btn-sm" onClick={() => update({ offset: null })}>К первой странице</button>} />
           ) : !filtered && params.pageLabel ? (
@@ -275,8 +272,7 @@ export function TransactionsPage() {
             />
           )
         ) : (
-          <section ref={table} className={`card scroll-mt-4${query.isPlaceholderData ? " is-refreshing" : ""}`}
-            aria-busy={query.isPlaceholderData} tabIndex={-1}>
+          <section ref={table} className="card scroll-mt-4" aria-busy={!data} tabIndex={-1}>
             <div className="table-wrap">
               <table className="data-table data-table-sticky data-table-page tx-table" aria-label="Операции">
                 <thead>
@@ -290,7 +286,7 @@ export function TransactionsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map((item) => (
+                  {data ? data.items.map((item) => (
                     <tr key={`${item.pageLabel}:${item.transactionId}`}>
                       <td className="whitespace-nowrap" title={`ID операции: ${item.transactionId} · ${UTC_TIME.format(new Date(item.occurredAt))} UTC`}>
                         {formatDateTime(item.occurredAt, { yearUnlessCurrent: true })}
@@ -305,15 +301,17 @@ export function TransactionsPage() {
                           : formatMills(item.netAmountMills)}
                       </td>
                     </tr>
-                  ))}
+                  )) : <SkeletonRows rows={8} columns={columns} />}
                 </tbody>
               </table>
             </div>
-            <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
-              update({ offset: String(offset) });
-              table.current?.scrollIntoView({ block: "start" });
-              table.current?.focus({ preventScroll: true });
-            }} />
+            {data && (
+              <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
+                update({ offset: String(offset) });
+                table.current?.scrollIntoView({ block: "start" });
+                table.current?.focus({ preventScroll: true });
+              }} />
+            )}
           </section>
         )}
       </>

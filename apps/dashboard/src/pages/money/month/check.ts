@@ -16,6 +16,11 @@ export type MonthCheck =
   | { kind: "equal_so_far"; cut: string }
   | { kind: "differs"; deltaMills: number; cut: string | null };
 
+/** Hub's income as a read has it. A re-read that failed keeps its old answer beside the error: it confirms nothing and is no «сейчас». */
+export function incomeOf(read: { data?: { netEarningsMills: number } | undefined; isError: boolean }): number | null {
+  return read.isError ? null : read.data?.netEarningsMills ?? null;
+}
+
 /** `hubMills`: Hub's income of the month, up to `cut` when the card is of a cut inside the month. */
 export function monthCheck(input: { pagesNetMills: number; hubMills: number; cut: string | null }): MonthCheck {
   const deltaMills = (millsToWholeCents(input.pagesNetMills) - millsToWholeCents(input.hubMills)) * 10;

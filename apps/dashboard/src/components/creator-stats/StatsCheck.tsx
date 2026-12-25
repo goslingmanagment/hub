@@ -15,9 +15,8 @@ export function chargebacksRoute(pageLabel: string): string {
 
 /**
  * The check of Fansly's sales against Hub's in a word. `compact` (a tile of
- * «Главное»): the word names Hub and says no more. Never a button while a link
- * may wrap it: «Повторить» shows only when Hub did not answer, and then nothing
- * is a link.
+ * «Главное»): the word names Hub and says no more. `retry` draws a button for
+ * totals that did not come: never give it inside a link.
  */
 export function CheckWord({ check, compact = false, retry }: { check: CheckState; compact?: boolean; retry?: () => unknown }) {
   const suffix = compact ? " с Hub" : "";
@@ -27,7 +26,7 @@ export function CheckWord({ check, compact = false, retry }: { check: CheckState
     case "no-answer":
       return (
         <span className="stats-check-note">
-          Hub не ответил
+          Не удалось сверить{suffix}
           {retry && <>{" "}<button type="button" className="link" onClick={() => void retry()}>Повторить</button></>}
         </span>
       );

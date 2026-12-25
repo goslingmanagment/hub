@@ -76,11 +76,11 @@ export function AiCostsPage() {
           fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
         />
       )}
-      {isHubBeta && data && <SectionIndex label="К разделу расходов" items={[
+      {isHubBeta && <SectionIndex label="К разделу расходов" items={[
         { id: "ai-wallet", label: "Счета" },
         { id: "ai-period-title", label: "Расходы" },
         { id: "ai-people-title", label: "По сотрудникам" },
-        ...(data.features.length ? [{ id: "ai-unit-title", label: "Цена результата" }] : []),
+        ...(data?.features.length === 0 ? [] : [{ id: "ai-unit-title", label: "Цена результата" }]),
       ]} />}
       <AiMoneyBlock />
       {data && <QueryNotice error={spend.isError} stale retry={spend.refetch} at={spend.dataUpdatedAt} />}
@@ -93,7 +93,7 @@ export function AiCostsPage() {
           <div className="card"><TableSkeleton rows={4} columns={7} /></div>
         </div>
       ) : (
-        <div className={isHubBeta ? (spend.isPlaceholderData ? "is-refreshing stack" : "stack") : (spend.isPlaceholderData ? "is-refreshing space-y-6" : "space-y-6")}>
+        <div className={isHubBeta ? "stack" : "space-y-6"}>
           <AiPeriodBlock data={data} mode={mode} onShowMonth={() => go({ period: "month" })} />
           {/* A change of the period folds the people's rows, as before. */}
           <AiPeopleBlock key={`${range.from}-${range.to}`} data={data} range={range} />

@@ -5,6 +5,17 @@ interface TableSkeletonProps {
   columns?: number;
 }
 
+/** The rows on their way, under a header that is already there. */
+export function SkeletonRows({ rows = 5, columns = 4 }: TableSkeletonProps) {
+  return Array.from({ length: rows }, (_, rowIdx) => (
+    <tr key={rowIdx} aria-hidden="true">
+      {Array.from({ length: columns }, (_, colIdx) => (
+        <td key={colIdx}><Skeleton width={80 + ((rowIdx + colIdx) % 4) * 25} /></td>
+      ))}
+    </tr>
+  ));
+}
+
 /** A table on its way: the same columns and row height, no shine. */
 export function TableSkeleton({ rows = 5, columns = 4 }: TableSkeletonProps) {
   return (
@@ -17,15 +28,7 @@ export function TableSkeleton({ rows = 5, columns = 4 }: TableSkeletonProps) {
             ))}
           </tr>
         </thead>
-        <tbody>
-          {Array.from({ length: rows }, (_, rowIdx) => (
-            <tr key={rowIdx}>
-              {Array.from({ length: columns }, (_, colIdx) => (
-                <td key={colIdx}><Skeleton width={80 + ((rowIdx + colIdx) % 4) * 25} /></td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
+        <tbody><SkeletonRows rows={rows} columns={columns} /></tbody>
       </table>
     </div>
   );

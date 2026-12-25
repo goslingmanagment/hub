@@ -68,6 +68,11 @@ export function answered<T>(data: T) {
   return { data, isPending: false, isError: false, isFetching: false, refetch: () => undefined };
 }
 
+/** A read that failed, with the answer it had before, if any. */
+export function failed<T>(data: T) {
+  return { ...answered(data), isError: true };
+}
+
 export function pending<T>() {
   return { data: undefined as T | undefined, isPending: true, isError: false, isFetching: false, refetch: () => undefined };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inclusiveTransactionWindow, parseTransactionUrl } from "../apps/dashboard/src/lib/transactionNavigation.ts";
+import { inclusiveTransactionWindow, matchesTransactionScope, parseTransactionUrl } from "../apps/dashboard/src/lib/transactionNavigation.ts";
 
 // The one piece of «Операции» a sum depends on (design/screens/home-money.md §12.2):
 // the list must add up to the number that was clicked on Главная.
@@ -56,5 +56,27 @@ describe("inclusiveTransactionWindow", () => {
       success: true,
       data: { from: "2024-02-27T21:00:00.000Z", to: "2024-02-29T21:00:00.000Z" },
     });
+  });
+});
+
+describe("matchesTransactionScope", () => {
+  // The screen prints a sum and rows only for an answer that passes this: never another period's or filter's money.
+  const asked = query("type=tip", { pageLabel: "mia-1" }).data!;
+  const scope = { pageLabel: "mia-1", from: asked.from!, to: asked.to!, type: "tip" as const, state: null, reportableOnly: true };
+  const answer = (changed: Partial<typeof scope> = {}): Parameters<typeof matchesTransactionScope>[0] => ({
+    items: [], total: 0, limit: 50, offset: 0,
+    scope: { ...scope, ...changed },
+    summary: { netAmountMills: 0, currency: "USD", readAt: NOW.toISOString() },
+  });
+
+  it("takes the answer of exactly the asked page, window and filters", () => {
+    expect(matchesTransactionScope(answer(), asked)).toBe(true);
+  });
+
+  it("refuses another page, window or filter, and an old server that does not say what it counted", () => {
+    expect(matchesTransactionScope(answer({ pageLabel: "mia-2" }), asked)).toBe(false);
+    expect(matchesTransactionScope(answer({ from: "2026-10-05T21:00:00.000Z" }), asked)).toBe(false);
+    expect(matchesTransactionScope(answer({ reportableOnly: false }), asked)).toBe(false);
+    expect(matchesTransactionScope({ ...answer(), scope: undefined }, asked)).toBe(false);
   });
 });

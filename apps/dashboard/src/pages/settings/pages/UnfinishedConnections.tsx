@@ -117,7 +117,7 @@ export function UnfinishedConnections() {
     <details className="card hub-proposals catalog-connections" open={failed || undefined}>
       <summary>
         <Unplug size={17} aria-hidden /> Незавершённые подключения
-        <span className="hub-count">{profileItems.length + draftItems.length}</span>
+        {profiles.data && drafts.data && <span className="hub-count">{profileItems.length + draftItems.length}</span>}
         <ChevronDown size={17} aria-hidden />
       </summary>
       {content}
