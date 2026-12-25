@@ -238,6 +238,12 @@ describe("the rows of «Пульс»", () => {
     // Lena wrote to Alex from the other page: whoever works both hears of it.
     expect(anna.alex).toMatchObject({ otherContact: { author: "lena by name", pageLabel: "mia-2", at: fans.ago(50).toISOString() } });
     expect(carl.alex).toMatchObject({ otherContact: null });
+    expect(carl.alex.reading?.beside).toBe(true);
+    expect(anna.alex.reading?.beside).toBeUndefined();
+    const sibling = (await bench.rows(await viewerOf("anna"), "pulse") as WireRow<"pulse">[])
+      .find(({ p, x }) => p === fans.pages["mia-2"] && x.member === fans.fans.dan)?.x.reading;
+    expect(sibling).toMatchObject({ latest: "us", other: "609900" });
+    expect(sibling?.lines.map((l) => l.side)).toEqual(["fan", "us", "mass"]);
     expect(anna.alex.version).not.toBe(carl.alex.version);
     // What Anna sent under her other login is hers, and so is the task in that hand.
     expect(anna.ben).toMatchObject({ lastByMe: fans.ago(299).toISOString(), queue: { mine: true, by: "anna by name", leased: true } });

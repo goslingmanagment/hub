@@ -909,7 +909,7 @@ async function chatLines(db: Db, page: number, platform: string, fans: readonly 
 
 /** The last line of each of these chats, whoever the fan is on the page. */
 export async function pulseLastLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], bursts: readonly PulseBurst[], read: PulseRead) {
-  return fans.length === 0 ? [] : chatLines(db, page, platform, fans, 1, read, { bursts });
+  return fans.length === 0 ? [] : chatLines(db, page, platform, fans, 1, read, { bursts, contact: true });
 }
 
 /**

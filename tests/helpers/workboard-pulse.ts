@@ -134,6 +134,7 @@ export class PulseFans {
     // A year of silence before the tail, on both sides; the week the calibration looks at.
     await this.say("mia-2", "dan", ago(24 * 200), { text: "Hello from the spring" });
     await this.say("mia-2", "dan", ago(24 * 199), { text: "And to you, dear", by: "anna" });
+    await this.say("mia-2", "dan", ago(24 * 188), { text: "Page news", type: 2, ref: "609900" }, true);
     await this.say("mia-1", "ben", ago(300), { text: "Will you be around on Friday?" });
     await this.say("mia-1", "ben", ago(299), { text: "All evening for you", by: "anna2" });
     await this.say("mia-1", "cole", ago(400), { text: "Make me a video please" });

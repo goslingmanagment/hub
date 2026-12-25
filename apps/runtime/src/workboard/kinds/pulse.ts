@@ -185,6 +185,16 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
     const known = facts.get(member.member);
     if (known === undefined) return [];
     const line = lines.get(member.member);
+    const prior = (fragments.get(known.conversation ?? "") ?? []).filter((fragment) => !gone.has(fragment[0]));
+    // In a dormant chat even the last mailing can predate the normal history window.
+    // The preview has its original reference and kind. It must not replace either personal turn.
+    if (line && new Date(line.at).getTime() < now.getTime() - PULSE_TALK_DAYS * DAY &&
+      !gone.has(line.ref) && !prior.some(([ref]) => ref === line.ref)) {
+      const side = line.activity ?? line.kind;
+      if (side === "mass" || side === "auto" || side === "task" || side === "fundraiser") {
+        prior.push([line.ref, new Date(line.at).getTime(), side, line.sender, line.text, line.media, null]);
+      }
+    }
     return [{
       member, facts: known, task: tasks.get(member.member) ?? { lastTask: null, confirmation: null, similarPostAt: null },
       chat: known.conversation === null ? undefined : talkOf.get(known.conversation),
@@ -194,7 +204,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
         : { at: new Date(line.at).toISOString(), kind: line.kind, sender: line.sender, media: line.media, text: pulsePreviewText(line.text) },
       tail: tails.get(member.member),
       evidence: {
-        older: (fragments.get(known.conversation ?? "") ?? []).filter((fragment) => !gone.has(fragment[0])),
+        older: prior,
         entries: entries.get(member.member) ?? [],
       },
     }];
