@@ -260,27 +260,32 @@ function marksSql(snapshots: readonly string[], pageIds: readonly number[]): SQL
   return sql`(select json_agg(s.place) from ${asked}
       where pg_snapshot_xmax(s.seen) > pg_snapshot_xmax(pg_current_snapshot())
         or exists (select 1 from pg_snapshot_xip(pg_current_snapshot()) going where pg_visible_in_snapshot(going, s.seen))
-        or exists (select 1 from tape_marks m where m.kind = 'swept' and m.xid > pg_snapshot_xmin(s.seen))) as ahead,
+        or exists (select 1 from tape_marks m where m.kind = 'swept' and m.xid >= pg_snapshot_xmin(s.seen) and not pg_visible_in_snapshot(m.xid, s.seen))) as ahead,
     (select json_agg(json_build_array(s.place, m.kind, m.page_id, m.hour)) from ${asked}
       join tape_marks m on m.xid >= pg_snapshot_xmin(s.seen) and m.kind <> 'swept' and not pg_visible_in_snapshot(m.xid, s.seen)
       where m.page_id is null or m.page_id = any(${sql.param(pageIds.map(String))}::bigint[])) as marks`;
 }
 
 /**
- * Sweeps the marks older than two hours, and says how far (`swept`: the ones below its id may be gone). Rows kept in a
- * snapshot that may have missed one of those are read anew. By transaction and not by time: a mark made hours ago may have
- * been committed just now.
+ * Sweeps the marks older than two hours and marks the sweep's own transaction (`swept`). Any snapshot that does not see
+ * the sweep's transaction may have missed a swept mark and reads anew; any snapshot that sees the sweep also sees every
+ * committed mark it deleted (even while an unrelated older transaction holds `xmin` back).
  */
 export async function sweepTapeMarks(db: Database): Promise<number> {
-  const result = await db.execute(sql`
-    with below as materialized (
-      select coalesce((select min(m.xid) from tape_marks m where m.kind <> 'swept' and m.made_at > now() - interval '2 hours'),
-        pg_snapshot_xmin(pg_current_snapshot())) as xid
-    ), told as (
-      insert into tape_marks (xid, kind) select below.xid, 'swept' from below
+  const { rows: [done] } = await db.execute<{ removed: number }>(sql`
+    with gone as (
+      delete from tape_marks
+      where kind <> 'swept' and made_at <= now() - interval '2 hours'
+      returning 1
+    ), old_swept as (
+      delete from tape_marks
+      where kind = 'swept' and exists (select 1 from gone)
+    ), marked as (
+      insert into tape_marks (kind)
+      select 'swept' where exists (select 1 from gone)
     )
-    delete from tape_marks m using below where m.xid < below.xid`);
-  return result.rowCount ?? 0;
+    select count(*)::int as removed from gone`);
+  return done?.removed ?? 0;
 }
 
 // ── ctid, xmin ──

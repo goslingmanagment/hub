@@ -378,6 +378,26 @@ describe.each(["by the marks", "by the rows' versions"])("the review of a shift 
     await now();
     expect(await now()).toBe(0);
 
+    // An unrelated older open write transaction holds `xmin` behind a later sweep: snapshots taken after the sweep still hit
+    // the tape, and if that older transaction writes and commits later, its touched hour is read anew.
+    const older = await testDb.pool.connect();
+    try {
+      await older.query("begin");
+      await older.query("select pg_current_xact_id()");
+      const swept = await message(pages.a, CONV.one, 1_550, "fan", { text: "before sweep", fanRef: FAN.one });
+      await q("update tape_marks set made_at = now() - interval '3 hours'");
+      expect(await sweepTapeMarks(app.db)).toBeGreaterThan(0);
+      await now();
+      expect(await now()).toBe(0);
+      await older.query("update message_archive set text_plain = 'from older tx' where message_ref = $1", [swept]);
+      await older.query("commit");
+      expect(await now()).toBeLessThan(20);
+      expect(await now()).toBe(0);
+    } finally {
+      await older.query("rollback").catch(() => undefined);
+      older.release();
+    }
+
     // Little room: the answers are the same, and the room is kept to.
     const small = new PageTape(20_000);
     for (let n = 0; n < 3; n += 1) await withReadSnapshot(app.db, (db) => through(small, db));

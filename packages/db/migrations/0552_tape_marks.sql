@@ -6,9 +6,9 @@
 -- them between reads by clock hour (packages/db/src/repositories/page-tape.ts) and asks here which hours were touched
 -- since: a mark is (messages | sends, page, hour) of a row inserted, updated (where it was and where it is) or deleted,
 -- written in the writer's own transaction with its id. The reader takes the marks of the transactions the snapshot of its
--- rows does not see, so one that began long ago and commits now is not missed. 'all' — the table was emptied. 'swept' — the
--- marks of the transactions before this one may be gone (`sweepTapeMarks`, hourly): rows kept in a snapshot older than that
--- are read anew.
+-- rows does not see, so one that began long ago and commits now is not missed. 'all' — the table was emptied. 'swept' —
+-- older marks were swept in this transaction (`sweepTapeMarks`, hourly): rows kept in a snapshot that does not see the
+-- sweep's transaction are read anew.
 --
 -- * A trigger a statement and not a row: a batch of a hundred messages of one hour is one mark. No row is locked and
 --   nobody is waited for: marks are only added.
@@ -30,6 +30,7 @@ create table if not exists tape_marks (
   made_at timestamptz not null default now()
 );
 create index if not exists tape_marks_xid_idx on tape_marks (xid);
+create index if not exists tape_marks_swept_idx on tape_marks (xid) where kind = 'swept';
 
 create or replace function tape_mark_messages() returns trigger language plpgsql as $$
 declare since constant timestamptz := now() - interval '8 days';
