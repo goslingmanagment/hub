@@ -399,13 +399,76 @@ export interface ShiftChat {
   replyByRef: Map<string, { seconds: number; tail: boolean }>;
 }
 
+/** The rows of one chat, oldest first. */
+export interface ChatRows { pageId: number; platform: string; conv: string; rows: ShiftReviewMessageRow[] }
+
+/** The rows by their chats, `<page id>:<chat>`, in the order the chats come. Pure. */
+function chatRowsOf(rows: readonly ShiftReviewMessageRow[]): Map<string, ChatRows> {
+  const chats = new Map<string, ChatRows>();
+  for (const row of rows) {
+    const key = `${row.pageId}:${row.conv}`;
+    const chat = chats.get(key);
+    if (chat === undefined) chats.set(key, { pageId: row.pageId, platform: row.platform, conv: row.conv, rows: [row] });
+    else chat.rows.push(row);
+  }
+  return chats;
+}
+
+/** What a chat's rows are read by: whose shift it is, when, and what they sent in it. */
+export interface ChatReading {
+  userId: number;
+  openings: readonly string[];
+  start: number;
+  end: number;
+  /** `pendingSendsByChat` of this chat. */
+  pending: readonly ChatMessage[];
+  /** The chatter's reported sends of the shift, by `<page id>:<ref>`. */
+  sent: { has(key: string): boolean };
+}
+
+/** One of the shift's chats (`shiftChatsOf`); null — it is none of them. Pure. */
+export function shiftChatOf({ pageId, platform, conv, rows }: ChatRows, reading: ChatReading): ShiftChat | null {
+  const { userId, openings, start, end, pending, sent } = reading;
+  const messages = rows.map((row): ChatMessage => {
+    let by: ShiftReviewMessage["by"] = null;
+    if (row.sent) {
+      if (row.authorId === userId) by = "me";
+      else if (row.authorId !== null) by = "other";
+      else by = isAutomatedText(row.text, openings) ? "auto" : "none";
+    }
+    // A page message deleted before the fan could see it answers nobody: shown, struck through.
+    return { ...row, by, personal: row.sent && !row.mass && by !== "auto" && seenMessage(row), pending: false };
+  });
+  const answers = pending.length === 0 ? messages : [...messages, ...pending].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const waits = waitsOf(answers, userId, start, end).filter((wait) => wait.to > start && wait.since < end);
+  if (waits.length === 0 && !messages.some((message) => (message.at.getTime() >= start && message.at.getTime() <= end)
+    || (message.by === "me" && sent.has(`${pageId}:${message.ref}`)))) return null;
+  const replyByRef = new Map<string, { seconds: number; tail: boolean }>();
+  for (const wait of waits) {
+    if (wait.answerRef !== null) {
+      const inherited = wait.since < start;
+      const fanWrote = inherited && messages.some((message) => {
+        const at = message.at.getTime();
+        return !message.sent && seenMessage(message) && at >= start && at <= wait.to;
+      });
+      replyByRef.set(wait.answerRef, {
+        seconds: Math.round((wait.to - Math.max(wait.since, start)) / 1000),
+        tail: inherited && !fanWrote,
+      });
+    }
+  }
+  const before = messages.filter((message) => message.at.getTime() < start);
+  const shown = [...before.slice(-SHIFT_REVIEW_CONTEXT_MESSAGES), ...messages.filter((message) => message.at.getTime() >= start)];
+  return { pageId, platform, conv, messages, waits, shown, earlierHidden: Math.max(0, before.length - SHIFT_REVIEW_CONTEXT_MESSAGES), replyByRef };
+}
+
 /**
  * The shift's chats from the review's reads (`listShiftReviewMessages`, `listShiftReviewSends`): who sent each page
  * message — the chatter, a colleague, an automated message (no author, its text opens like one of `openings`), nobody
  * — and the waits of each chat (`waitsOf`; a send neither the archive nor the socket holds ends one too). A chat with
  * nothing in the shift is here for a fan waiting at its start; past the wait horizon there is no wait, and no chat. One
  * holding a send of the shift stays, though the archive may date it a few seconds before the start. The one reading of
- * «Разбор смены» and «Смены». Pure.
+ * «Разбор смены» (shift-review-chats.ts, chat by chat) and «Смены». Pure.
  */
 export function shiftChatsOf(input: {
   rows: readonly ShiftReviewMessageRow[];
@@ -417,52 +480,13 @@ export function shiftChatsOf(input: {
   end: number;
 }): ShiftChat[] {
   const { userId, start, end, openings } = input;
-  const chats = new Map<string, { pageId: number; platform: string; conv: string; messages: ChatMessage[] }>();
-  for (const row of input.rows) {
-    const key = `${row.pageId}:${row.conv}`;
-    const chat = chats.get(key) ?? { pageId: row.pageId, platform: row.platform, conv: row.conv, messages: [] };
-    let by: ShiftReviewMessage["by"] = null;
-    if (row.sent) {
-      if (row.authorId === userId) by = "me";
-      else if (row.authorId !== null) by = "other";
-      else by = isAutomatedText(row.text, openings) ? "auto" : "none";
-    }
-    // A page message deleted before the fan could see it answers nobody: shown, struck through.
-    chat.messages.push({ ...row, by, personal: row.sent && !row.mass && by !== "auto" && seenMessage(row), pending: false });
-    chats.set(key, chat);
-  }
   const pendingSends = pendingSendsByChat(input.sends, userId, input.username);
-  const sendRefs = new Set(input.sends.map((send) => `${send.pageId}:${send.ref}`));
-  const out: ShiftChat[] = [];
-  for (const [key, chat] of chats) {
-    const pending = pendingSends.get(key) ?? [];
-    const answers = pending.length === 0 ? chat.messages : [...chat.messages, ...pending].sort((a, b) => a.at.getTime() - b.at.getTime());
-    const waits = waitsOf(answers, userId, start, end).filter((wait) => wait.to > start && wait.since < end);
-    if (waits.length === 0 && !chat.messages.some((message) => (message.at.getTime() >= start && message.at.getTime() <= end)
-      || (message.by === "me" && sendRefs.has(`${message.pageId}:${message.ref}`)))) continue;
-    const replyByRef = new Map<string, { seconds: number; tail: boolean }>();
-    for (const wait of waits) {
-      if (wait.answerRef !== null) {
-        const inherited = wait.since < start;
-        const fanWrote = inherited && chat.messages.some((message) => {
-          const at = message.at.getTime();
-          return !message.sent && seenMessage(message) && at >= start && at <= wait.to;
-        });
-        replyByRef.set(wait.answerRef, {
-          seconds: Math.round((wait.to - Math.max(wait.since, start)) / 1000),
-          tail: inherited && !fanWrote,
-        });
-      }
-    }
-    const before = chat.messages.filter((message) => message.at.getTime() < start);
-    const shown = [...before.slice(-SHIFT_REVIEW_CONTEXT_MESSAGES), ...chat.messages.filter((message) => message.at.getTime() >= start)];
-    out.push({ ...chat, waits, shown, earlierHidden: Math.max(0, before.length - SHIFT_REVIEW_CONTEXT_MESSAGES), replyByRef });
-  }
-  return out;
+  const sent = new Set(input.sends.map((send) => `${send.pageId}:${send.ref}`));
+  return [...chatRowsOf(input.rows)].flatMap(([key, chat]) => shiftChatOf(chat, { userId, openings, start, end, pending: pendingSends.get(key) ?? [], sent }) ?? []);
 }
 
 /** A chat's waits as `teamShiftReview` sends them. Pure. */
-export function waitRowsOf(chat: ShiftChat, pageLabel: string, start: number, end: number): TeamShiftReviewResponse["waits"] {
+export function waitRowsOf(chat: Pick<ShiftChat, "conv" | "waits">, pageLabel: string, start: number, end: number): TeamShiftReviewResponse["waits"] {
   return chat.waits.map((wait) => ({
     chat: chatKey(pageLabel, chat.conv),
     since: new Date(wait.since).toISOString(),

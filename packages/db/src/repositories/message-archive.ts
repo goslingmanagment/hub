@@ -1492,6 +1492,9 @@ export async function switchMessageArchiveShadowTables(
       ));
     }
 
+    // The new table's own triggers: without them its hours are kept by their rows' versions (page-tape.ts), at a scan each.
+    await tx.execute(sql`select tape_track('message_archive')`);
+
     // Watermark force-reset: the live projection resumes exactly where the
     // shadow's replay stopped.
     await tx.execute(sql`

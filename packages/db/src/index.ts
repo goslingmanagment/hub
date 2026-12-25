@@ -11,6 +11,7 @@ export * from "./client.ts";
 export * from "./liveness-commit.ts";
 export { inOneStatement } from "./one-statement.ts";
 export { withReadSnapshot } from "./read-snapshot.ts";
+export { PageTape, pageTape, sweepTapeMarks, type TapeOver } from "./repositories/page-tape.ts";
 export * from "./repositories/agent-dataset-map.ts";
 // Agents as participants (0396): whose a key is, its last call, «who is this key», the agents' ready reads.
 export * from "./repositories/agent-doors.ts";

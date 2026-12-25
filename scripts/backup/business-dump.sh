@@ -57,6 +57,8 @@ excluded=(
   public.fansly_ws_decode_receipts
   # Ready shift reviews (0.15 GB): copies of a computation, made anew by their job.
   public.shift_reviews
+  # Which hours of the message archive were just touched (0552): of use to a running process alone, swept every hour.
+  public.tape_marks
   # pg-boss, the job queue (0.1 GB). A restored copy must not replay the backlog (sends, uploads);
   # the app re-creates its queues and schedules on start. pgboss.version is empty too: pg-boss of
   # the same version starts on it as is (it migrates only from a version it reads).
