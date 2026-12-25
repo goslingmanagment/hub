@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { PageFanDetailResponse } from "@agency_hub_core/contracts";
 import { useCreateFanNote } from "@/screens/fans/data";
 import { usePeopleIndex } from "@/shared/people";
-import { Skeleton, Spinner } from "@agency_hub_core/ui/console/Skeleton";
+import { Button, Card, Skeleton, Textarea } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { isUnknownOutcome, UNKNOWN_OUTCOME } from "@agency_hub_core/ui/settingsFeedback";
 import { fanNoteDraftsReducer } from "./fanNoteDrafts.js";
@@ -53,40 +53,33 @@ export function FanNotes({ pageLabel, platformUserId, routeKey, principalId, not
   }
 
   return (
-    <section className="card" aria-labelledby="fan-notes-title">
-      <div className="card-header">
-        <h2 id="fan-notes-title" className="card-title">Заметка для страницы {pageLabel}</h2>
-      </div>
-      <div className="card-body fan-notes">
-        <textarea
+    <Card title={`Заметка для страницы ${pageLabel}`}>
+      <div className="fan-notes">
+        <Textarea
           aria-label="Новая заметка о фане"
           value={noteBody}
           onChange={(event) => setNoteBody(event.target.value)}
           placeholder="Напишите заметку…"
-          rows={3}
-          className="textarea"
         />
-        <div className="fan-notes-actions">
-          <button type="button" onClick={() => void handleAddNote()} disabled={notes === null || !noteBody.trim() || createNote.isPending} className="btn btn-primary btn-sm">
-            {createNote.isPending ? <><Spinner /> Сохраняем…</> : "Добавить заметку"}
-          </button>
-        </div>
-        {notes === null ? <p className="fan-muted-line fan-wait"><Skeleton width="60%" /></p> : notes.length === 0 ? (
-          <p className="fan-muted-line">Заметок пока нет.</p>
+        <Button variant="primary" size="sm" loading={createNote.isPending} disabled={notes === null || !noteBody.trim()} onClick={() => void handleAddNote()}>
+          {createNote.isPending ? "Сохраняем…" : "Добавить заметку"}
+        </Button>
+        {notes === null ? <p className="fan-sub fan-wait"><Skeleton width="60%" /></p> : notes.length === 0 ? (
+          <p className="fan-sub">Заметок пока нет.</p>
         ) : (
-          <ul className="fan-note-list">
+          <ul className="fan-rows">
             {[...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((note) => {
               const author = note.authorUserId === null ? null : authors.get(note.authorUserId) ?? null;
               return (
                 <li key={note.id}>
-                  <p className="fan-note-meta">{formatDateTime(note.createdAt, { yearUnlessCurrent: true })}{author && ` · ${author}`}</p>
-                  <p className="fan-note-body">{note.body}</p>
+                  <p className="fan-sub">{formatDateTime(note.createdAt, { yearUnlessCurrent: true })}{author && ` · ${author}`}</p>
+                  <p className="fan-note-text">{note.body}</p>
                 </li>
               );
             })}
           </ul>
         )}
       </div>
-    </section>
+    </Card>
   );
 }

@@ -1,5 +1,5 @@
 import type { ChargebackRiskSummary } from "@agency_hub_core/contracts";
-import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
+import { Badge } from "@agency_hub_core/ui/components/Badge";
 
 const DAY = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric" });
 
@@ -24,5 +24,5 @@ export function chargebackRiskHint(risk: ChargebackRiskSummary): string {
  */
 export function ChargebackRiskBadge({ risk }: { risk: ChargebackRiskSummary | null | undefined }) {
   if (!risk) return null;
-  return <StatusBadge tone="broken" title={chargebackRiskHint(risk)}>{chargebackRiskWord(risk)}</StatusBadge>;
+  return <Badge tone="danger" title={chargebackRiskHint(risk)}>{chargebackRiskWord(risk)}</Badge>;
 }

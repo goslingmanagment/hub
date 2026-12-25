@@ -1,14 +1,14 @@
 import { type ReactNode } from "react";
 import { Link } from "react-router";
-import { Tooltip } from "@agency_hub_core/ui/console/Tooltip";
+import { Badge, StatusDot, Tooltip } from "@agency_hub_core/ui";
 import { goneReason, tierOf } from "./fanWords.js";
 
 /** «Ушёл»: the page does not see the account. A focusable mark: the reason is not hover-only. */
 export function GoneMark({ missAt }: { missAt: string | null | undefined }) {
   if (!missAt) return null;
   return (
-    <Tooltip content={goneReason(missAt)} focusable className="shrink-0">
-      <span className="badge">Ушёл</span>
+    <Tooltip content={goneReason(missAt)}>
+      <span tabIndex={0}><Badge>Ушёл</Badge></span>
     </Tooltip>
   );
 }
@@ -35,15 +35,15 @@ export function FanCell({ name, to, state, handle, marks, note, title }: {
 }) {
   const hasNote = note !== null && note !== undefined && note !== false && note !== "";
   return (
-    <div className="fan-cell">
-      <div className="fan-cell-name">
+    <div>
+      <div className="fan-name">
         {to
-          ? <Link to={to} state={state} className="fan-link" title={title}>{name}</Link>
-          : <span className="fan-link-plain" title={title}>{name}</span>}
+          ? <Link to={to} state={state} className="ui-quiet-link fan-strong" title={title}>{name}</Link>
+          : <span className="fan-strong" title={title}>{name}</span>}
         {marks}
       </div>
       {(handle || hasNote) && (
-        <div className="fan-cell-sub fan-cell-pair">
+        <div className="fan-sub fan-sub--pair">
           {handle && <span>@{handle}</span>}
           {note}
         </div>
@@ -54,11 +54,5 @@ export function FanCell({ name, to, state, handle, marks, note, title }: {
 
 /** «Ждёт ответа 6 ч»: the chatter's work, not the owner's: a grey dot, not an accent. */
 export function AwaitingNote({ words }: { words: string | null }) {
-  if (!words) return null;
-  return (
-    <span className="fan-awaiting">
-      <span className="status-dot" aria-hidden="true" />
-      {words}
-    </span>
-  );
+  return words ? <span className="fan-dotted"><StatusDot tone="info" />{words}</span> : null;
 }

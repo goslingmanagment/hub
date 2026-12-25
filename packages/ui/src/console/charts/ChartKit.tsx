@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 
-import { tickBudget } from "./scale.js";
+import { tickBudget } from "../../chartScale.js";
 
 /**
  * The pieces every chart in the console is built from, so they read as one

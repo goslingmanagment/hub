@@ -1,22 +1,22 @@
 import { BySpendListPage } from "./BySpendListPage.js";
 import { BySpendPage } from "./BySpendPage.js";
 import { FollowersPage } from "./FollowersPage.js";
-import { FansFrame, OnePageGate, PageHeader } from "./frame.js";
+import { OnePageGate } from "./frame.js";
 import { GonePage } from "./GonePage.js";
 import { SubscribersPage } from "./SubscribersPage.js";
 
 export function FansSubscribersScreen() {
-  return <FansFrame><OnePageGate><SubscribersPage /></OnePageGate></FansFrame>;
+  return <OnePageGate><SubscribersPage /></OnePageGate>;
 }
 export function FansFollowersScreen() {
-  return <FansFrame><OnePageGate><FollowersPage /></OnePageGate></FansFrame>;
+  return <OnePageGate><FollowersPage /></OnePageGate>;
 }
 export function FansGoneScreen() {
-  return <FansFrame><OnePageGate><PageHeader /><GonePage /></OnePageGate></FansFrame>;
+  return <OnePageGate><GonePage /></OnePageGate>;
 }
 export function FansBySpendScreen() {
-  return <FansFrame><OnePageGate><BySpendPage /></OnePageGate></FansFrame>;
+  return <OnePageGate><BySpendPage /></OnePageGate>;
 }
 export function FansBySpendListScreen() {
-  return <FansFrame><OnePageGate><BySpendListPage /></OnePageGate></FansFrame>;
+  return <OnePageGate><BySpendListPage /></OnePageGate>;
 }

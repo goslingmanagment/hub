@@ -4,8 +4,6 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../../../packages/ui/src/styles.css";
 @import "../../../packages/ui/src/styles/theme.css" layer(theme);
-/* «Фаны» and «Рассылки» still draw with the old console kit. */
-@import "../../../packages/ui/src/styles/console-tokens.css";
 
 /* --------------------------------------------------------------- The frame */
 

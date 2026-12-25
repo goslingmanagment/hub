@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
-import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
+import { Card, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { formatDate, formatDateTime } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { kernel } from "@/shared/hub";
@@ -38,56 +37,49 @@ export function FanWorkedWith({ pageLabel, platformUserId }: { pageLabel: string
   const persons = [...byPerson.values()].sort((a, b) => b.messages - a.messages);
 
   return (
-    <section className="card" aria-labelledby="fan-worked-title">
-      <div className="card-header">
-        <div>
-          <h2 id="fan-worked-title" className="card-title">Кто с ним работал</h2>
-        </div>
-      </div>
-      <div className="card-body">
-        {!data ? (
-          query.isError ? <NoAnswerPanel retry={query.refetch} /> : <Skeleton width="80%" />
-        ) : persons.length === 0 ? (
-          <p className="fan-muted-line">Из расширения ему никто не писал.</p>
-        ) : (
-          <>
-            <ul className="fan-other-list">
-              {persons.map((person) => (
-                <li key={person.name}>
-                  <div className="fan-other-head">
-                    <span className="fan-link-plain">{person.name}</span>
-                    <span className="fan-other-sum">{messagesWord(person.messages)}</span>
-                  </div>
-                  <p className="fan-cell-sub">
-                    {[
-                      person.shifts > 0 ? `${person.shifts} ${ruPlural(person.shifts, "смена", "смены", "смен")}` : null,
-                      person.priced > 0 ? `платных ${person.priced}` : null,
-                      person.firstAt.slice(0, 10) === person.lastAt.slice(0, 10) ? formatDate(person.lastAt) : `${formatDate(person.firstAt)} – ${formatDate(person.lastAt)}`,
-                    ].filter(Boolean).join(" · ")}
-                  </p>
-                </li>
-              ))}
-            </ul>
-            {data.shifts.length > 0 && (
-              <>
-                <h3 className="card-title fan-worked-shifts">Смены</h3>
-                <ul className="fan-other-list">
-                  {data.shifts.map((shift) => (
-                    <li key={`${shift.userId}:${shift.shiftId ?? shift.startedAt}`}>
-                      <div className="fan-other-head">
-                        <Link className="fan-link" to={shiftPath(shift.userId, shift.startedAt, new URLSearchParams({ page: pageLabel }))}>{formatDateTime(shift.startedAt)}</Link>
-                        <span className="fan-other-model">{people.nameOf(shift.userId, shift.username)}</span>
-                        <span className="fan-other-sum">{messagesWord(shift.messages)}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                {data.shiftsTotal > data.shifts.length && <p className="fan-muted-line">Показаны последние {data.shifts.length} из {data.shiftsTotal}.</p>}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </section>
+    <Card title="Кто с ним работал">
+      {!data ? (
+        query.isError ? <ErrorState compact onRetry={query.refetch} /> : <Skeleton width="80%" />
+      ) : persons.length === 0 ? (
+        <p className="fan-sub">Из расширения ему никто не писал.</p>
+      ) : (
+        <>
+          <ul className="fan-rows">
+            {persons.map((person) => (
+              <li key={person.name}>
+                <div className="fan-row">
+                  <span className="fan-strong">{person.name}</span>
+                  <span className="fan-row__sum">{messagesWord(person.messages)}</span>
+                </div>
+                <p className="fan-sub">
+                  {[
+                    person.shifts > 0 ? `${person.shifts} ${ruPlural(person.shifts, "смена", "смены", "смен")}` : null,
+                    person.priced > 0 ? `платных ${person.priced}` : null,
+                    person.firstAt.slice(0, 10) === person.lastAt.slice(0, 10) ? formatDate(person.lastAt) : `${formatDate(person.firstAt)} – ${formatDate(person.lastAt)}`,
+                  ].filter(Boolean).join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {data.shifts.length > 0 && (
+            <>
+              <h3 className="fan-subtitle">Смены</h3>
+              <ul className="fan-rows">
+                {data.shifts.map((shift) => (
+                  <li key={`${shift.userId}:${shift.shiftId ?? shift.startedAt}`}>
+                    <div className="fan-row">
+                      <Link className="ui-quiet-link fan-strong" to={shiftPath(shift.userId, shift.startedAt, new URLSearchParams({ page: pageLabel }))}>{formatDateTime(shift.startedAt)}</Link>
+                      <span className="fan-sub">{people.nameOf(shift.userId, shift.username)}</span>
+                      <span className="fan-row__sum">{messagesWord(shift.messages)}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {data.shiftsTotal > data.shifts.length && <p className="fan-sub">Показаны последние {data.shifts.length} из {data.shiftsTotal}.</p>}
+            </>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
