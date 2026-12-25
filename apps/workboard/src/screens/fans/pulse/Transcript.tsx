@@ -19,15 +19,18 @@ function byDay(messages: Message[]) {
   return [...days];
 }
 
-function Bubble({ line, name }: { line: Message; name: string }) {
+type Annotate = (line: Message) => void;
+
+function Bubble({ line, name, annotate }: { line: Message; name: string; annotate?: Annotate | undefined }) {
   const { at, sender, media, priceMills, text } = line;
   const kind = line.originalKind ?? line.kind;
   if (kind === "deleted" || kind === "pending") return <p className="fp-event">
     {kind === "deleted" ? "Удалено" : "Сообщение ещё загружается"} · {clock(at)}
   </p>;
   const mine = kind === "us" || kind === "mass" || kind === "fundraiser";
-  const author = kind === "mass" ? "Рассылка" : kind === "fundraiser" ? "Сбор · " + (sender ?? "Страница")
-    : mine ? sender ?? "Страница" : name;
+  const author = line.activity === "auto" ? "Автосообщение" : line.activity === "task" ? "Задание · " + (sender ?? "без подписи")
+    : kind === "mass" ? "Рассылка" : kind === "fundraiser" ? "Сбор · " + (sender ?? "Страница")
+      : mine ? sender ?? (line.ref ? "Без подписи" : "Страница") : name;
   const deleted = line.kind === "deleted";
   return <article data-mine={mine || undefined} data-deleted={deleted || undefined}>
     <header>
@@ -41,10 +44,12 @@ function Bubble({ line, name }: { line: Message; name: string }) {
       {kind === "tip" ? <b>Чаевые{priceMills ? " · " + usd(priceMills) : ""}</b>
         : !!priceMills && <span>Цена · {usd(priceMills)}</span>}
     </footer>}
+    {annotate && line.source && <button className="cr-annotate" onClick={() => annotate(line)}>+ Пометка</button>}
   </article>;
 }
 
-export function Transcript({ name, messages, target, hasMore, busy, loadingMore, loadMore }: {
+export function Transcript({ name, messages, target, hasMore, busy, loadingMore, loadMore, annotate }: {
+  annotate?: Annotate | undefined;
   name: string; messages: Message[]; target: { id: string } | undefined;
   hasMore: boolean; busy: boolean; loadingMore: boolean; loadMore: () => void;
 }) {
@@ -85,7 +90,7 @@ export function Transcript({ name, messages, target, hasMore, busy, loadingMore,
         <div className="fp-day">{label}</div>
         {lines.map((m) =>
           <div key={m.id} ref={m.id === target?.id ? excerpt : undefined} data-excerpt={m.id === target?.id || undefined}>
-            <Bubble line={m} name={name} />
+            <Bubble line={m} name={name} annotate={annotate} />
           </div>)}
       </div>)}
     </div>

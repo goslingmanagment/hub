@@ -13,7 +13,6 @@ import {
   getFreshestUsableRecaps,
   readConversationDepth,
   type AiMediaPlatform,
-  findHeldFanQueueHint,
 } from "@agency_hub_core/db";
 
 import type { AppContext } from "../../../bootstrap.ts";
@@ -41,6 +40,7 @@ import {
   UnknownAiFeatureError,
 } from "../../../services/errors.ts";
 import { loadEffectiveConfig } from "../../../services/effective-config.ts";
+import { assignmentHint } from "../../../services/fan-queue-check.ts";
 import { checkVoiceLanePage, isVoiceLanePlatform } from "../../../services/voice-lane.ts";
 import { resolveVoiceScriptMaxChars } from "../../../services/voice-script-validation.ts";
 import { platformHasLiveOverlay, type Platform } from "@agency_hub_core/shared";
@@ -1245,15 +1245,15 @@ export async function prepareAiFeatureStream(
     };
   }
 
-  // Fan queues: the asker's hint reaches Hi and Ping of a fan the person holds in a portion. Fail-open like the dossier.
+  // Only an explicit queue generation gets its goal and restrictions. A
+  // regular chat remains independent, even when this user holds the task.
   let fanQueueHint: string | undefined;
-  if (feature === "ping" || feature === "hi-greeting") {
-    try {
-      fanQueueHint = (await findHeldFanQueueHint(app.db, { pageId, fanRef, userId: principal.user.id })) ?? undefined;
-      if (fanQueueHint !== undefined) contextManifest = { ...(contextManifest ?? {}), fanQueueHint: { chars: fanQueueHint.length } };
-    } catch (error) {
-      app.logger.warn({ feature, pageId, error }, "ai feature fan queue hint lookup failed");
+  if (body.fanQueue) {
+    if (!["fast-reply", "hi-greeting", "ping", "improve-draft"].includes(feature) || body.clientContext || body.draftPurpose) {
+      throw new BadRequestError("A queue task only applies to its own draft");
     }
+    fanQueueHint = await assignmentHint(app.db, principal, { pageId, fanRef, conversation: body.conversationRef, check: body.fanQueue });
+    contextManifest = { ...(contextManifest ?? {}), fanQueueHint: { chars: fanQueueHint.length } };
   }
 
   // Two-slot recap attach (spec §5): coach-chat pulls the freshest usable full

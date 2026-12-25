@@ -39,6 +39,9 @@ export const FAN_QUEUE_ORDERS = ["spend", "seen", "followed_new", "followed_old"
 export const FAN_QUEUE_ACTIONS = ["auto", "hi", "ping", "reply", "template", "own"] as const;
 /** `one`: a click per message; `batch`: «Отправить всем» over a portion, template queues only. */
 export const FAN_QUEUE_SEND_MODES = ["one", "batch"] as const;
+/** A restriction of the assignment only. A link needs a specific request, selected by a person. */
+export const FAN_QUEUE_CONDITIONS = ["on_return", "on_request", "blocked"] as const;
+export type FanQueueCondition = (typeof FAN_QUEUE_CONDITIONS)[number];
 /** What a sent message was written with. */
 export const FAN_QUEUE_SENT_ACTS = ["reply", "hi", "ping", "template", "own"] as const;
 /** «Не подходит», «Позже» (back in 3 days), «Уже общаемся», «Не предлагать» (the team's mark, as in «Онлайн»). */
@@ -114,6 +117,7 @@ export type FanQueueRule = z.infer<typeof fanQueueRuleSchema>;
 /** A list instead of a rule: a platform id or a username, and why the fan is in the queue. */
 export const fanQueueFansSchema = z.array(z.strictObject({
   ref: z.string().trim().min(1).max(120),
+  condition: z.enum(FAN_QUEUE_CONDITIONS).optional(),
   why: z.string().trim().min(1).max(300).optional(),
   /** The message the asker wrote for this fan: the chatter's extension puts it in the message box as it is, line breaks kept. */
   text: z.string().trim().min(1).max(FAN_QUEUE_TEXT_MAX).optional(),
@@ -123,6 +127,8 @@ export const fanQueueFansSchema = z.array(z.strictObject({
 
 export const fanQueueScenarioSchema = z.strictObject({
   action: z.enum(FAN_QUEUE_ACTIONS),
+  /** Applies to every item. The stricter of this and the individual condition wins. */
+  condition: z.enum(FAN_QUEUE_CONDITIONS).optional(),
   sendMode: z.enum(FAN_QUEUE_SEND_MODES).default("one"),
   /** With `template`: the team guide's texts, A (talked before) or B (never wrote). */
   templates: z.enum(["a", "b"]).optional(),
@@ -152,6 +158,7 @@ export type FanQueueScenario = z.infer<typeof fanQueueScenarioSchema>;
 /** The scenario as Hub answers it: open tokens. */
 export const fanQueueScenarioWireSchema = z.object({
   action: clientOpenToken,
+  condition: clientOpenToken.nullable().optional(),
   sendMode: clientOpenToken,
   templates: clientOpenToken.nullable(),
   texts: z.array(z.string()).nullable(),
@@ -318,7 +325,10 @@ export const agentFanQueueSchema = z.object({
   pausedAt: isoTimestamp.nullable(),
   pausedBy: z.string().nullable(),
   finishedAt: isoTimestamp.nullable(),
-  counts: z.object({ pending: count, leased: count, sent: count, skipped: count, dropped: count }),
+  counts: z.object({
+    pending: count, leased: count, sent: count, skipped: count, dropped: count,
+    uncertain: count, pastDeadline: count, inactiveLeases: count,
+  }),
   /** Today (a Moscow day): the page's sends, and each person's. */
   today: z.object({
     sent: count,
@@ -372,6 +382,14 @@ const today = z.object({ mine: count, page: count });
 
 export const clientFanQueueSummarySchema = z.object({
   queueId: intId,
+  /** Matches the revision of the instructions and templates on each card. */
+  revision: z.string().optional(),
+  endsAt: isoTimestamp.nullable().optional(),
+  /** Deferred until after this queue's end. These do not count as available. */
+  pastDeadline: count.optional(),
+  uncertain: count.optional(),
+  /** This operator's attempts awaiting reconciliation on this page. */
+  pendingReceipts: z.array(z.object({ fanRef: clientFanRefSchema, username: z.string().nullable(), at: isoTimestamp })).optional(),
   name: z.string(),
   goal: z.string().nullable(),
   kind: clientOpenToken,
@@ -425,6 +443,8 @@ export const clientFanQueuesResponseSchema = z.object({
 });
 
 export const clientFanQueueTakeBodySchema = z.strictObject({
+  /** Only a tab that checks and reserves every attempt may receive a portion. */
+  checked: z.literal(true).optional(),
   /** Fans the portion should hold. 0: only what the caller holds is renewed and re-checked, nobody new is handed out. */
   count: z.number().int().min(0).max(FAN_QUEUE_PORTION_MAX).default(FAN_QUEUE_PORTION_MAX),
   /** «Ещё 10»: past the caller's portion for the day; a batch queue only while the page's limit allows. */
@@ -434,6 +454,16 @@ export const clientFanQueueTakeBodySchema = z.strictObject({
 export const clientFanQueueItemSchema = clientOnlineItemSchema.extend({
   itemId: intId,
   queueId: intId,
+  check: z.object({
+    version: z.string(),
+    revision: z.string(),
+    condition: clientOpenToken.nullable(),
+    /** A task condition never closes the regular chat. */
+    blockedBy: clientOpenToken.nullable(),
+    /** Only plain conversation tasks count unsolicited messages from an ordinary chat. */
+    chatCounts: z.boolean(),
+    evidence: z.array(z.object({ ref: z.string(), at: isoTimestamp, text: z.string() })),
+  }),
   /** Why the fan is in the queue, as the asker or Hub put it. */
   why: z.string().nullable(),
   /** The asker's message for this fan, to be sent as it is (line breaks kept); null: none. */
@@ -463,15 +493,31 @@ export const clientFanQueueTakeResponseSchema = z.object({
   serverNow: isoTimestamp,
 });
 
+export const fanQueueCheckSchema = z.strictObject({
+  queueId: intId,
+  itemId: intId,
+  version: z.string().min(1).max(128),
+  /** The person picked this incoming message as a request for the link in this task. */
+  evidence: z.string().min(1).max(255).optional(),
+});
+export type FanQueueCheck = z.infer<typeof fanQueueCheckSchema>;
+
 export const clientFanQueueItemDoneBodySchema = z.strictObject({
-  outcome: z.enum(["sent", "skipped"]),
+  outcome: z.enum(["begin", "sent", "rejected", "skipped"]),
+  check: fanQueueCheckSchema.optional(),
+  /** The single reservation returned by begin. */
+  attempt: intId.optional(),
+  batch: z.boolean().optional(),
   act: z.enum(FAN_QUEUE_SENT_ACTS).optional(),
   templateId: z.string().min(1).max(32).optional(),
   skipReason: z.enum(FAN_QUEUE_SKIP_REASONS).optional(),
-  /** The send's outcome is not known: it counts as sent and is never sent again. */
+  /** A lost receipt leaves the attempt uncertain and it is never sent again. */
   uncertain: z.boolean().optional(),
 }).superRefine((value, ctx) => {
-  if (value.outcome === "sent" && value.act === undefined) ctx.addIssue({ code: "custom", path: ["act"], message: "a send says its act" });
+  if ((value.outcome === "sent" || value.outcome === "begin") && value.act === undefined) ctx.addIssue({ code: "custom", path: ["act"], message: "a send says its act" });
+  if (value.outcome === "begin" && !value.check) ctx.addIssue({ code: "custom", path: ["check"], message: "begin checks the assignment" });
+  if (value.outcome === "rejected" && !value.attempt) ctx.addIssue({ code: "custom", path: ["attempt"], message: "a rejection names an attempt" });
+  if (value.attempt && value.outcome !== "sent" && value.outcome !== "rejected") ctx.addIssue({ code: "custom", path: ["attempt"], message: "only a receipt carries an attempt" });
   if (value.outcome === "skipped" && value.skipReason === undefined) ctx.addIssue({ code: "custom", path: ["skipReason"], message: "a skip says why" });
   if (value.outcome === "skipped" && (value.act !== undefined || value.templateId !== undefined || value.uncertain !== undefined)) {
     ctx.addIssue({ code: "custom", path: ["outcome"], message: "a skip carries no send" });
@@ -480,6 +526,7 @@ export const clientFanQueueItemDoneBodySchema = z.strictObject({
 
 export const clientFanQueueItemDoneResponseSchema = z.object({
   itemId: intId,
+  attempt: intId.optional(),
   /** Open token: the item's state after the report. */
   state: clientOpenToken,
   today,

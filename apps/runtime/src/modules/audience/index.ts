@@ -1,5 +1,6 @@
 import { routeSchemas, type FanPulseList, type FanPulsePages, type FanPulsePreview } from "@agency_hub_core/contracts";
 import {
+  contactHands,
   createFanNote,
   findPlatformFan,
   listFanPageContexts,
@@ -29,7 +30,7 @@ import { readPageFanCard } from "../../services/fan-card.ts";
 import { readPageFanWorkedWith } from "../../services/fan-worked-with.ts";
 import { searchVisibleFans } from "../../services/spenders.ts";
 import { fanSourceHistory, fanSourceHold, saveFanSourceView } from "../../services/fan-sources.ts";
-import { pulseHistory, pulsePageFor, pulseWalk, setPulseDate } from "../../services/fan-pulse.ts";
+import { pulseHistory, pulsePageFor, pulseWalk, setPulseDate, writeFanContact } from "../../services/fan-pulse.ts";
 import { analyticsRead } from "../analytics-read.ts";
 import { asFanReader } from "../../services/fan-reads.ts";
 import { fromRows } from "../../workboard/rows-read.ts";
@@ -97,14 +98,26 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     return setPulseDate(appContext, await requirePrincipal(request), request.params.pageLabel, Number(request.params.member), request.body);
   });
 
+  server.put("/api/v1/fan-pulse/:pageLabel/members/:member/contact", { schema: routeSchemas.fanContact }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return writeFanContact(appContext, await requirePrincipal(request), request.params.pageLabel, Number(request.params.member), request.body);
+  });
+
+  server.get("/api/v1/fan-pulse/:pageLabel/hands", { schema: routeSchemas.fanContactHands }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const { page } = await pulsePageFor(appContext, await requirePrincipal(request), request.params.pageLabel);
+    return { hands: await contactHands(appContext.db, page.id) };
+  });
+
   server.get("/api/v1/fan-pulse/:pageLabel/members/:member", { schema: routeSchemas.fanPulseHistory }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const principal = await requirePrincipal(request);
     const { page } = await pulsePageFor(appContext, principal, request.params.pageLabel);
     const member = Number(request.params.member);
-    const { before } = request.query;
-    return analyticsRead(appContext, reply, { op: "fanPulseHistory", lane: "fast", principal, pageScope: [page.id], query: { member, before } },
-      (app) => pulseHistory(app, page, member, { before, showDeleted: true }));
+    const { before, focus } = request.query;
+    const contact = request.query.contact === "1" || focus !== undefined;
+    return analyticsRead(appContext, reply, { op: "fanPulseHistory", lane: "fast", principal, pageScope: [page.id], query: { member, before, focus, contact } },
+      (app) => pulseHistory(app, page, member, { before, focus, contact, showDeleted: !contact }));
   });
 
   // The rows are for people alone: a device's token is refused as before, not answered with nothing.

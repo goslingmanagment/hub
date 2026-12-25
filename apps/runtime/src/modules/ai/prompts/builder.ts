@@ -229,8 +229,7 @@ export interface PromptBuildInput {
    *  placed): the {mediaNotesGuide} slot explains them, at the end of the
    *  cached part, so the 1h prefix has one variant with it and one without. */
   mediaNotesGuide?: boolean | undefined;
-  /** ping, hi-greeting: the {fanQueueHintSection} slot, what the asker of the fan's queue says about these fans
-   * (fan queues, `scenario.hint`). Absent, the prompt is the released one, byte for byte. */
+  /** Queue drafts alone: assignment goal, restrictions and team note. Without one the prompt is unchanged. */
   fanQueueHint?: string | undefined;
   /** The {draftMediaSection} slot (context/draft-media.ts): the media the
    *  chatter attached to the message being written, at the start of the

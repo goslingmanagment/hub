@@ -1,5 +1,5 @@
-import type { FanQueueDropReason, FanQueueRule, FanQueueScenario } from "@agency_hub_core/contracts";
-import type { FanQueueCandidate, FanQueueFilter, FanQueueMoment, OnlineCandidateRow } from "@agency_hub_core/db";
+import type { FanQueueCondition, FanQueueDropReason, FanQueueRule, FanQueueScenario } from "@agency_hub_core/contracts";
+import type { FanQueueCandidate, FanQueueFilter, FanQueueItemRow, FanQueueMoment, FanQueueRow, OnlineCandidateRow } from "@agency_hub_core/db";
 import { millsFromDollars, millsToRoundedDollars } from "@agency_hub_core/shared";
 
 import { decideOnline, ONLINE_RULES, ONLINE_TEMPLATES, type OthersTalking } from "./client-online-rules.ts";
@@ -22,6 +22,43 @@ const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "и�
 export const FAN_QUEUE_TALKING_WAIT_MINUTES = 15;
 /** «Позже»: the fan comes back to the queue in this many days. */
 export const FAN_QUEUE_LATER_DAYS = 3;
+
+/**
+ * Legacy assignments had just a short instruction. Recognize explicit
+ * instructions about THIS task only. Neither a fan's chat nor an AI summary
+ * can silently establish a permanent contact restriction.
+ */
+export function fanQueuePolicy(
+  queue: Pick<FanQueueRow, "scenario" | "goal">,
+  item: Pick<FanQueueItemRow, "why" | "text" | "condition">,
+): { condition: FanQueueCondition | null; chatCounts: boolean } {
+  const { scenario, goal } = queue;
+  const rules = [item.condition, scenario.condition];
+  const instructions = [item.why, goal, scenario.hint].filter((v): v is string => typeof v === "string")
+    .map((v) => v.toLowerCase().replaceAll("ё", "е").replace(/\s+/gu, " ").trim()).join(". ");
+  const blocked = /(?:^|[.!?] )(?:(?:пока|до этого|ему) )?не (?:писать|пиши|отправлять|отправляй)(?:[.!?,]|$)|(?:^|[.!?] )do not (?:contact|message|send)(?:[.!?, ]|$)/u;
+  const request = /(?:только |лишь )?(?:если|когда) (?:он )?(?:сам )?(?:попросит|спросит|запросит) (?:про |о |об )?(?:ссылк|линк|пост)|(?:ссылк[ауи]|линк|пост) только по (?:его )?(?:просьбе|запросу)|only (?:on request|if (?:he|they) asks? (?:for |about )?(?:the )?(?:link|post))/u;
+  const returned = /(?:только|лишь) (?:если|когда) (?:он )?(?:сам )?(?:вернет|напишет|обратится|возобновит|заговорит|ответит)|(?:не начинать разговор|не писать первыми?|(?:дождаться|дождись|жди|ждать) (?:его )?ответа)|only (?:when|if) (?:he|they) (?:returns?|writes?|repl(?:ies|y))/u;
+  const condition = rules.includes("blocked") || blocked.test(instructions) ? "blocked"
+    : rules.includes("on_request") || request.test(instructions) ? "on_request"
+    : rules.includes("on_return") || returned.test(instructions) ? "on_return" : null;
+  // Unscripted conversation queues have always counted direct replies from
+  // the site. A greeting typed in a chat cannot complete a specific task.
+  const chatCounts = condition === null && item.text === null && goal === null && !scenario.texts
+    && scenario.action !== "template" && scenario.chatterDecides !== true && !/https?:\/\//iu.test(instructions);
+  return { condition, chatCounts };
+}
+
+/** Choosing evidence is deliberate. A new message alone never authorizes a requested link. */
+export function fanQueueAllows(
+  check: { condition: string | null; blockedBy: string | null; evidence: readonly { ref: string; text: string }[] },
+  evidence: string | undefined, batch: boolean,
+): boolean {
+  if (check.blockedBy !== null || (batch && check.condition !== null)) return false;
+  if (check.condition === null) return true;
+  if (check.condition === "on_return") return check.evidence.length > 0;
+  return check.condition === "on_request" && check.evidence.some((line) => line.ref === evidence && line.text.trim() !== "");
+}
 
 const ago = (now: Date, days: number) => new Date(now.getTime() - days * DAY);
 

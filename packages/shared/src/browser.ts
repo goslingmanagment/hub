@@ -140,6 +140,7 @@ export * from "./wb/rules/weekly-pace.ts";
 export * from "./wb/rules/source-order.ts";
 export * from "./wb/kinds/presence.ts";
 export * from "./wb/kinds/pulse.ts";
+export * from "./wb/kinds/contact.ts";
 export * from "./wb/kinds/pulsePage.ts";
 export * from "./wb/rules/pulse.ts";
 export * from "./wb/schedule.ts";

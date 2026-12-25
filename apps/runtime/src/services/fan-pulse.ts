@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { FanPulseDateBody, FanPulseHistory } from "@agency_hub_core/contracts";
+import type { ContactBody, FanPulseDateBody, FanPulseHistory } from "@agency_hub_core/contracts";
 import {
-  listPulsePages, pulseConversation, pulseFanChat, readDmLiveAhead, savePulseDate, type PulsePage,
+  listPulsePages, pulseConversation, pulseFanChat, readDmLiveAhead, saveContact, savePulseDate, visibleContact, type ContactWrite, type PulsePage,
 } from "@agency_hub_core/db";
 import {
   FAN_PULSE_QUEUES, millsToNumber, PULSE_PAGE_SIZE,
@@ -10,6 +10,8 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import { requireSessionUser } from "./auth.ts";
+import { ledPagesFor } from "./teams.ts";
 import { reactivationAccess } from "./fan-sources.ts";
 import { decodeSignedCursor, encodeSignedCursor, SignedCursorInvalidError, signedCursorKeyRing, type SignedCursorSpec } from "./signed-cursor.ts";
 
@@ -36,6 +38,31 @@ export async function setPulseDate(app: AppContext, principal: AuthPrincipal, la
   const updated = await savePulseDate(app.db, page.id, member, user, input);
   if (!updated) throw new ConflictError("Refresh the chat and check its current review date");
   return updated;
+}
+
+export async function writeFanContact(app: AppContext, principal: AuthPrincipal, label: string, member: number, input: ContactBody) {
+  requireSessionUser(principal);
+  const { page, user } = await pulsePageFor(app, principal, label);
+  const manager = principal.user.role === "owner" || (await ledPagesFor(app, principal)).includes(page.id);
+  const { change, ...basis } = input;
+  const now = new Date();
+  const write: ContactWrite = { ...basis, slot: change.slot };
+  switch (change.slot) {
+    case "holder": write.to = change.to === "me" ? user : change.to; break;
+    case "seen": Object.assign(write, change); break;
+    case "remind": write.day = change.day; break;
+    case "boundary": if (change.rule) Object.assign(write, change.rule); break;
+    default: if (change.note) Object.assign(write, change.note);
+  }
+  if ((write.slot === "remind" || write.slot === "boundary") && write.day && Date.parse(write.day + "T00:00:00+03:00") <= now.getTime()) {
+    throw new BadRequestError("Choose a future Moscow day");
+  }
+  const changed = await app.db.transaction(async (tx) => {
+    const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [write.conversation] }) : undefined;
+    return saveContact(tx, page, member, user, manager, { asOf: now, live }, write);
+  });
+  if (!changed) throw new ConflictError("Check the conversation, assignment and source again");
+  return changed;
 }
 
 // ── A queue in parts ──
@@ -79,18 +106,23 @@ export function pulseWalk(app: Pick<AppContext, "config">, page: Pick<PulsePage,
 
 /** A page of a fan's conversation: the archive's lines and, on Fansly, the socket's ahead of it, as the fan's row has them. */
 export async function pulseHistory(app: AppContext, page: PulsePage, member: number,
-  { before, showDeleted = false }: { before?: string | undefined; showDeleted?: boolean } = {}): Promise<FanPulseHistory> {
+  { before, showDeleted = false, focus, contact = false }: { before?: string | undefined; showDeleted?: boolean; focus?: string | undefined; contact?: boolean } = {}): Promise<FanPulseHistory> {
   const now = new Date();
   const result = await app.db.transaction(async (tx) => {
-    const fan = await pulseFanChat(tx, page.id, member, now);
+    const fan = contact ? await visibleContact(tx, page.id, member, now) : await pulseFanChat(tx, page.id, member, now);
     if (!fan) throw new NotFoundError("No such conversation");
     // On every page: a deletion may be of any line, and OnlyFans has no socket's messages of its own.
     const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [fan.conversation], showDeleted }) : undefined;
-    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, { before, showDeleted });
+    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, { before, showDeleted: !contact && showDeleted, contact, focus });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  if (focus !== undefined && !result.rows.some((line) => line.ref === focus && !line.deleted && line.kind !== "pending")) {
+    throw new NotFoundError("No current message here");
+  }
   return {
     member, before: result.before, asOf: now.toISOString(),
-    messages: result.rows.map(({ id, at, kind, deleted, sender, text, media, price }) => ({
+    messages: result.rows.map(({ id, at, kind, deleted, sender, text, media, price, ref, stamp, activity }) => ({
+      ...(contact && !deleted && kind !== "pending" && { ref, ...(activity && { activity }),
+        ...(stamp && !activity && (kind === "fan" || kind === "us") && { source: { ref, stamp } }) }),
       id, kind: deleted ? "deleted" : kind, sender, text, media, at: new Date(at).toISOString(), priceMills: price === null ? null : millsToNumber(price),
       ...(deleted && kind !== "deleted" && kind !== "pending" && { originalKind: kind }),
     })),

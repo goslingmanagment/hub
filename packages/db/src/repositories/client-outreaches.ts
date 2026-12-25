@@ -697,7 +697,7 @@ export async function listClientOutreachTouches(
       union all
       select i.fan_ref, i.done_at, 'queue', i.done_by_user_id, null
       from fan_queue_items i
-      where i.page_id = ${page} and i.state = 'sent' and i.done_at > ${since}
+      where i.page_id = ${page} and i.state in ('sent', 'uncertain') and i.done_at > ${since}
       union all
       select a.fan_ref, a.attempted_at, 'online', a.user_id, null
       from online_attempts a

@@ -36,7 +36,7 @@ export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbP
   const placed = (legacy: boolean, skipped: readonly number[]) => {
     const taken = new Set(skipped);
     let place = 0;
-    return fans.filter((row) => (row.x.account === "legacy") === legacy).map(({ x: { score, last: _, contact, otherContact, ...fan } }): WbPulseFan => {
+    return fans.filter((row) => (row.x.account === "legacy") === legacy).map(({ x: { score, last: _, reading: _reading, contact, otherContact, ...fan } }): WbPulseFan => {
       do place += 1; while (taken.has(place));
       const seenAt = seen[fan.member] ?? null;
       const access = pulseAccessAt(fan.access, seenAt, at);

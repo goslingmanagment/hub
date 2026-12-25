@@ -58,21 +58,33 @@ export const Sources = part(() =>
 // Remember a recent page for the highlight only. A visit never skips the directory.
 const lastPages = new Map<number, string>();
 
-function Modes({ sources }: { sources: boolean }) {
+const ContactScreen = part(() => import("./contact/index.js"));
+
+function Modes({ sources, hasSources = true }: { sources: boolean; hasSources?: boolean }) {
   const [params] = useSearchParams();
-  const next = carryParams(params);
+  const current = sources ? "sources" : params.get("mode") ?? "spenders";
   const label = params.get("pulsePage");
   const queue = requestedQueue(params);
-  if (label) next.set("pulsePage", label);
-  if (label && queue) next.set("queue", queue);
-  if (!sources) next.set("mode", "sources");
-  const link = { search: next.toString() };
-  return (
-    <nav className="fp-modes" aria-label="Режим реактивации">
-      {sources ? <Link to={link}>Спендеры</Link> : <span aria-current="page">Спендеры</span>}
-      {sources ? <span aria-current="page">Источники</span> : <Link to={link}>Источники</Link>}
-    </nav>
-  );
+  const modes = { spenders: "Спендеры", contact: "Диалоги", compare: "Сравнить", sources: "Источники" };
+  return <nav className="fp-modes" aria-label="Режим реактивации">
+    {Object.entries(modes).map(([key, title]) => {
+      if (key === "sources" && !hasSources) return null;
+      if (key === current) return <span key={key} aria-current="page">{title}</span>;
+      const next = carryParams(params);
+      if (label) next.set("pulsePage", label);
+      if (label && queue) next.set("queue", queue);
+      if (key !== "spenders") next.set("mode", key);
+      if (key === "compare" || key === "contact") {
+        for (const field of ["section", "pair", "diff", "whales", "unseen", "mine"]) {
+          if (params.get(field)) next.set(field, params.get(field)!);
+        }
+        if (key === "compare" && !next.has("pair") && queue && ["answer", "reconnect", "risk", "check", "pause"].includes(queue)) {
+          next.set("pair", queue);
+        }
+      }
+      return <Link key={key} to={{ search: next.toString() }}>{title}</Link>;
+    })}
+  </nav>;
 }
 
 export function PulseScreen() {
@@ -94,6 +106,10 @@ export function PulseScreen() {
     void pages.refetch();
     void links.refetch();
   };
+  if ((params.get("mode") === "contact" || params.get("mode") === "compare") && directory.length && (page || !params.has("pulsePage"))) {
+    return <ContactScreen key={user.id} pages={directory} user={user.id} mask={privacy.mask} refresh={refresh}
+      controls={<><Modes sources={false} hasSources={hasSources} /><MaskControl {...privacy} /></>} />;
+  }
   if (!params.has("pulsePage") && directory.length) {
     return (
       <PageSelector
@@ -105,7 +121,7 @@ export function PulseScreen() {
         overview={overview}
         mask={privacy.mask}
         controls={<>
-          {hasSources && <Modes sources={false} />}
+          <Modes sources={false} hasSources={hasSources} />
           <MaskControl {...privacy} />
         </>}
         reload={refresh}
@@ -115,7 +131,7 @@ export function PulseScreen() {
   if (!page)
     return (
       <>
-        <ScreenHeader title="Реактивация" tabs={hasSources ? <Modes sources={false} /> : undefined} />
+        <ScreenHeader title="Реактивация" tabs={<Modes sources={false} hasSources={hasSources} />} />
         <div className="wb-content">
           <div className="fp-blank" role="status">
             {pages.isPending
@@ -200,7 +216,7 @@ function Page({
           {figures && <Coverage key={pageLabel} board={figures} page={pageLabel} />}
         </div>
         <div className="fp-page">
-          {hasSources && <Modes sources={false} />}
+          <Modes sources={false} hasSources={hasSources} />
           {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} user={user} mask={mask} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button

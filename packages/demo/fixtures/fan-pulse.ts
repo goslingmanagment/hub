@@ -1,5 +1,5 @@
-import { fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
-import { comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulseNeedsReview, pulseOnShift, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
+import { contactBodySchema, fanPulseDateBodySchema, type FanPulseDate, type FanPulseHistory, type FanPulseQueue, type FanPulseRow } from "@agency_hub_core/contracts";
+import { type ContactLine, type ContactReading, type ContactWork, comparePulsePriority, millsFromDollars, millsToNumber, pulseAccessPending, pulseNeedsReview, pulseOnShift, pulsePriority, SPENDER_TIERS, spenderTierOf } from "@agency_hub_core/shared";
 import { demoFanAvatar, demoPageAvatar } from "../avatars.ts";
 import { demoError, hoursAgo, iso, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { DEMO_DATA_PAGES, demoFans } from "../world.ts";
@@ -41,7 +41,7 @@ function example(page: string, now: Date) {
       reconnect: !!cue && !goal, reminder, avatar: account === "seen" ? demoFanAvatar(fan.platformUserId) : undefined,
       member, ref: fan.platformUserId, conversation: i < 92 && i !== 86 ? fan.platformUserId : null, name: fan.displayName, handle: fan.username, rank: i > 91 ? null : member,
       alias: ["Max", "Alex / Canada", "Theo", undefined, "Sam / New Zealand", "Chris", undefined, "Leo"][i % 8],
-      version: String(member), tail: String(member), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
+      version: String(member), tail: String(member).padStart(16, "0"), grossMills, subscribed: fan.isSubscriber, seenAt: i === 89 ? at(1) : at(i + 1),
       checkedAt: of && i === 88 ? null : of && i === 89 ? at(96) : at(18),
       account,
       hasChat: i < 92 && i !== 86, partial: false,
@@ -226,7 +226,10 @@ function conversation(row: FanPulseRow) {
     : row.cue === "shortTrip" ? "I'm away for a few days in Lisbon, haven't had a break all year."
     : row.member === 8 ? "How was your weekend? I took a few pictures on that trail you told me about, want to see them?"
     : row.member === 12 ? "" : row.member === 18 ? "Are you still around? 👋"
-    : "I finally booked that trip we talked about!";
+    : row.member % 4 === 1 ? "I finally booked that trip we talked about!"
+    : row.member % 4 === 2 ? "Started learning to play the piano again, my neighbours are being very patient."
+    : row.member % 4 === 3 ? "We took the dogs up to the lake this morning. They swam the whole way back!"
+    : "My parents are coming to visit this weekend. Going to make them my first homemade pizza.";
   const reply = row.stopAt ? "Understood."
     : row.cue === "dogOutside" ? "Training takes time, she'll get there!"
     : row.cue === "officeParty" ? "Is there a dress code?" : row.lastQuestion ? "When are you leaving for the coast?" : "I remember your plans for the coast 🌊";
@@ -241,7 +244,86 @@ function conversation(row: FanPulseRow) {
   return lines;
 }
 
+const entries = new Map<string, ContactWork>();
+const teamHands = [{ id: 13, name: "Лев" }, { id: 14, name: "Майя" }];
+const stamp = "0".repeat(32);
+const contactLines = (row: FanPulseRow) => {
+  const lines = conversation(row);
+  if (row.member === 12) lines.push({ ...lines.find((l) => l.kind === "fan")!, id: "4", text: "What do you think of my new camera?",
+    at: iso(new Date(Date.parse(row.lastIn!) - 60_000)), media: 0 });
+  if (row.member % 5 === 1) lines.push({ id: "5", kind: "mass", text: "Hello everyone! A little news from me today.",
+    at: iso(new Date(Math.max(Date.parse(row.lastOut!), Date.parse(row.lastIn!)) + 1000)), priceMills: null, sender: null, media: 0 });
+  return lines.sort((a, b) => a.at.localeCompare(b.at)).map((l) => ({
+    ...l, ref: l.id, ...(l.kind === "us" || l.kind === "fan" ? { source: { ref: l.id, stamp } } : {}),
+  }));
+};
+
+export function demoContact(row: FanPulseRow, page: string, role: string): ContactReading | undefined {
+  if (!row.hasChat || row.account !== "seen" || row.access) return;
+  const lines = contactLines(row).map((l): ContactLine => ({
+    ref: l.id, at: l.at, side: l.kind === "fan" || l.kind === "us" || l.kind === "mass" ? l.kind : "fundraiser",
+    author: l.sender, text: l.text, media: l.media,
+  }));
+  const fan = lines.find((l) => l.ref === "1")!, us = lines.find((l) => l.ref === "2")!;
+  const last = lines.at(-1)!;
+  const question = lines.find((l) => l.side === "fan" && l.text.includes("?"));
+  const work = { ...entries.get(page + "/" + row.member), ...entries.get(page + "/" + row.member + "/" + role) };
+  const sentLast = us.at > fan.at;
+  const attempts = Date.parse(us.at) - Date.parse(fan.at) >= 12 * 3_600_000 ? 1 : 0;
+  const topic = row.stopAt || question ? undefined : row.cue === "officeParty" ? "work" : row.cue === "shortTrip" ? "travel" :
+    row.cue === "dogOutside" || row.member % 4 === 3 ? "pet" : row.member % 4 === 1 ? "travel" : row.member % 4 === 2 ? "hobby" : "food";
+  return {
+    lines, latest: sentLast ? "us" : "fan", work,
+    fan: { last: fan.ref, count: row.member === 12 ? 2 : 1, media: fan.media, questions: question ? 1 : 0, since: question?.at ?? fan.at,
+      ...(question && { question: question.ref }), ...(fan.media && { attachment: fan.ref }) },
+    us: { last: us.ref, count: 1, media: 0, questions: us.text.includes("?") ? 1 : 0, since: us.at },
+    ...(us.text.includes("?") && { asked: { ref: us.ref, match: sentLast ? "none" : "unclear", ...(!sentLast && { reply: fan.ref }) } }),
+    ...(last.side === "mass" || last.side === "fundraiser" ? { other: last.ref } : {}),
+    ...(topic && { topic: { kind: topic, ref: fan.ref } }),
+    ...(row.stopAt && { distance: { kind: "stop", ref: fan.ref } }),
+    ...(row.reason === "order" && { order: true }),
+    ...(row.reminder && { request: { kind: "request", ref: fan.ref, day: row.reminder.due.slice(0, 10) } }),
+    nuances: [], questions: sentLast && us.text.includes("?") ? 1 : 0, attempts, starts: attempts ? [us.at] : [],
+  };
+}
+
 export const fanPulseHandlers: DemoHandlers = {
+  fanContactHands: () => ({ hands: teamHands }),
+  fanContact: (request) => {
+    const { change, revision: prev } = contactBodySchema.parse(request.body);
+    const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
+    const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
+    const reading = page && row && demoContact(row, page.pageLabel, request.role);
+    if (!page || !row || !reading) return demoError(404, "not_found", "No such chat");
+    const { slot } = change;
+    if ((reading.work[slot]?.revision ?? 0) !== prev) return demoError(409, "conflict", "Check the latest revision");
+    const key = page.pageLabel + "/" + row.member + (slot === "seen" || slot === "remind" ? "/" + request.role : "");
+    const work = entries.get(key) ?? {};
+    const revision = prev + 1;
+    const common = { revision, by: "Вы", at: iso(request.now) };
+    const byRef = (ref: string) => reading.lines.find((l) => l.ref === ref)!;
+    switch (change.slot) {
+      case "holder":
+        work.holder = { ...common, active: !!change.to, mine: change.to === "me", page: page.pageLabel,
+          name: change.to === "me" ? "Вы" : teamHands.find((h) => h.id === change.to)?.name ?? null };
+        break;
+      case "remind": work.remind = { revision, ...(change.day && { day: change.day }) }; break;
+      case "seen": work.seen = { revision, ...(change.basis && { basis: change.basis }) }; break;
+      case "boundary": {
+        const rule = change.rule;
+        work.boundary = { ...common, page: page.pageLabel, ...(rule && { condition: rule.condition, memo: rule.memo,
+          ...(rule.condition === "pause" ? { day: rule.day } : { line: byRef(rule.source.ref) }) }) };
+        break;
+      }
+      default: {
+        const note = change.note;
+        work[change.slot] = { ...common, ...(note && { line: byRef(note.source.ref),
+          ...(note.memo && { memo: note.memo }), ...(note.day && { day: note.day }) }) };
+      }
+    }
+    entries.set(key, work);
+    return { revision };
+  },
   fanPulseDate: (request) => {
     const body = fanPulseDateBodySchema.parse(request.body);
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
@@ -315,6 +397,7 @@ export const fanPulseHandlers: DemoHandlers = {
     const page = directory(request).find((p) => p.pageLabel === request.params.pageLabel);
     const row = page && example(page.pageLabel, request.now).find((r) => String(r.member) === request.params.member);
     if (!row?.hasChat) return demoError(404, "not_found", "No such member");
+    if (queryString(request, "contact") === "1") return { member: row.member, asOf: iso(request.now), before: null, messages: contactLines(row) };
     const lines = conversation(row);
     // The first reply spans two slices so the reader can go back across a day boundary.
     if (row.member === 2) {

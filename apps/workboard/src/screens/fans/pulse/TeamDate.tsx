@@ -18,7 +18,7 @@ const labels = {
 } satisfies Record<Schedule["purpose"], string>;
 
 /** The shared check is independent of the two marks in the current tab. */
-export function TeamDate({ row, board }: { row: Row; board: PulseBoard }) {
+export function TeamDate({ row, board, shared }: { row: Row; board: PulseBoard; shared?: boolean }) {
   const { pageLabel } = board.page;
   const current = row.teamDate?.schedule;
   // The input is a Moscow calendar day, regardless of the browser's time zone.
@@ -54,7 +54,8 @@ export function TeamDate({ row, board }: { row: Row; board: PulseBoard }) {
       <label>Повод<select value={purpose} onChange={(event) => choose(event.target.value as Schedule["purpose"])}>
         {Object.entries(labels).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
       </select></label>
-      <small>В назначенный день ищите чат во вкладке «Проверить». Дата общая для страницы. Автоотправки нет.</small>
+      <small>{shared ? "Дата общая для обеих версий и всех, кто работает со страницей. Автоотправки нет."
+        : "В назначенный день ищите чат во вкладке «Проверить». Дата общая для страницы. Автоотправки нет."}</small>
       <div>
         <button className="wb-hot" type="submit" disabled={busy || date < tomorrow}>Сохранить</button>
         {current && <button type="button" disabled={busy} onClick={() => save.mutate(null)}>Снять дату</button>}

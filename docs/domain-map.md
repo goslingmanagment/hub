@@ -74,6 +74,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     it, `version` is what the decision went by. What is a reader's own (whether the fan is talked to on another page open to
     them, who wrote last there, their own messages, the task in their hand) lies in it as ready answers, and `forViewer` takes
     one (`workboard/pulse-readers.ts`).
+    «Диалоги» and «Сравнить» use the same moment and rows as «Спендеры». `services/fan-contact-signals.ts` keeps short
+    excerpts behind the indicators separate from the existing queues. Only the reader's own rows supply order details.
+    `fan_contact_entries` records corrections, assignments and personal marks by revision. A boundary and an assignment
+    follow the model and platform fan across pages. Other notes follow the thread. `contactForViewer` removes other
+    people's personal marks and withholds details from other pages outside the grant before any row reaches a client.
+    `services/fan-queue-check.ts` checks a task again before sending. Consuming the lease reserves one attempt. A lost
+    receipt stays unresolved and cannot put the task back in circulation. A condition on a task does not bind regular chat.
     The SQL gives moments (`pulseFacts`, `pulseMembers`, `pulseTasks`, `pulseTalks`), the pure `pulse…At(t)` beside it say what
     they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
   - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before

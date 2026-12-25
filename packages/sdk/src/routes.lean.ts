@@ -383,6 +383,8 @@ export const leanRoutes = {
   diagReportSubmit: { hasInput: true, statuses: [200, 201, 400, 401, 403, 404, 409, 413, 429, 503] },
   diagSession: { hasInput: true, statuses: [200, 400, 401, 403, 404, 413, 429, 503] },
   diagVpnProbe: { hasInput: true, statuses: [200, 400, 401, 403, 404, 413, 429, 503] },
+  fanContact: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
+  fanContactHands: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   fanPages: { hasInput: false, statuses: [200, 401, 403] },
   fanPulseDate: { hasInput: true, statuses: [200, 400, 401, 403, 404, 409] },
   fanPulseHistory: { hasInput: true, statuses: [200, 400, 401, 403, 404, 503] },

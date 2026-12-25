@@ -16,7 +16,7 @@ const words = (e: PulseEvent) => (e[10] ?? "").replace(/<[^>]{1,120}>/gu, " ").r
 
 /** A calendar day in the board's time zone, always anchored to the utterance.
  * A bare ordinal is accepted only this month. Never roll a past date into next month. */
-function dayOf(at: number, label: string) {
+export function dayOf(at: number, label: string) {
   const local = dayIndex(at) * DAY;
   const day = new Date(local);
   const index = Math.max(weekday.indexOf(label), russian.indexOf(label));

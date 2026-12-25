@@ -121,6 +121,9 @@ export type PulseFacts = PulseAccessFacts & {
   unheld: [ref: string, at: number][];
   leasedUntil: number | null; heldUntil: number | null;
   sending: boolean; outreachAt: number | null;
+  uncertainAt?: Date | null;
+  /** Private input for the exact same task conditions used at the moment of sending. */
+  instructions?: { goal: string | null; scenario: Record<string, unknown>; condition: string | null; why: string | null } | null;
   queue: {
     name: string; leaseUntil: number | null; lease: PulseHand | null; assignee: PulseHand | null;
     timing?: { added: number; deferred: number | null; end: number | null; paused: boolean };
@@ -375,6 +378,14 @@ export async function pulseFacts(
       exists(select 1 from client_send_custody s where s.page_id=${page} and s.fan_ref=c.ref and s.state='dispatching') as sending,
       (select ${msOf(sql`max(o.clicked_at)`)}::float8 from client_outreach_fans o where o.page_id=${page} and o.fan_ref=c.ref
         and o.send_state in ('sending','uncertain')) as "outreachAt",
+      (select i.done_at from fan_queue_items i where i.page_id=${page} and i.fan_id=c.fan_id
+        and (i.state='uncertain' or (i.state='sent' and i.reason='uncertain' and i.observation_id is null))
+        order by i.id desc limit 1) as "uncertainAt",
+      (select jsonb_build_object('condition',i.send_condition,'why',i.why,'goal',q.goal,
+          'scenario',jsonb_build_object('hint',q.scenario->>'hint','condition',q.scenario->>'condition'))
+        from fan_queue_items i join fan_queues q on i.queue_id=q.id
+        where i.page_id=${page} and i.fan_id=c.fan_id and i.state in ('pending','leased') and q.status not in ('done','cancelled')
+        order by i.id desc limit 1) as instructions,
       (select jsonb_build_object('name',q.name,'leaseUntil',case when i.state='leased' then ${msOf(sql`i.lease_until`)} end,
           'timing',jsonb_build_object('added',${msOf(sql`i.created_at`)},'deferred',${msOf(sql`i.not_before`)},
             'end',${msOf(sql`q.ends_at`)},'paused',q.status='paused'),
@@ -527,7 +538,15 @@ export type PulseSentEvent = [
   empty: PulseEvent[6], linked: PulseEvent[7], media: boolean, sender: number | null, text: string | null,
   until?: PulseEvent[11],
 ];
-export type PulseChat = Omit<PulseTalk, "events" | "incoming"> & { events: PulseSentEvent[]; /** The oldest message read. */ first?: Date | null };
+/** Working set for the contact reader only. Unlike events, this never enters the decision or its version. */
+export type ContactFragment = [
+  ref: string, at: number, side: "fan" | "us" | "mass" | "auto" | "fundraiser" | "task", author: string | null, text: string,
+  media: number, reply: string | null,
+];
+export type PulseChat = Omit<PulseTalk, "events" | "incoming"> & {
+  events: PulseSentEvent[]; /** The oldest message read. */ first?: Date | null;
+  fragments?: ContactFragment[];
+};
 
 /** One text at one price the page sent to many chats within one clock hour (its start, unix seconds). */
 export type PulseBurst = { hour: number; fingerprint: string; price: string };
@@ -571,9 +590,9 @@ const burstProbe = (m: SQL) => sql`(
 
 /** The team's last personal message of a chat within `range` of `m`: who sent it and when alone, by the rules a line of the
  * chat goes by. Never guess an author from the shift. */
-function lastTeam(page: SQL, platform: SQL, conversation: SQL, ref: SQL, range: SQL, inOne = burstProbe(sql`m`)) {
+export function lastTeam(page: SQL, platform: SQL, conversation: SQL, ref: SQL, range: SQL, inOne = burstProbe(sql`m`), limit = 1) {
   return sql`(
-    select m.occurred_at,pe.display_name as author
+    select m.occurred_at,pe.display_name as author,m.message_ref,m.text_plain,m.media_metadata,m.in_reply_to_ref,m.id,a.observation_id
     from message_archive m
     left join client_send_attributions a on a.page_id=m.account_id and a.platform=m.platform
       and a.platform_message_id=m.message_ref and a.fan_ref=${ref}
@@ -584,7 +603,7 @@ function lastTeam(page: SQL, platform: SQL, conversation: SQL, ref: SQL, range: 
       and (a.user_id is not null or not exists(select 1 from page_automated_messages t
         where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain))
       and not ${inOne}
-    order by m.occurred_at desc nulls last,m.id desc limit 1
+    order by m.occurred_at desc nulls last,m.id desc limit ${limit}
   )`;
 }
 
@@ -593,7 +612,7 @@ const overlay = (lines: DmLiveAhead["lines"]) => sql`jsonb_to_recordset(${JSON.s
   l(conversation text,ref text,at timestamptz,sent boolean,role text,type integer,text text,tip boolean,media integer)`;
 
 const MESSAGE_COLUMNS = sql`id,occurred_at,is_sent_by_me,is_tip,content_pending,deleted_at,sender_role,message_type,platform,message_ref,
-  price_mills,tip_amount_mills,text_plain,tip_text_plain,coalesce(jsonb_array_length(media_metadata),0) as media`;
+  price_mills,tip_amount_mills,text_plain,tip_text_plain,in_reply_to_ref,coalesce(jsonb_array_length(media_metadata),0) as media`;
 
 /**
  * The latest messages of the chat `conversation`: the archive's, and before them, in one order, the socket's the archive
@@ -606,11 +625,11 @@ function latestMessages(page: number, conversation: SQL, limit: number, within: 
   if (!live || live.lines.length + live.gone.length === 0) return archived;
   return sql`(select u.id,u.occurred_at,u.is_sent_by_me,u.is_tip,u.content_pending,
           case when u.message_ref=any(${sql.param([...live.gone])}::text[]) then coalesce(u.deleted_at,u.occurred_at) else u.deleted_at end as deleted_at,
-          u.sender_role,u.message_type,u.platform,u.message_ref,u.price_mills,u.tip_amount_mills,u.text_plain,u.tip_text_plain,u.media
+          u.sender_role,u.message_type,u.platform,u.message_ref,u.price_mills,u.tip_amount_mills,u.text_plain,u.tip_text_plain,u.in_reply_to_ref,u.media
         from (${archived} union all
           select m.* from (select null::bigint as id,l.at as occurred_at,l.sent as is_sent_by_me,l.tip as is_tip,false as content_pending,null::timestamptz as deleted_at,
               l.role as sender_role,l.type as message_type,'fansly' as platform,l.ref as message_ref,null::bigint as price_mills,null::bigint as tip_amount_mills,
-              l.text as text_plain,null::text as tip_text_plain,l.media
+              l.text as text_plain,null::text as tip_text_plain,null::text as in_reply_to_ref,l.media
             from ${overlay(live.lines)} where l.conversation=${conversation}) m where ${within}) u
         order by u.occurred_at desc nulls last,u.id desc,u.message_ref desc limit ${limit + (beside ? live.lines.length : 0)})`;
 }
@@ -618,10 +637,12 @@ function latestMessages(page: number, conversation: SQL, limit: number, within: 
 /** The fan's last message before the read tail, for the chats that have none in it. */
 export async function pulseOlderIncoming(db: Db, page: number, conversations: readonly string[], { asOf }: PulseRead) {
   if (!conversations.length) return [];
-  const result = await db.execute<{ conversation: string; at: Date }>(sql`
-    select c.conversation, m.occurred_at as at
+  const result = await db.execute<{ conversation: string; at: Date; fragment: ContactFragment | null }>(sql`
+    select c.conversation, m.occurred_at as at,
+      case when m.content_pending is not true then json_build_array(m.message_ref,${msOf(sql`m.occurred_at`)},'fan',null,
+        left(coalesce(m.text_plain,''),1000),coalesce(jsonb_array_length(m.media_metadata),0),m.in_reply_to_ref) end as fragment
     from pages p cross join unnest(${sql.param([...conversations])}::text[]) c(conversation) join lateral (
-      select occurred_at from message_archive m where m.account_id=p.id and m.platform=p.platform
+      select occurred_at,content_pending,message_ref,text_plain,media_metadata,in_reply_to_ref from message_archive m where m.account_id=p.id and m.platform=p.platform
         and m.conversation_ref=c.conversation and m.sender_role='fan' and not m.is_sent_by_me
         and not coalesce(m.is_tip,false) and m.deleted_at is null and m.occurred_at<${at(new Date(asOf.getTime() - PULSE_TALK_DAYS * DAY))}
       order by m.occurred_at desc nulls last limit 1
@@ -632,13 +653,20 @@ export async function pulseOlderIncoming(db: Db, page: number, conversations: re
 /** Fill the other side of a quiet conversation even when the last personal send predates the tail. */
 export async function pulseOlderOutgoing(db: Db, page: number, conversations: readonly string[], { asOf }: PulseRead) {
   if (!conversations.length) return [];
-  const result = await db.execute<{ conversation: string; at: Date; author: string | null }>(sql`
-    select d.platform_conversation_id as conversation, m.occurred_at as at, m.author
+  const result = await db.execute<{ conversation: string; at: Date; author: string | null; fragments: ContactFragment[] }>(sql`
+    select d.platform_conversation_id as conversation,max(m.occurred_at) as at,
+      (array_agg(m.author order by m.occurred_at desc,m.id desc))[1] as author,
+      json_agg(json_build_array(m.message_ref,${msOf(sql`m.occurred_at`)},
+        case when m.observation_id is not null and exists(select from fan_queue_items i
+          where i.page_id=p.id and i.fan_id=f.id and i.state='sent' and i.observation_id=m.observation_id)
+        then 'task' else 'us' end,m.author,left(coalesce(m.text_plain,''),1000),
+        coalesce(jsonb_array_length(m.media_metadata),0),m.in_reply_to_ref) order by m.occurred_at,m.id) as fragments
     from pages p join page_dm_threads d on d.platform_account_id=p.id
       join fans f on f.id=d.fan_id and f.platform=p.platform
       cross join lateral ${lastTeam(sql`p.id`, sql`p.platform`, sql`d.platform_conversation_id`, sql`f.platform_user_id`,
-        sql`m.occurred_at<${at(new Date(asOf.getTime() - PULSE_TALK_DAYS * DAY))}`)} m
-    where p.id=${page} and ${active} and d.platform_conversation_id=any(${sql.param([...conversations])}::text[])`);
+        sql`m.occurred_at<${at(new Date(asOf.getTime() - PULSE_TALK_DAYS * DAY))}`, undefined, 9)} m
+    where p.id=${page} and ${active} and d.platform_conversation_id=any(${sql.param([...conversations])}::text[])
+    group by d.platform_conversation_id`);
   return result.rows;
 }
 
@@ -678,19 +706,24 @@ export async function pulseTalks(
       -- Whose the team's messages are: of these fans alone, by the index of a page's fan. The second part has no rows and
       -- is there for the planner: it takes a fan's sends for two (there are hundreds) and would compare every message with
       -- every send, thirty chats for longer than ten seconds. A series of unknown length counts as a thousand: it hashes.
-      select a.platform, a.platform_message_id, a.fan_ref, a.user_id
+      select a.platform, a.platform_message_id, a.fan_ref, a.user_id, a.observation_id
       from (select distinct ref from selected) s
         join client_send_attributions a on a.page_id=${page} and a.fan_ref=s.ref
-      union all select null, null, null, null from generate_series(1,(select 0))
+      union all select null, null, null, null, null from generate_series(1,(select 0))
+    ), assignments as materialized (
+      select distinct i.fan_ref,i.observation_id from fan_queue_items i
+      where i.page_id=${page} and i.state='sent' and i.observation_id is not null and i.fan_id in (select fan_id from selected)
     ), facts as (
       select c.conversation, m.occurred_at, m.id, m.is_sent_by_me, m.is_tip,
-        m.media>0 as media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
+        m.media as attachments,m.in_reply_to_ref,m.media>0 as media, m.content_pending, m.deleted_at, m.sender_role, m.message_type, m.platform, m.message_ref,
         coalesce(m.price_mills,0) as price, md5(coalesce(m.text_plain,'')) as fingerprint,
         left(coalesce(m.text_plain,'') || ' ' || coalesce(m.tip_text_plain,''),2000) as words, m.text_plain, c.ref
       from selected c cross join lateral ${latestMessages(page, sql`c.conversation`, messages + 1,
         sql`m.occurred_at>=${back(PULSE_TALK_DAYS)} and m.occurred_at<=${at(asOf)}`, live)} m
     ), classified as (
       select f.*, pe.display_name as author, a.user_id::int as sender,
+        t.fingerprint is not null and a.user_id is null and f.message_type is distinct from 2 as automated,
+        i.observation_id is not null as assignment,
         case when not f.is_sent_by_me then case when f.is_tip then 'tip' else 'in' end
           when f.message_type=2 then 'bulk'
           when not coalesce(f.content_pending,false) and ${isFundraiser(page, sql`f.platform`, sql`f.text_plain`)} then 'fundraiser'
@@ -701,6 +734,7 @@ export async function pulseTalks(
         and r.fingerprint=f.fingerprint and r.price=f.price
       left join templates t on f.is_sent_by_me and t.fingerprint=f.fingerprint
       left join sends a on f.is_sent_by_me and a.platform=f.platform and a.platform_message_id=f.message_ref and a.fan_ref=f.ref
+      left join assignments i on i.fan_ref=f.ref and i.observation_id=a.observation_id
       left join person_logins pl on pl.user_id=a.user_id left join people pe on pe.id=pl.person_id
     ), ordered as (
       select *, row_number() over(partition by conversation, kind, (deleted_at is null) order by occurred_at desc,id desc,message_ref desc) as pos
@@ -719,7 +753,16 @@ export async function pulseTalks(
       coalesce(json_agg(json_build_array(${msOf(sql`occurred_at`)},kind,author,
         words ~ '[?？]',price>0,coalesce(content_pending,false),btrim(words)='',words ~* '(https?://|/post/)',media,sender,
         case when until>${at(asOf)} then words end,case when isfinite(until) and until>${at(asOf)} then ${msOf(sql`until`)} end)
-        order by occurred_at,id,message_ref) filter(where deleted_at is null and (is_sent_by_me or sender_role='fan')),'[]') as events
+        order by occurred_at,id,message_ref) filter(where deleted_at is null and (is_sent_by_me or sender_role='fan')),'[]') as events,
+      -- Keep the original order, including a question followed by media. Never give these words to the old ranking rule.
+      coalesce(json_agg(json_build_array(message_ref,${msOf(sql`occurred_at`)},
+        case when kind='in' then 'fan' when kind='fundraiser' then 'fundraiser' when assignment then 'task'
+          when automated then 'auto' when kind='bulk' then 'mass' else 'us' end,
+        author,left(coalesce(text_plain,''),1000),attachments,in_reply_to_ref) order by occurred_at,id,message_ref)
+        filter(where deleted_at is null and content_pending is not true and (is_sent_by_me or sender_role='fan') and kind<>'tip'
+          and (pos<=case when kind in ('bulk','fundraiser') then 2 else 60 end or
+            kind in ('in','out') and words ~* '(message you myself|write to you myself|do not contact|stop messaging|leave me alone|не пиши|покое|custom|deliver|this weekend|by christmas|by the weekend|заказ|к выходным)'
+            or kind='in' and until='infinity'::timestamptz)),'[]') as fragments
     from kept group by conversation`);
   return result.rows;
 }
@@ -755,12 +798,17 @@ export type PulseHistoryItem = {
 
 const PAGE_SIZE = 70;
 /** `ref` — its id on the platform, `archived` — in the archive; null — the socket alone has it. */
-export type PulseChatLine = PulseHistoryItem & { member: number; conversation: string; ref: string; archived: string | null };
+export type PulseChatLine = PulseHistoryItem & {
+  member: number; conversation: string; ref: string; archived: string | null; stamp?: string | null; activity?: "auto" | "task" | null;
+};
+/** A correction refers to a particular version of an archived message. `m` is the archive's row or its visible slice. */
+export const contactStamp = (media: SQL) => sql`md5(jsonb_build_array(m.message_ref,extract(epoch from m.occurred_at),
+  m.is_sent_by_me,m.text_plain,${media},m.in_reply_to_ref,coalesce(m.message_type,1),coalesce(m.price_mills,0))::text)`;
 /** A fan of the page with the chat of theirs that is read. */
 type PulseFanChat = { member: number; ref: string; conversation: string };
 
 /** Reads and shared review dates use the same spender and current thread regardless of rank. */
-function chosenChats(page: number, members: readonly number[], asOf: Date) {
+export function chosenChats(page: number, members: readonly number[], asOf: Date) {
   return sql`
       select f.id::int as member,t.platform_conversation_id as conversation,f.platform_user_id as ref,p.platform,
         t.id as thread,t.is_visible,f.deleted_detected_at
@@ -804,8 +852,15 @@ const inConversation = (asOf: Date) => sql`m.occurred_at<=${at(asOf)} and m.plat
  * the page's, where the caller has them. `before` — the archive's id they are older than; with `beside` (`latestMessages`).
  */
 async function chatLines(db: Db, page: number, platform: string, fans: readonly PulseFanChat[], limit: number, { asOf, live }: PulseRead,
-  input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean; showDeleted?: boolean } = {}) {
-  const { before, bursts, beside } = input;
+  input: { before?: string | undefined; bursts?: readonly PulseBurst[]; beside?: boolean; showDeleted?: boolean; contact?: boolean; focus?: string | undefined } = {}) {
+  const { before, bursts, beside, focus } = input;
+  // Include a few lines after the anchor without walking every page of a long conversation.
+  const ceiling = focus === undefined ? sql`` : sql`and m.occurred_at<=coalesce((
+    select n.occurred_at from message_archive a join lateral (
+      select occurred_at from message_archive n where n.account_id=${page} and n.conversation_ref=a.conversation_ref
+        and n.platform=a.platform and n.occurred_at>=a.occurred_at order by n.occurred_at,n.id offset 8 limit 1
+    ) n on true where a.message_ref=${focus} and a.account_id=${page} and a.platform=c.platform and a.conversation_ref=c.conversation
+  ),${at(asOf)})`;
   // The shared preview never carries deleted content. Pending bodies stay hidden for every reader.
   const hidden = input.showDeleted ? sql`m.content_pending is true` : sql`(m.deleted_at is not null or m.content_pending is true)`;
   const inOne = bursts === undefined ? burstProbe(sql`m`) : sql`exists(select 1 from recurring r where r.hour=date_trunc('hour',m.occurred_at)
@@ -813,12 +868,19 @@ async function chatLines(db: Db, page: number, platform: string, fans: readonly 
   const result = await db.execute<PulseChatLine>(sql`
     with chosen as materialized (${fanChats(platform, fans)}), ${bursts === undefined ? sql`` : sql`recurring as materialized (${recurringSql(bursts)}),`} slice as materialized (
       select c.member as pulse_member,${page}::bigint as account_id,m.* from chosen c cross join lateral ${latestMessages(page, sql`c.conversation`, limit,
-        sql`${inConversation(asOf)}
+        sql`${inConversation(asOf)} ${ceiling}
           ${before ? sql`and (m.occurred_at,m.id)<(select a.occurred_at,a.id from message_archive a
             where a.id=${before} and a.account_id=${page} and a.conversation_ref=c.conversation)` : sql``}`, live, beside)} m
     )
     select c.member,c.conversation,m.message_ref as ref,m.id::text as archived,coalesce(m.id::text,m.message_ref) as id, m.occurred_at as at,
       m.deleted_at is not null as deleted,
+      ${input.contact ? sql`case when not ${hidden} and m.id is not null then ${contactStamp(sql`m.media`)} end as stamp,
+        case when not ${hidden} and m.is_sent_by_me and coalesce(m.message_type,1)<>2 then
+          case when a.observation_id is not null and exists(select from fan_queue_items i where i.page_id=${page} and i.fan_id=c.member
+              and i.state='sent' and i.observation_id=a.observation_id) then 'task'
+            when a.user_id is null and exists(select from page_automated_messages t
+              where t.page_id=${page} and length(t.message_text)>5 and t.message_text=m.text_plain) then 'auto'
+          end end as activity,` : sql``}
       case when ${hidden} then case when m.deleted_at is not null then 'deleted' else 'pending' end
         when not m.is_sent_by_me then case when m.is_tip then 'tip' else 'fan' end
         when m.message_type=2 then 'mass'
@@ -868,7 +930,7 @@ export async function pulseFanChat(db: Db, page: number, member: number, asOf: D
 
 /** A page of the conversation. `read.live` — of this very snapshot: a message on its way to the archive is in one of the two. */
 export async function pulseConversation(db: Db, page: number, platform: string, fan: PulseFanChat, read: PulseRead,
-  options: { before?: string | undefined; showDeleted: boolean }) {
+  options: { before?: string | undefined; showDeleted: boolean; contact?: boolean; focus?: string | undefined }) {
   return pulseHistoryPage(await chatLines(db, page, platform, [fan], PAGE_SIZE + 1, read, { ...options, beside: true }));
 }
 
