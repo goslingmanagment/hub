@@ -46,9 +46,12 @@ export function campaignPostRef(html: string | null, gross: MillsLike): string |
   return millsFromDollars(receipt[1]!.replaceAll(",", "")) === millsFromInteger(gross) ? receipt[3]! : null;
 }
 
+/** A receipt has OnlyFans' time, a sale the clock of the chatter's computer: they were up to 39 s apart. */
+const RECEIPT_WINDOW = sql`interval '1 minute'`;
+
 /**
  * Only tips already identified by the sale rule as a post tip or Campaign can use a binding. OnlyFans
- * receipts do not name a transaction. Require one receipt and one sale of this amount in the same chat.
+ * receipts do not name a transaction: a receipt is the nearest sale's of its amount in the same chat.
  * Never redirect a previous posting, a manual reversal or a contested sale on a later refresh.
  */
 export async function listPostPotCodes(
@@ -93,20 +96,18 @@ export async function listPostPotCodes(
     union all
     select c.id, c.code, c.platform, c.post, c.gross, m.text_html as receipt from candidates c
     join message_archive m on m.account_id = c.page_id and m.conversation_ref = c.fan
-      and m.occurred_at between c.occurred_at - interval '3 seconds' and c.occurred_at + interval '3 seconds'
+      and m.occurred_at between c.occurred_at - ${RECEIPT_WINDOW} and c.occurred_at + ${RECEIPT_WINDOW}
     where c.platform = 'onlyfans' and m.platform = c.platform and m.is_tip and not m.is_sent_by_me
       and m.deleted_at is null and not m.content_pending and m.sender_role = 'fan'
-      and not exists (select 1 from message_archive other where other.account_id = c.page_id and other.conversation_ref = c.fan
-        and other.is_tip and not other.is_sent_by_me and other.id <> m.id
-        and other.occurred_at between c.occurred_at - interval '3 seconds' and c.occurred_at + interval '3 seconds')
       and not exists (select 1 from transactions other where other.fan_id = c.fan_id and other.platform_account_id = c.page_id
-        and other.is_active and other.canonical_type = 'tip' and other.gross_amount_mills = c.gross
-        and other.id <> c.id and other.occurred_at between m.occurred_at - interval '3 seconds' and m.occurred_at + interval '3 seconds')`);
+        and other.is_active and other.canonical_type = 'tip' and other.gross_amount_mills = c.gross and other.id <> c.id
+        and other.occurred_at between m.occurred_at - ${RECEIPT_WINDOW} and m.occurred_at + ${RECEIPT_WINDOW}
+        and abs(extract(epoch from other.occurred_at - m.occurred_at)) <= abs(extract(epoch from c.occurred_at - m.occurred_at)))`);
   const ambiguous = new Set<number>();
   for (const row of matches.rows) {
     if (row.platform === "onlyfans" && campaignPostRef(row.receipt, row.gross) !== row.post) continue;
     const id = Number(row.id);
-    if (result.has(id)) ambiguous.add(id);
+    if (result.has(id) && result.get(id) !== row.code) ambiguous.add(id);
     result.set(id, row.code);
   }
   for (const id of ambiguous) result.delete(id);

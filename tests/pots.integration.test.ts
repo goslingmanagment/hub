@@ -676,16 +676,25 @@ describe("Workboard pots (0443, H11)", () => {
     const tip = await insertSale({ ...fs, occurredAt: at });
     const fanId = Number((await testDb.pool.query("insert into fans (platform, platform_user_id, username) values ('onlyfans','604321','winter') returning id")).rows[0].id);
     const contribution = await insertSale({ pageId: of.id, occurredAt: at, netMills: 25_000, fanId });
-    // The receipt as the webhook brings it: the sale is given out before the message's material head comes.
-    await applyMessageEventsToArchive(app.db, { accountId: of.id, platform: "onlyfans", events: [{
-      id: 1, accountSeq: 1, type: "message.received", occurredAt: new Date(at.getTime() - 1020), fanIdentityRef: "604321",
-      conversationRef: "604321", messageRef: "123456",
-      data: { text: "I've contributed $25.00 to your <a class='text-link' href='/555/creator'>Campaign</a>", price: 0, isTip: true, isFree: true, mediaCount: 0 },
-    }] });
+    // A sale of a computer whose clock is 39 s ahead: another contribution's receipt is nearer to it than its own.
+    const skewed = await insertSale({ pageId: of.id, occurredAt: new Date(at.getTime() + 29_000), netMills: 40_000, fanId });
+    // The receipts as the webhook brings them: a sale is given out before the message's material head comes.
+    const receipt = (seq: number, dollars: string, occurredAt: Date) => ({
+      id: seq, accountSeq: seq, type: "message.received", occurredAt, fanIdentityRef: "604321", conversationRef: "604321",
+      messageRef: `12345${seq}`,
+      data: {
+        text: `I've contributed $${dollars} to your <a class='text-link' href='/555/creator'>Campaign</a>`,
+        price: 0, isTip: true, isFree: true, mediaCount: 0,
+      },
+    });
+    await applyMessageEventsToArchive(app.db, { accountId: of.id, platform: "onlyfans", events: [
+      receipt(1, "40.00", new Date(at.getTime() - 10_000)),
+      receipt(2, "25.00", new Date(at.getTime() - 1020)),
+    ] });
     await f.refresh(day);
     await f.refresh(day);
     const event = await listPotDistributions(app.db, pot.id);
-    expect(event.map((d) => d.parts[0]!.transactionId).sort()).toEqual([tip, contribution].sort());
+    expect(event.map((d) => d.parts[0]!.transactionId).sort()).toEqual([tip, contribution, skewed].sort());
     expect(event.every((d) => d.reversedAt === null)).toBe(true);
     expect(event.find((d) => d.parts[0]!.transactionId === tip)?.lines.map((l) => [l.personCode, l.baseMills]))
       .toEqual([["alex", 9], ["kate", 8]]);
