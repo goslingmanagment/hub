@@ -115,7 +115,7 @@ const JournalLine = memo(function JournalLine({
           "—"
         ) : (
           <span>
-            {s.paceSeries && s.paceSeries.length > 1 && <Spark values={s.paceSeries} ink="var(--plot)" />}
+            {s.paceSeries && s.paceSeries.length > 1 && <Spark values={s.paceSeries} ink="var(--ui-series-1)" />}
             {fmt(pace, 1)}
           </span>
         )}

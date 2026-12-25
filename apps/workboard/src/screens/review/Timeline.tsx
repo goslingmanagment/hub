@@ -44,7 +44,7 @@ export function series(p: Pulse) {
   return [p.points.map((x) => x[0]), p.points.map((x) => (x[2] >= 5 ? x[1] : null)), p.points.map((x) => x[3] + x[4])];
 }
 const labels = ["Темп", "Медиана ответа", "Ждут ответа"];
-const colors = ["var(--plot)", "var(--purple)", "var(--mint)"];
+const colors = ["var(--ui-series-1)", "var(--wb-purple)", "var(--ui-good)"];
 const icons = ["сообщений за 10 мин", "окно 30 мин", "фанов"];
 function pathOf(points: Values, n: number, h: number) {
   return { line: path(points, h, n), fill: path(points, h, n, true) };
@@ -564,7 +564,7 @@ export function Timeline({
                 </defs>
                 <path
                   d="M0 32H1000"
-                  stroke="var(--grid)"
+                  stroke="var(--wb-grid)"
                   strokeDasharray="3 5"
                   vectorEffect="non-scaling-stroke"
                   fill="none"
@@ -572,7 +572,7 @@ export function Timeline({
                 {i === 0 && (
                   <path
                     d={"M0 " + yAt(average, v.h) + "H1000"}
-                    stroke="var(--accent)"
+                    stroke="var(--ui-accent)"
                     strokeOpacity=".53"
                     strokeDasharray="4 4"
                     vectorEffect="non-scaling-stroke"
@@ -582,7 +582,7 @@ export function Timeline({
                 {v.demand && (
                   <path
                     d={v.demand}
-                    stroke="var(--blue)"
+                    stroke="var(--wb-blue)"
                     opacity=".87"
                     strokeWidth="1.55"
                     strokeDasharray="5 3"
@@ -593,7 +593,7 @@ export function Timeline({
                 {v.prev && (
                   <path
                     d={v.prev}
-                    stroke="var(--muted)"
+                    stroke="var(--ui-text-3)"
                     strokeWidth="1.5"
                     strokeDasharray="3 4"
                     vectorEffect="non-scaling-stroke"
@@ -628,7 +628,7 @@ export function Timeline({
               {i === 0 && (
                 <svg className="rBeat" viewBox={first + " 0 " + count + " 1"} preserveAspectRatio="none" aria-hidden>
                   {activityPaths.map((d, i) => (
-                    <path d={d} key={i} opacity={i === 1 ? 0.73 : 0.24} fill="var(--muted)" />
+                    <path d={d} key={i} opacity={i === 1 ? 0.73 : 0.24} fill="var(--ui-text-3)" />
                   ))}
                 </svg>
               )}
@@ -644,7 +644,7 @@ export function Timeline({
                     className="rSalesDot"
                     style={{
                       left: left(sale.index + 0.5),
-                      background: sale.netMills >= 0 ? "var(--mint)" : "var(--red)",
+                      background: sale.netMills >= 0 ? "var(--ui-good)" : "var(--ui-bad)",
                     }}
                   />
                 ))}
@@ -753,7 +753,7 @@ export function Timeline({
             title={"За " + width + " мин к предыдущим " + width + " минутам"}
             onClick={() => select(bucket(fall.from, fall.to - 1), "all", true)}
           >
-            <TrendingDown size={14} color="var(--plot)" />
+            <TrendingDown size={14} color="var(--ui-series-1)" />
             Спад{" "}
             <b>
               {fall.before} → {fall.after}

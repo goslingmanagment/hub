@@ -2,60 +2,62 @@
  * What the console's frame gave the screens moved from it («Фаны», «Продажи → Рассылки»), beside the console's own
  * classes (packages/ui/src/styles/console*.css).
  */
-.console-kit {
-  --bar-height: 0px;
-  --gutter: 0px;
-  --content-max: none;
-}
+@layer components {
+  .console-kit {
+    --bar-height: 0px;
+    --gutter: 0px;
+    --content-max: none;
+  }
 
-/* Workboard's frame: the header's bar, line and tabs carry their own gutter; the screen's body gets it here, as
-   `.wb-content` gives it to Workboard's own screens. */
-.console-kit {
-  padding-bottom: 48px;
-}
-.console-kit > :not(.wb-header, .wb-meta, .wb-tabs, .fan-screen),
-.console-kit .fan-screen > :not(.wb-header, .wb-meta, .wb-tabs) {
-  margin-inline: var(--wb-gutter);
-}
-.console-kit .fan-screen > :is(.wb-meta, .wb-tabs) {
-  margin-top: -24px;
-}
-.console-kit .fan-screen > .wb-tabs + * {
-  margin-top: 0;
-}
-/* A header drawn beside the screen («Ушли», a list with no page yet): its tabs stand where every other list's do. */
-.console-kit > .wb-meta + .wb-tabs {
-  margin-top: 0;
-}
-.console-kit > .wb-tabs + *,
-.console-kit > .wb-meta + :not(.wb-tabs) {
-  margin-top: 24px;
-}
+  /* Workboard's frame: the header's bar, line and tabs carry their own gutter; the screen's body gets it here, as
+     `.wb-content` gives it to Workboard's own screens. */
+  .console-kit {
+    padding-bottom: 48px;
+  }
+  .console-kit > :not(.wb-header, .wb-meta, .wb-tabs, .fan-screen),
+  .console-kit .fan-screen > :not(.wb-header, .wb-meta, .wb-tabs) {
+    margin-inline: var(--wb-gutter);
+  }
+  .console-kit .fan-screen > :is(.wb-meta, .wb-tabs) {
+    margin-top: -24px;
+  }
+  .console-kit .fan-screen > .wb-tabs + * {
+    margin-top: 0;
+  }
+  /* A header drawn beside the screen («Ушли», a list with no page yet): its tabs stand where every other list's do. */
+  .console-kit > .wb-meta + .wb-tabs {
+    margin-top: 0;
+  }
+  .console-kit > .wb-tabs + *,
+  .console-kit > .wb-meta + :not(.wb-tabs) {
+    margin-top: 24px;
+  }
 
-/* A segment's count on the ported lists: the secondary ink, as Workboard's own segments, for 4.5:1 on the track. */
-.console-kit .segment-count {
-  color: var(--ui-text-2);
-}
+  /* A segment's count on the ported lists: the secondary ink, as Workboard's own segments, for 4.5:1 on the track. */
+  .console-kit .segment-count {
+    color: var(--ui-text-2);
+  }
 
-/* The header's period segments in the size of every other Workboard header control, and the stat numbers in
-   Workboard's number weight: the console's own sizes stay the console's. */
-.console-kit .wb-header .segment {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 400;
-}
-.console-kit .stat-value {
-  font-weight: 500;
-  letter-spacing: -0.02em;
-}
+  /* The header's period segments in the size of every other Workboard header control, and the stat numbers in
+     Workboard's number weight: the console's own sizes stay the console's. */
+  .console-kit .wb-header .segment {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+  }
+  .console-kit .stat-value {
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
 
-/* Let the period fit the header. Scrolling the whole page to select a date moved the chart out of view. */
-@media (max-width: 767px) {
-  .console-kit .wb-header__controls,
-  .console-kit .wb-header__actions,
-  .console-kit .wb-header .segmented { min-width: 0; max-width: 100%; }
-  .console-kit .wb-header__slot { grid-template-columns: minmax(0, 1fr); }
-  .console-kit .wb-header .segmented { flex-wrap: wrap; }
-  .console-kit .wb-header .segmented:has(> :nth-child(6):last-child) { display: grid; grid-template-columns: repeat(3, 1fr); }
-  .console-kit .wb-header .segment { flex: 1 0 auto; justify-content: center; padding-inline: 8px; }
+  /* Let the period fit the header. Scrolling the whole page to select a date moved the chart out of view. */
+  @media (max-width: 767px) {
+    .console-kit .wb-header__controls,
+    .console-kit .wb-header__actions,
+    .console-kit .wb-header .segmented { min-width: 0; max-width: 100%; }
+    .console-kit .wb-header__slot { grid-template-columns: minmax(0, 1fr); }
+    .console-kit .wb-header .segmented { flex-wrap: wrap; }
+    .console-kit .wb-header .segmented:has(> :nth-child(6):last-child) { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .console-kit .wb-header .segment { flex: 1 0 auto; justify-content: center; padding-inline: 8px; }
+  }
 }

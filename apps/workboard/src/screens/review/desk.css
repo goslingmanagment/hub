@@ -1,2303 +1,2305 @@
 /* Shift review. The evidence and the timeline share a time range. */
-.wb-studio .cDeskHost,
-.wb-studio .cPlotHost {
-  min-width: 0;
-}
-.wb-studio .cNum {
-  margin-left: 7px;
-  vertical-align: 1px;
-  font-weight: 550;
-  font-size: 11px;
-  color: var(--secondary);
-  border-radius: 6px;
-  padding: 2px 6px;
-  background: var(--hover);
-}
-.wb-studio .rTabs button[aria-pressed='true'] .cNum {
-  background: var(--wash);
-  color: var(--accent);
-}
-.wb-studio .cPlotHost .rTimeline {
-  --axis: 196px;
-}
-.wb-studio .rTimeline .cWidth {
-  display: inline-flex;
-  gap: 1px;
-  padding: 2px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--inset);
-  pointer-events: auto;
-}
-.wb-studio .cWidth button {
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 580;
-  min-width: 23px;
-  border-radius: 4px;
-  text-align: center;
-  padding: 2px 3px;
-}
-.wb-studio .cWidth button[aria-pressed='true'] {
-  color: var(--accent);
-  box-shadow: 0 1px 3px #0001;
-  background: var(--raised);
-}
-.wb-studio .cWidth button:hover {
-  color: var(--text);
-}
-.wb-studio .rTimeline .rAxis0 > em {
-  top: auto;
-  bottom: 0;
-}
-.wb-studio .rAxis .cWidth button:focus-visible {
-  outline-offset: 0;
-}
-.wb-studio .rTimeline .rTopLine {
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .rIncomingKey {
-  width: 13px;
-  border-top: 2px dashed var(--blue);
-}
-.wb-studio .rSwitches button[aria-pressed='false'] .rIncomingKey {
-  opacity: 0.55;
-  border-color: var(--faint);
-}
-.wb-studio .cBlue {
-  color: var(--blue);
-}
-.wb-studio .cShade {
-  position: absolute;
-  inset-block: 0;
-  z-index: 1;
-  background: color-mix(in srgb, var(--card) 50%, transparent);
-}
-.wb-studio .rPlot .rPicked {
-  position: absolute;
-  min-width: 2px;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-inline: 1px solid var(--accent);
-  z-index: 2;
-}
-.wb-studio .rPlot .rPicked::before,
-.wb-studio .rPlot .rPicked::after {
-  position: absolute;
-  content: '';
-  top: -3px;
-  width: 5px;
-  height: 7px;
-  border-radius: 3px;
-  background: var(--fill);
-}
-.wb-studio .rPicked::before {
-  left: -3px;
-}
-.wb-studio .rPicked::after {
-  right: -3px;
-}
-.wb-studio .rPlot .rNow,
-.wb-studio .rPlot .rPinnedClock,
-.wb-studio .rPlot .rPoint {
-  z-index: 3;
-}
-.wb-studio .cDrag {
-  position: absolute;
-  top: -7px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  background: var(--fill);
-  color: var(--on-fill);
-  box-shadow: 0 4px 14px #0002;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.3;
-  letter-spacing: -0.02em;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: none;
-}
-.wb-studio .rLandmarks button.cLink {
-  color: var(--accent);
-}
-.wb-studio .rLandmarks button:active,
-.wb-studio .cIco:active,
-.wb-studio .cFacets button:active,
-.wb-studio .cMode button:active {
-  transform: translateY(1px);
-}
-.wb-studio .rHist button.rBin {
-  width: 100%;
-  border-radius: 6px;
-  min-height: 26px;
-}
-.wb-studio .rHist .rBin:not(:disabled):hover {
-  background: var(--wash);
-}
-.wb-studio .rHist .rBin:disabled {
-  opacity: 0.65;
-}
-.wb-studio .cPolicy {
-  margin-block: 14px 8px;
-  padding: 14px 15px 3px;
-  border-radius: 10px;
-  background: var(--inset);
-}
-.wb-studio .cPolicy h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 550;
-}
-.wb-studio .cPolicy .rSub {
-  margin-bottom: 5px;
-}
-.wb-studio .cSaleLine {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.wb-studio .cSaleLine .detailLine {
-  flex: 1;
-}
-.wb-studio .cSaleLine .cIco {
-  color: var(--accent);
-}
-.wb-studio .cDesk {
-  --cx: clamp(16px, 1.35vw, 25px);
-  --lt: clamp(320px, 32%, 420px);
-  --tone: color-mix(in srgb, var(--text) 3%, var(--card));
-  --tray: color-mix(in srgb, var(--card) 48%, var(--bg));
-  --ease: 0.16s ease;
-  position: relative;
-  overflow: clip;
-  display: flex;
-  flex-direction: column;
-  background: var(--card);
-  padding: 0;
-  min-width: 0;
-  container: review/inline-size;
-}
-.wb-studio .cDesk button {
-  font-variant-numeric: inherit;
-}
-.wb-studio .cDesk :is(button, input, select, [tabindex]):focus-visible {
-  outline-offset: -2px;
-}
-.wb-studio .cDesk :is(small, em) {
-  font-style: normal;
-}
-.wb-studio .cDesk mark {
-  background: color-mix(in srgb, var(--amber) 38%, transparent);
-  color: inherit;
-  border-radius: 3px;
-}
-.wb-studio .cIco,
-.wb-studio .cInline,
-.wb-studio .cTextButton,
-.wb-studio .cUnpick,
-.wb-studio .cDraft button,
-.wb-studio .cThreadFooter button,
-.wb-studio .cExpand,
-.wb-studio .cExamTools button,
-.wb-studio .cNothing button,
-.wb-studio .cThreadStatus button,
-.wb-studio .cListContext button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 520;
-  border-radius: 7px;
-  min-height: 28px;
-  color: var(--secondary);
-}
-.wb-studio .cIco {
-  min-width: 30px;
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  color: var(--muted);
-}
-.wb-studio .cIco > svg {
-  width: 16px;
-  height: 16px;
-}
-.wb-studio .cIco:not(:disabled):hover,
-.wb-studio .cExamTools button:hover,
-.wb-studio .cExpand:hover,
-.wb-studio .cDraft button:hover,
-.wb-studio .cUnpick:hover,
-.wb-studio .cMode button:hover,
-.wb-studio .cTextButton:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.wb-studio .cIco.noted,
-.wb-studio .cIco[aria-pressed='true'],
-.wb-studio .cStrong,
-.wb-studio .cInline,
-.wb-studio .cThreadStatus button,
-.wb-studio .cNothing button,
-.wb-studio .cListContext button {
-  color: var(--accent);
-}
-.wb-studio .cThreadStatus button:hover,
-.wb-studio .cInline:hover,
-.wb-studio .cNothing button:hover,
-.wb-studio .cListContext button:hover,
-.wb-studio .cThreadFooter button:hover {
-  color: var(--text);
-}
-.wb-studio .cTextButton,
-.wb-studio .cUnpick {
-  padding-inline: 9px;
-  white-space: nowrap;
-}
-.wb-studio .cTextButton {
-  border: 1px solid var(--border);
-  min-height: 32px;
-}
-.wb-studio .cScope {
-  position: relative;
-  border-bottom: 1px solid var(--line);
-}
-.wb-studio .cScopeTop,
-.wb-studio .cNav,
-.wb-studio .cScopeTools,
-.wb-studio .cKPIs button > span,
-.wb-studio .cKPIs button > div,
-.wb-studio .cKPIs button > div span,
-.wb-studio .cCompare,
-.wb-studio .cCompare button,
-.wb-studio .cFilters,
-.wb-studio .cMode,
-.wb-studio .cMore,
-.wb-studio .cFacets,
-.wb-studio .cMode button,
-.wb-studio .cFacets button,
-.wb-studio .cAnswerStrip,
-.wb-studio .cAnswerBtns,
-.wb-studio .cAnswerBtns button {
-  display: flex;
-  align-items: center;
-}
-.wb-studio .cScopeTop {
-  min-height: 66px;
-  gap: clamp(12px, 1.5vw, 25px);
-  padding: 12px var(--cx);
-}
-.wb-studio .cNav {
-  gap: 4px;
-  margin-left: -4px;
-  white-space: nowrap;
-}
-.wb-studio .cNav strong {
-  font-size: 17px;
-  font-weight: 605;
-  letter-spacing: -0.03em;
-}
-.wb-studio .cNav strong:only-child {
-  padding-left: 4px;
-}
-.wb-studio .cNav button {
-  background: var(--tone);
-  color: var(--secondary);
-  border: 1px solid var(--line);
-}
-.wb-studio .cNav button:first-child {
-  margin-right: 5px;
-}
-.wb-studio .cNav button:last-child {
-  margin-left: 5px;
-}
-.wb-studio .cScopeTools {
-  gap: 7px;
-}
-.wb-studio .cUnpick {
-  color: var(--muted);
-}
-.wb-studio .cKPIs {
-  display: grid;
-  grid-template-columns: 1fr 1.24fr 1fr 1.12fr 0.82fr;
-  background: var(--tray);
-  padding: 6px calc(var(--cx) - 7px);
-  gap: 4px;
-  border-block: 1px solid var(--soft);
-}
-.wb-studio .cKPIs button {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-  padding: 8px 11px 9px;
-  border-radius: 9px;
-  text-align: left;
-  align-content: center;
-  position: relative;
-}
-.wb-studio .cKPIs button:hover {
-  background: var(--tone);
-}
-.wb-studio .cKPIs button[aria-pressed='true'] {
-  background: var(--card);
-  box-shadow:
-    0 1px 4px #0001,
-    0 0 0 1px var(--border);
-}
-.wb-studio .cKPIs button > span {
-  gap: 6px;
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 485;
-}
-.wb-studio .cKPIs button > div {
-  gap: 4px 10px;
-  flex-wrap: wrap;
-}
-.wb-studio .cKPIs b {
-  font-size: clamp(18px, 1.3vw, 23px);
-  font-weight: 600;
-  letter-spacing: -0.036em;
-  line-height: 1.35;
-}
-.wb-studio .cKPIs small {
-  font-size: 11px;
-  color: var(--muted);
-}
-.wb-studio .cKPIs button > div span {
-  font-size: 11.5px;
-  font-weight: 505;
-  gap: 2px;
-}
-.wb-studio .cKPIs button > div svg {
-  height: 13px;
-  width: 13px;
-}
-.wb-studio .cQuiet {
-  color: var(--muted);
-}
-.wb-studio .cPositive {
-  color: var(--mint);
-}
-.wb-studio .cNegative {
-  color: var(--red);
-}
-.wb-studio .cAmber {
-  color: var(--amber);
-}
-.wb-studio .cAI {
-  color: var(--purple);
-}
-.wb-studio .cBlueDot,
-.wb-studio .cGoldDot {
-  width: 6px;
-  height: 6px;
-  display: inline-block;
-  background: var(--blue);
-  border-radius: 50%;
-}
-.wb-studio .cGoldDot {
-  background: var(--amber);
-}
-.wb-studio .cCompare {
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 30px;
-  padding: 3px var(--cx);
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cCompare button {
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--secondary);
-  flex: none;
-}
-.wb-studio .cCompare button:hover {
-  color: var(--accent);
-}
-.wb-studio .cFine.rFine {
-  margin: 0 var(--cx) 14px;
-}
-.wb-studio .cFilters {
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 57px;
-  padding: 8px var(--cx);
-  border-bottom: 1px solid var(--line);
-}
-.wb-studio .cFacets {
-  gap: 3px;
-  flex-wrap: wrap;
-  min-width: 0;
-  margin-inline-start: -6px;
-}
-.wb-studio .cFacets button,
-.wb-studio .cMore {
-  gap: 6px;
-  padding: 5px 8px;
-  font-size: 12.5px;
-  font-weight: 490;
-  border-radius: 8px;
-  color: var(--secondary);
-  white-space: nowrap;
-  min-height: 32px;
-}
-.wb-studio .cFacets button b {
-  font-weight: 520;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cFacets button:hover,
-.wb-studio .cMore:hover,
-.wb-studio .cSelect:hover,
-.wb-studio .cMore:focus-within,
-.wb-studio .cSelect:focus-within {
-  color: var(--text);
-  background: var(--hover);
-}
-.wb-studio .cFacets button[aria-pressed='true'],
-.wb-studio .cDraft button.cStrong {
-  color: var(--accent);
-  background: var(--wash);
-}
-.wb-studio .cFacets button[aria-pressed='true'] b {
-  color: inherit;
-}
-.wb-studio .cMore,
-.wb-studio .cSelect {
-  position: relative;
-  cursor: pointer;
-}
-.wb-studio .cMore:focus-within,
-.wb-studio .cSelect:focus-within,
-.wb-studio .cSearch:focus-within {
-  box-shadow: inset 0 0 0 1px var(--ring);
-}
-.wb-studio .cMore select,
-.wb-studio .cSelect select {
-  appearance: auto;
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.wb-studio .cMore option,
-.wb-studio .cSelect option {
-  color: var(--text);
-  background: var(--card);
-}
-.wb-studio .cMode {
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--inset);
-  flex-shrink: 0;
-}
-.wb-studio .cMode button {
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-weight: 500;
-  line-height: 1.25;
-}
-.wb-studio .cMode button[aria-pressed='true'] {
-  background: var(--raised);
-  color: var(--text);
-  box-shadow: 0 1px 3px #0002;
-}
-.wb-studio .cMode svg {
-  width: 14px;
-  height: 14px;
-}
-.wb-studio .cAnswerStrip {
-  gap: 18px;
-  background: color-mix(in srgb, var(--purple) 5%, var(--card));
-  padding: 10px var(--cx);
-  border-bottom: 1px solid color-mix(in srgb, var(--purple) 16%, var(--line));
-}
-.wb-studio .cAnswerStrip strong {
-  display: block;
-  font-weight: 550;
-  font-size: 13.5px;
-  letter-spacing: -0.015em;
-}
-.wb-studio .cAnswerStrip small {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cAnswerBtns {
-  gap: 7px;
-}
-.wb-studio .cAnswerBtns button {
-  gap: 6px;
-  border-radius: 8px;
-  min-height: 34px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 565;
-  padding: 5px 10px;
-  white-space: nowrap;
-}
-.wb-studio .cAnswerBtns button > span {
-  color: var(--purple);
-  font-size: 11px;
-}
-.wb-studio .cAnswerBtns button[aria-pressed='true'],
-.wb-studio .cAnswerBtns button:hover {
-  border-color: color-mix(in srgb, var(--purple) 60%, transparent);
-  background: color-mix(in srgb, var(--purple) 8%, var(--card));
-}
-.wb-studio .cRug {
-  flex: 1;
-  display: flex;
-  gap: 0;
-  justify-content: flex-end;
-  align-items: stretch;
-  height: 35px;
-  min-width: 0;
-}
-.wb-studio .cRug button {
-  flex: 1;
-  max-width: 48px;
-  display: flex;
-  align-items: end;
-  justify-content: center;
-  min-width: 0;
-}
-.wb-studio .cRug i {
-  width: 85%;
-  max-width: 30px;
-  min-width: 1px;
-  border-radius: 2px 2px 0 0;
-  background: color-mix(in srgb, var(--purple) 35%, transparent);
-  transition: background-color var(--ease);
-}
-.wb-studio .cRug button[data-mid='true'] i {
-  background: color-mix(in srgb, var(--purple) 90%, transparent);
-}
-.wb-studio .cRug button[aria-pressed='true'] i,
-.wb-studio .cRug button:hover i {
-  background: var(--purple);
-  box-shadow: 0 0 0 1.5px var(--purple);
-}
-/* Hundreds of answers as one drawing: the marks lie over it, the name of the answer under the pointer above it. */
-.wb-studio .cRugLine {
-  position: relative;
-  cursor: pointer;
-}
-.wb-studio .cRugLine > svg {
-  width: 100%;
-  height: 100%;
-  fill: color-mix(in srgb, var(--purple) 35%, transparent);
-}
-.wb-studio .cRugLine > i {
-  position: absolute;
-  bottom: 0;
-  background: color-mix(in srgb, var(--purple) 90%, transparent);
-  pointer-events: none;
-}
-.wb-studio .cRugLine > i[data-on] {
-  background: var(--purple);
-  box-shadow: 0 0 0 1.5px var(--purple);
-}
-.wb-studio .cRugLine > span {
-  position: absolute;
-  bottom: calc(100% + 5px);
-  z-index: 4;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--raised);
-  box-shadow: 0 4px 14px #0002;
-  color: var(--text);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.wb-studio .cCursor {
-  color: var(--purple);
-  opacity: 0.7;
-  margin-inline-start: -10px;
-}
-/* One list can show conversations or interleaved messages. */
-.wb-studio .cLayout {
-  display: grid;
-  grid-template-columns: var(--lt) minmax(0, 1fr);
-  height: clamp(470px, calc(100dvh - 185px), 785px);
-  min-height: 0;
-}
-.wb-studio .cScope:has(.cKPIs) ~ .cLayout {
-  height: clamp(435px, calc(100dvh - 302px), 740px);
-}
-.wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
-  height: clamp(400px, calc(100dvh - 368px), 700px);
-}
-.wb-studio .cRoster,
-.wb-studio .cDialog {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.wb-studio .cRoster {
-  border-right: 1px solid var(--line);
-  background: var(--card);
-}
-.wb-studio .cThreadList,
-.wb-studio .cMessages {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-/* Where the desk ends the page the wheel stays inside it; with cards below, a list at its end lets the page go on. */
-.wb-studio .dStudio:last-child :is(.cThreadList, .cMessages) {
-  overscroll-behavior: contain;
-}
-.wb-studio .cRosterTools,
-.wb-studio .cSearch,
-.wb-studio .cSelect,
-.wb-studio .cListContext,
-.wb-studio .cListRow,
-.wb-studio .cDisc,
-.wb-studio .cListText > span,
-.wb-studio .cListText small,
-.wb-studio .cListText small span,
-.wb-studio .cDialogHead,
-.wb-studio .cThreadTitle,
-.wb-studio .cDialogActions,
-.wb-studio .cThreadStatus,
-.wb-studio .cThreadFooter,
-.wb-studio .cDraft > div,
-.wb-studio .cMemo {
-  display: flex;
-  align-items: center;
-}
-.wb-studio .cRosterTools {
-  gap: 7px;
-  padding: 13px 15px 6px;
-}
-.wb-studio .cSearch,
-.wb-studio .cSelect {
-  height: 33px;
-  padding: 0 10px;
-  gap: 7px;
-  background: var(--tray);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  border-radius: 8px;
-  font-size: 12px;
-}
-.wb-studio .cSearch {
-  flex: 1;
-  min-width: 0;
-  cursor: text;
-}
-.wb-studio .cSearch input {
-  border: none;
-  background: none;
-  width: 100%;
-  min-width: 0;
-  outline: none !important;
-  box-shadow: none;
-  padding: 0;
-  color: var(--text);
-  font-size: 12px;
-}
-.wb-studio .cSearch input::placeholder {
-  color: var(--muted);
-}
-.wb-studio .cSearch button {
-  padding: 2px;
-  display: inline-flex;
-}
-.wb-studio .cSearch kbd {
-  font-family: inherit;
-  font-weight: 450;
-  font-size: 10px;
-  padding: 0 4px;
-  line-height: 16px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: none;
-  background: none;
-}
-.wb-studio .cSelect {
-  color: var(--secondary);
-  flex: 0 0 auto;
-  max-width: 48%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-studio .cListContext {
-  justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 480;
-  color: var(--muted);
-  gap: 8px;
-  min-height: 29px;
-  padding: 0 17px 5px;
-}
-.wb-studio .cListContext button {
-  min-height: 22px;
-  font-size: 11px;
-}
-.wb-studio .cListContext small {
-  font-size: 10.5px;
-  word-spacing: 3px;
-}
-.wb-studio .cListRow {
-  position: relative;
-  width: 100%;
-  gap: 11px;
-  text-align: left;
-  padding: 12px 15px;
-  align-items: flex-start;
-  border-block-start: 1px solid var(--soft);
-  border-radius: 0;
-  color: var(--secondary);
-}
-.wb-studio .cListRow:hover {
-  background: var(--tone);
-}
-.wb-studio .cListRow[aria-current='true'] {
-  background: color-mix(in srgb, var(--accent) 8%, var(--card));
-}
-.wb-studio .cListRow[aria-current='true']::before {
-  content: '';
-  position: absolute;
-  inset: 10px auto 10px 0;
-  background: var(--fill);
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-}
-.wb-studio .cDisc {
-  justify-content: center;
-  flex: none;
-  width: 35px;
-  height: 35px;
-  color: var(--mint);
-  background: color-mix(in srgb, currentColor 10%, var(--card));
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 580;
-  letter-spacing: -0.02em;
-}
-.wb-studio .cDisc.ink {
-  color: var(--purple);
-}
-.wb-studio .cDisc.peach {
-  color: var(--accent);
-}
-.wb-studio .cDisc.sky {
-  color: var(--blue);
-}
-.wb-studio .cDisc.gold {
-  color: var(--amber);
-}
-.wb-studio .cListText {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-  line-height: 1.4;
-}
-.wb-studio .cListText > span {
-  gap: 6px;
-  min-width: 0;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cListText > span b {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 565;
-  flex-shrink: 0;
-}
-.wb-studio .cListText > span > span,
-.wb-studio .cListText em,
-.wb-studio .cMemo {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-studio .cListText em {
-  display: block;
-  color: var(--secondary);
-  font-size: 12.5px;
-  unicode-bidi: plaintext;
-}
-.wb-studio .cListText em span {
-  color: var(--muted);
-}
-.wb-studio .cListText time {
-  margin-left: auto;
-  font-size: 11px;
-}
-.wb-studio .cListText small {
-  min-height: 15px;
-  gap: 9px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.wb-studio .cListText small span {
-  gap: 4px;
-}
-.wb-studio .cListText small svg {
-  width: 12px;
-  height: 12px;
-}
-.wb-studio .cListText > span svg {
-  color: var(--accent);
-}
-.wb-studio .cFeedRow {
-  padding-top: 11px;
-  padding-bottom: 11px;
-  gap: 12px;
-}
-.wb-studio .cFeedTime {
-  display: grid;
-  width: 54px;
-  gap: 2px;
-  font-size: 11.5px;
-  color: var(--secondary);
-  line-height: 19px;
-}
-.wb-studio .cFeedTime small {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.wb-studio .cCenterTime,
-.wb-studio .cCenterTime small {
-  color: var(--purple);
-  font-weight: 550;
-}
-.wb-studio .cNothing,
-.wb-studio .cNoMessages {
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 35px;
-  font-size: 13px;
-  gap: 8px;
-  color: var(--muted);
-}
-.wb-studio .cNothing b,
-.wb-studio .cNothing strong {
-  font-weight: 530;
-  font-size: 14px;
-  color: var(--text);
-}
-.wb-studio .cNothing > svg {
-  margin-bottom: 5px;
-}
-.wb-studio .cNothing span {
-  max-width: 330px;
-  line-height: 1.55;
-}
-.wb-studio .cNoDialog,
-.wb-studio .cDialog {
-  background: var(--tray);
-}
-.wb-studio .cDialogHead,
-.wb-studio .cThreadStatus,
-.wb-studio .cThreadFooter {
-  justify-content: space-between;
-  padding: 0 var(--cx);
-  gap: 12px;
-}
-.wb-studio .cDialogHead {
-  min-height: 52px;
-  background: var(--card);
-}
-.wb-studio .cThreadTitle {
-  gap: 10px;
-  min-width: 0;
-  overflow: hidden;
-}
-.wb-studio .cThreadTitle strong {
-  font-size: 15px;
-  font-weight: 610;
-  white-space: nowrap;
-  letter-spacing: -0.022em;
-}
-.wb-studio .cThreadTitle span {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wb-studio .cDialogActions {
-  gap: 3px;
-  color: var(--secondary);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.wb-studio .cDialogActions i {
-  height: 15px;
-  border-left: 1px solid var(--line);
-  margin: 0 6px;
-}
-.wb-studio .cDialogActions span {
-  min-width: 38px;
-  text-align: center;
-}
-.wb-studio .cThreadStatus {
-  font-size: 12px;
-  color: var(--muted);
-  padding-bottom: 10px;
-  background: var(--card);
-  border-bottom: 1px solid var(--soft);
-  min-height: 28px;
-}
-.wb-studio .cThreadStatus button {
-  min-height: 19px;
-  flex: none;
-}
-.wb-studio .cThreadFooter {
-  background: var(--card);
-  min-height: 38px;
-  border-top: 1px solid var(--soft);
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cThreadFooter button {
-  font-size: 11.5px;
-  color: var(--secondary);
-  font-weight: 470;
-}
-.wb-studio .cThreadFooter button:last-child {
-  color: var(--accent);
-}
-.wb-studio .cMobileBack {
-  display: none;
-}
-.wb-studio .cDraft {
-  background: var(--card);
-  padding: 0 var(--cx) 10px;
-}
-.wb-studio .cDraft textarea {
-  display: block;
-  resize: vertical;
-  width: 100%;
-  font-size: 13px;
-  border-radius: 9px;
-  color: var(--text);
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  background: var(--inset);
-}
-.wb-studio .cDraft > div {
-  margin-top: 5px;
-  gap: 9px;
-}
-.wb-studio .cDraft > div small {
-  font-size: 11.5px;
-  margin-right: auto;
-  color: var(--muted);
-}
-.wb-studio .cDraft button {
-  padding: 3px 8px;
-}
-.wb-studio .cMemo {
-  background: var(--wash);
-  white-space: normal;
-  flex: none;
-  gap: 7px;
-  border-radius: 8px;
-  margin: 0 var(--cx) 8px;
-  color: var(--accent);
-  font-size: 12px;
-  line-height: 1.45;
-  max-height: 47px;
-  overflow-wrap: anywhere;
-  padding: 7px 9px;
-}
-.wb-studio .cMessages {
-  --bubble-max: 78%;
-  padding: 20px clamp(18px, 2.1vw, 36px);
-  position: relative;
-  overflow-anchor: none;
-  container: transcript/inline-size;
-}
-.wb-studio .cBubble {
-  display: flex;
-  align-items: flex-start;
-  flex-direction: column;
-  margin: 0 0 15px;
-  gap: 7px;
-  position: relative;
-}
-.wb-studio .cBubble:last-child {
-  margin-bottom: 3px;
-}
-.wb-studio .cBubbleBody {
-  max-width: var(--bubble-max);
-  min-width: min(100%, 138px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-.wb-studio .cOut,
-.wb-studio .cOut .cBubbleBody {
-  align-items: flex-end;
-}
-.wb-studio .cMsgHead,
-.wb-studio .cMsgHead span,
-.wb-studio .cAt,
-.wb-studio .cMarks,
-.wb-studio .cMarks span,
-.wb-studio .cWaitHead,
-.wb-studio .cWaitHead span,
-.wb-studio .cExamTools,
-.wb-studio .cPayment,
-.wb-studio .cGap,
-.wb-studio .cDivider {
-  display: flex;
-  align-items: center;
-}
-.wb-studio .cMsgHead {
-  gap: 3px 8px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--muted);
-  min-height: 20px;
-  margin: 0 1px 5px;
-}
-.wb-studio .cMsgHead > b {
-  font-weight: 545;
-  color: var(--secondary);
-}
-.wb-studio .cMsgHead span {
-  gap: 4px;
-}
-.wb-studio .cMsgHead .cAiTag {
-  color: var(--purple);
-}
-.wb-studio .cAt {
-  gap: 2px;
-  padding: 0 1px;
-  font-size: 11px;
-}
-.wb-studio .cAt svg {
-  opacity: 0.55;
-}
-.wb-studio .cAt:hover,
-.wb-studio .cAct .cAt {
-  color: var(--accent);
-}
-.wb-studio .cOut .cMsgHead {
-  justify-content: flex-end;
-}
-.wb-studio .cMsgHead svg,
-.wb-studio .cMarks span svg,
-.wb-studio .cExamTools svg,
-.wb-studio .cInline svg {
-  width: 12px;
-  height: 12px;
-}
-.wb-studio .cReply {
-  font-size: 11.5px;
-  letter-spacing: -0.01em;
-  font-weight: 510;
-}
-.wb-studio .cSpeech {
-  position: relative;
-  max-width: 100%;
-  border-radius: 4px 14px 14px 14px;
-  border: 1px solid var(--border);
-  padding: 10px 14px;
-  background: var(--raised);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  cursor: pointer;
-  transition:
-    box-shadow var(--ease),
-    border-color var(--ease);
-}
-.wb-studio .cSpeech > span {
-  display: block;
-  unicode-bidi: plaintext;
-}
-.wb-studio .cSpeech em {
-  font-size: 12px;
-  color: var(--muted);
-}
-.wb-studio .cOut .cSpeech {
-  background: color-mix(in srgb, var(--accent) 10%, var(--card));
-  border-color: color-mix(in srgb, var(--accent) 16%, var(--line));
-  border-radius: 14px 4px 14px 14px;
-}
-.wb-studio .cSpeech:hover {
-  border-color: var(--muted);
-}
-.wb-studio .cAct .cSpeech,
-.wb-studio .cOut.cAct .cSpeech {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--line));
-  box-shadow: 0 0 0 3px var(--wash);
-}
-.wb-studio .cMuted:not(.cAct) .cSpeech {
-  color: var(--secondary);
-  background: var(--card);
-  border-style: dashed;
-}
-.wb-studio .cMuted:not(.cAct) .cMsgHead b {
-  color: var(--muted);
-}
-.wb-studio .cMarks {
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 11.5px;
-  color: var(--secondary);
-}
-.wb-studio .cMarks:not(:first-child) {
-  margin-top: 7px;
-}
-.wb-studio .cMarks span {
-  gap: 5px;
-  font-weight: 490;
-  border-radius: 6px;
-  padding: 4px 7px;
-  background: color-mix(in srgb, var(--inset) 70%, transparent);
-}
-.wb-studio .cExamine {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: min(100%, 486px);
-  margin-top: 2px;
-  border-radius: 11px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--secondary);
-}
-.wb-studio .cWaitBox,
-.wb-studio .cProof {
-  padding: 10px 14px;
-}
-.wb-studio .cWaitHead {
-  flex-wrap: wrap;
-  gap: 5px 8px;
-}
-.wb-studio .cWaitHead > svg {
-  color: var(--accent);
-}
-.wb-studio .cWaitHead strong,
-.wb-studio .cProof strong {
-  font-size: 12.5px;
-  color: var(--text);
-  font-weight: 570;
-}
-.wb-studio .cWaitHead > span {
-  gap: 5px;
-  margin-left: auto;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cWaitHead button:not(:disabled) {
-  color: var(--secondary);
-  text-decoration: underline;
-  text-decoration-color: var(--border);
-  text-underline-offset: 3px;
-}
-.wb-studio .cWaitHead button:disabled {
-  opacity: 1;
-  cursor: default;
-}
-.wb-studio .cWaitHead button:hover:not(:disabled) {
-  color: var(--accent);
-}
-.wb-studio .cWaitBox p {
-  margin: 4px 0;
-  overflow-wrap: anywhere;
-}
-.wb-studio .cWaitBox p b {
-  color: var(--text);
-  font-weight: 570;
-}
-.wb-studio .cWaitBox .cInline {
-  padding: 0;
-  min-height: 23px;
-}
-.wb-studio .cProof {
-  display: grid;
-  gap: 4px;
-}
-.wb-studio .cProof small {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.wb-studio .cWaitBox + .cProof {
-  border-top: 1px solid var(--line);
-}
-.wb-studio .cExamTools {
-  justify-content: flex-end;
-  gap: 6px;
-  border-top: 1px solid var(--soft);
-  padding: 3px 6px;
-  flex-wrap: wrap;
-}
-.wb-studio .cExamTools button {
-  font-size: 11.5px;
-  padding: 3px 7px;
-}
-.wb-studio .cExamTools button:last-child {
-  margin-left: auto;
-  color: var(--muted);
-}
-.wb-studio .cDivider,
-.wb-studio .cGap,
-.wb-studio .cPayment {
-  gap: 8px;
-  text-align: center;
-  justify-content: center;
-  margin: 15px 0;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-.wb-studio .cDivider:before,
-.wb-studio .cDivider:after {
-  content: '';
-  height: 1px;
-  background: var(--line);
-  flex: 1;
-}
-.wb-studio .cBoundary {
-  color: var(--accent);
-}
-.wb-studio .cBoundary:before,
-.wb-studio .cBoundary:after {
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
-}
-.wb-studio .cPayment,
-.wb-studio .cGap {
-  margin: 16px auto;
-  flex-wrap: wrap;
-  background: color-mix(in srgb, var(--mint) 6%, var(--card));
-  padding: 8px 13px;
-  border-radius: 8px;
-}
-.wb-studio .cPayment svg,
-.wb-studio .cPayment b {
-  color: var(--mint);
-  font-weight: 505;
-}
-.wb-studio .cGap {
-  background: var(--tone);
-  color: var(--secondary);
-}
-.wb-studio .cExpand {
-  padding: 0 9px;
-  margin: 5px auto;
-  display: flex;
-  color: var(--muted);
-  font-weight: 450;
-}
-.wb-studio .cExpand svg {
-  width: 14px;
-  height: 14px;
-}
-/* Compact, mobile and keyboard layouts */
-@container review (max-width:1120px) {
-  .wb-studio .cFacets {
-    gap: 2px;
+@layer components {
+  .wb-studio .cDeskHost,
+  .wb-studio .cPlotHost {
+    min-width: 0;
   }
-  .wb-studio .cFacets button,
-  .wb-studio .cMore {
-    font-size: 12px;
-    padding: 5px 7px;
-    gap: 5px;
-  }
-  .wb-studio .cKPIs button {
-    padding-inline: 7px;
-  }
-  .wb-studio .cKPIs button > div {
-    gap: 1px 5px;
-  }
-  .wb-studio .cKPIs small {
-    font-size: 10.5px;
-  }
-  .wb-studio .cScopeTop {
-    gap: 12px;
-  }
-  .wb-studio .cScopeTools {
-    gap: 4px;
-  }
-  .wb-studio .cMode button {
-    padding: 6px 7px;
-  }
-  .wb-studio .cRosterTools {
-    padding-inline: 12px;
-  }
-  .wb-studio .cDialogActions {
-    gap: 1px;
-  }
-  .wb-studio .cThreadTitle {
-    gap: 7px;
-  }
-  .wb-studio .cListRow {
-    padding-inline: 13px;
-    gap: 9px;
-  }
-}
-@container review (max-width:980px) {
-  .wb-studio .cFacets {
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
-  }
-  .wb-studio .cFilters {
-    padding: 8px 12px;
-    gap: 10px;
-  }
-  .wb-studio .cFacets button,
-  .wb-studio .cMore {
-    flex: none;
-  }
-  .wb-studio .cMode {
-    margin-left: auto;
-  }
-  .wb-studio .cKPIs {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    align-items: stretch;
-  }
-  .wb-studio .cKPIs button {
-    align-content: start;
-  }
-  .wb-studio .cKPIs b {
-    font-size: 17px;
-  }
-  .wb-studio .cKPIs button > div span {
+  .wb-studio .cNum {
+    margin-left: 7px;
+    vertical-align: 1px;
+    font-weight: 550;
     font-size: 11px;
+    color: var(--ui-text-2);
+    border-radius: 6px;
+    padding: 2px 6px;
+    background: var(--ui-hover);
   }
-  .wb-studio .cKPIs button > span {
-    font-size: 11px;
+  .wb-studio .rTabs button[aria-pressed='true'] .cNum {
+    background: var(--wb-wash);
+    color: var(--ui-accent);
   }
-  .wb-studio .cAnswerStrip {
-    gap: 10px 14px;
-    flex-wrap: wrap;
-  }
-  .wb-studio .cRosterTools {
-    padding-inline: 10px;
-    gap: 6px;
-  }
-  .wb-studio .cSelect {
-    padding-inline: 7px;
-  }
-  .wb-studio .cLayout {
-    grid-template-columns: 280px minmax(0, 1fr);
-  }
-  .wb-studio .cMsgHead {
-    gap: 4px;
-  }
-  .wb-studio .cMessages {
-    --bubble-max: 92%;
-    padding-inline: 16px;
-  }
-  .wb-studio .cDraft > div small {
-    font-size: 10.5px;
-  }
-  .wb-studio .cDialogActions i {
-    display: none;
-  }
-  .wb-studio .cThreadTitle {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-  }
-  .wb-studio .cThreadTitle span {
-    max-width: 100%;
-    font-size: 11px;
-  }
-  .wb-studio .cThreadFooter > span {
-    display: none;
-  }
-  .wb-studio .cRosterTools .cSearch kbd {
-    display: none;
-  }
-  .wb-studio .cScopeTop .cTextButton {
-    font-size: 11.5px;
-  }
-  .wb-studio .cThreadStatus {
-    font-size: 11.5px;
-    padding-top: 5px;
-  }
-  .wb-studio .cNav strong {
-    font-size: 15px;
-  }
-}
-@container review (max-width:770px) {
-  .wb-studio .cScopeTop {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 8px;
-  }
-  .wb-studio .cScopeTools {
-    justify-content: end;
-  }
-  .wb-studio .cScopeTop .cNav {
-    gap: 1px;
-  }
-  .wb-studio .cKPIs {
-    display: flex;
-    overflow: auto;
-    scrollbar-width: none;
-    scroll-snap-type: x proximity;
-    padding-inline: 9px;
-  }
-  .wb-studio .cKPIs button {
-    flex: 1 0 auto;
-    min-width: 126px;
-    padding: 7px 9px;
-    scroll-snap-align: start;
-  }
-  .wb-studio .cRug {
-    min-width: 120px;
-  }
-  .wb-studio .cNav strong {
-    font-size: 14px;
-  }
-  .wb-studio .cRosterTools {
-    padding: 11px;
-  }
-  .wb-studio .cKPIs .cQuiet {
-    font-size: 10.5px;
-  }
-  .wb-studio .cListText > span b,
-  .wb-studio .cListText em {
-    font-size: 13px;
-  }
-}
-@container transcript (max-width:480px) {
-  .wb-studio .cSpeech {
-    font-size: 13.5px;
-    padding: 9px 11px;
-  }
-  .wb-studio .cWaitHead > span {
-    width: 100%;
-    margin-left: 0;
-  }
-  .wb-studio .cWaitBox,
-  .wb-studio .cProof {
-    padding: 10px 12px;
-  }
-  .wb-studio .cMsgHead {
-    font-size: 11px;
-    gap: 4px 7px;
-  }
-  .wb-studio .cInline {
-    text-align: left;
-    line-height: 1.32;
-  }
-  .wb-studio .cWaitBox .cInline {
-    padding: 5px 0;
-  }
-  .wb-studio .cBubbleBody {
-    max-width: 95%;
-  }
-  .wb-studio .cExamTools {
-    gap: 2px;
-  }
-  .wb-studio .cExamTools button {
-    padding: 3px 6px;
-    font-size: 11px;
-  }
-}
-@media (min-width: 1450px) {
   .wb-studio .cPlotHost .rTimeline {
-    --axis: 211px;
+    --axis: 196px;
   }
-  .wb-studio .cListRow {
-    padding: 14px 18px;
-    gap: 13px;
-  }
-  .wb-studio .cDialogHead {
-    min-height: 55px;
-  }
-  .wb-studio .cSpeech {
-    font-size: 14.5px;
-  }
-  .wb-studio .cKPIs button > div span {
-    font-size: 12px;
-  }
-  .wb-studio .cFacets {
-    gap: 6px;
-  }
-  .wb-studio .cFacets button {
-    font-size: 13px;
-  }
-}
-@media (max-width: 1300px) {
-  .wb-studio .cPlotHost .rTimeline {
-    --axis: 176px;
-  }
-  .wb-studio .rTimeline .rAxis0 > em {
-    right: 7px;
+  .wb-studio .rTimeline .cWidth {
+    display: inline-flex;
+    gap: 1px;
+    padding: 2px;
+    border-radius: 7px;
+    border: 1px solid var(--ui-line);
+    background: var(--ui-track);
+    pointer-events: auto;
   }
   .wb-studio .cWidth button {
-    min-width: 21px;
+    color: var(--ui-text-3);
+    font-size: 10.5px;
+    font-weight: 580;
+    min-width: 23px;
+    border-radius: 4px;
+    text-align: center;
+    padding: 2px 3px;
   }
-  .wb-studio .rPlotWrap .rAxis0 > em {
-    display: none;
+  .wb-studio .cWidth button[aria-pressed='true'] {
+    color: var(--ui-accent);
+    box-shadow: 0 1px 3px #0001;
+    background: var(--ui-raised);
   }
-  .wb-studio .cPlotHost .rSwitches {
-    gap: 11px;
+  .wb-studio .cWidth button:hover {
+    color: var(--ui-text);
   }
-}
-@media (max-width: 1170px) and (min-width: 1041px), (max-width: 920px) {
-  .wb-studio .cPlotHost .rTimeline .cardhead {
-    flex-wrap: wrap;
+  .wb-studio .rTimeline .rAxis0 > em {
+    top: auto;
+    bottom: 0;
   }
-  .wb-studio .cPlotHost .rTimeline .rSwitches {
-    gap: 7px 11px;
-    flex-wrap: wrap;
+  .wb-studio .rAxis .cWidth button:focus-visible {
+    outline-offset: 0;
   }
-  .wb-studio .cPlotHost .rTimeline {
-    --axis: 160px;
+  .wb-studio .rTimeline .rTopLine {
+    font-variant-numeric: tabular-nums;
   }
-  .wb-studio .cPlotHost .rAxis > small {
-    font-size: 11px;
+  .wb-studio .rIncomingKey {
+    width: 13px;
+    border-top: 2px dashed var(--wb-blue);
   }
-}
-@media (max-width: 760px) {
-  .wb-studio .rReview .rTabs {
-    gap: 20px;
+  .wb-studio .rSwitches button[aria-pressed='false'] .rIncomingKey {
+    opacity: 0.55;
+    border-color: var(--ui-text-3);
   }
-  .wb-studio .cLayout,
-  .wb-studio .cScope:has(.cKPIs) ~ .cLayout,
-  .wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
+  .wb-studio .cBlue {
+    color: var(--wb-blue);
+  }
+  .wb-studio .cShade {
+    position: absolute;
+    inset-block: 0;
+    z-index: 1;
+    background: color-mix(in srgb, var(--ui-surface) 50%, transparent);
+  }
+  .wb-studio .rPlot .rPicked {
+    position: absolute;
+    min-width: 2px;
+    box-shadow: none;
+    background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+    border-inline: 1px solid var(--ui-accent);
+    z-index: 2;
+  }
+  .wb-studio .rPlot .rPicked::before,
+  .wb-studio .rPlot .rPicked::after {
+    position: absolute;
+    content: '';
+    top: -3px;
+    width: 5px;
+    height: 7px;
+    border-radius: 3px;
+    background: var(--ui-accent-fill);
+  }
+  .wb-studio .rPicked::before {
+    left: -3px;
+  }
+  .wb-studio .rPicked::after {
+    right: -3px;
+  }
+  .wb-studio .rPlot .rNow,
+  .wb-studio .rPlot .rPinnedClock,
+  .wb-studio .rPlot .rPoint {
+    z-index: 3;
+  }
+  .wb-studio .cDrag {
+    position: absolute;
+    top: -7px;
+    z-index: 4;
     display: flex;
-    height: clamp(440px, calc(100dvh - 247px), 680px);
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    background: var(--ui-accent-fill);
+    color: var(--wb-on-accent);
+    box-shadow: 0 4px 14px #0002;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
   }
-  .wb-studio .cScope:has(.cKPIs) ~ .cLayout,
-  .wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
-    height: clamp(420px, calc(100dvh - 354px), 680px);
+  .wb-studio .rLandmarks button.cLink {
+    color: var(--ui-accent);
   }
-  .wb-studio .cDialog,
-  .wb-studio .cRoster {
-    flex: 1;
-    border: 0;
+  .wb-studio .rLandmarks button:active,
+  .wb-studio .cIco:active,
+  .wb-studio .cFacets button:active,
+  .wb-studio .cMode button:active {
+    transform: translateY(1px);
   }
-  .wb-studio .cRosterTools {
+  .wb-studio .rHist button.rBin {
+    width: 100%;
+    border-radius: 6px;
+    min-height: 26px;
+  }
+  .wb-studio .rHist .rBin:not(:disabled):hover {
+    background: var(--wb-wash);
+  }
+  .wb-studio .rHist .rBin:disabled {
+    opacity: 0.65;
+  }
+  .wb-studio .cPolicy {
+    margin-block: 14px 8px;
+    padding: 14px 15px 3px;
+    border-radius: 10px;
+    background: var(--ui-track);
+  }
+  .wb-studio .cPolicy h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 550;
+  }
+  .wb-studio .cPolicy .rSub {
+    margin-bottom: 5px;
+  }
+  .wb-studio .cSaleLine {
+    display: flex;
+    align-items: center;
     gap: 8px;
-    padding: 12px 14px 6px;
   }
-  .wb-studio .cRosterTools .cSearch,
-  .wb-studio .cRosterTools .cSelect {
-    height: 36px;
+  .wb-studio .cSaleLine .detailLine {
+    flex: 1;
   }
-  .wb-studio .cDesk.cReading .cRoster,
-  .wb-studio .cDesk:not(.cReading) .cDialog,
-  .wb-studio .cDesk .cNoDialog {
-    display: none;
+  .wb-studio .cSaleLine .cIco {
+    color: var(--ui-accent);
   }
-  .wb-studio .cMobileBack {
+  .wb-studio .cDesk {
+    --cx: clamp(16px, 1.35vw, 25px);
+    --lt: clamp(320px, 32%, 420px);
+    --tone: color-mix(in srgb, var(--ui-text) 3%, var(--ui-surface));
+    --tray: color-mix(in srgb, var(--ui-surface) 48%, var(--ui-bg));
+    --ease: 0.16s ease;
+    position: relative;
+    overflow: clip;
     display: flex;
+    flex-direction: column;
+    background: var(--ui-surface);
+    padding: 0;
+    min-width: 0;
+    container: review/inline-size;
   }
-  .wb-studio .cDialogHead {
-    padding: 5px 10px 0;
-    gap: 7px;
+  .wb-studio .cDesk button {
+    font-variant-numeric: inherit;
   }
-  .wb-studio .cDialogHead .cThreadTitle {
-    margin-right: auto;
+  .wb-studio .cDesk :is(button, input, select, [tabindex]):focus-visible {
+    outline-offset: -2px;
   }
-  .wb-studio .cDialogHead .cIco {
-    width: 31px;
-    height: 34px;
+  .wb-studio .cDesk :is(small, em) {
+    font-style: normal;
   }
-  .wb-studio .cThreadStatus {
-    padding-inline: 14px;
+  .wb-studio .cDesk mark {
+    background: color-mix(in srgb, var(--ui-warn-text) 38%, transparent);
+    color: inherit;
+    border-radius: 3px;
   }
-  .wb-studio .cFilters {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    min-height: 52px;
-    padding-block: 6px;
-  }
-  .wb-studio .cFacets {
-    margin-inline-start: -3px;
-    scrollbar-width: none;
-  }
-  .wb-studio .cMode button {
-    font-size: 0;
-    gap: 0;
+  .wb-studio .cIco,
+  .wb-studio .cInline,
+  .wb-studio .cTextButton,
+  .wb-studio .cUnpick,
+  .wb-studio .cDraft button,
+  .wb-studio .cThreadFooter button,
+  .wb-studio .cExpand,
+  .wb-studio .cExamTools button,
+  .wb-studio .cNothing button,
+  .wb-studio .cThreadStatus button,
+  .wb-studio .cListContext button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 520;
+    border-radius: 7px;
     min-height: 28px;
-    padding: 6px 9px;
+    color: var(--ui-text-2);
   }
-  .wb-studio .cMode svg {
+  .wb-studio .cIco {
+    min-width: 30px;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cIco > svg {
     width: 16px;
     height: 16px;
   }
-  .wb-studio .cDesk .cMessages {
-    padding: 14px;
-    --bubble-max: 95%;
+  .wb-studio .cIco:not(:disabled):hover,
+  .wb-studio .cExamTools button:hover,
+  .wb-studio .cExpand:hover,
+  .wb-studio .cDraft button:hover,
+  .wb-studio .cUnpick:hover,
+  .wb-studio .cMode button:hover,
+  .wb-studio .cTextButton:hover {
+    background: var(--ui-hover);
+    color: var(--ui-text);
   }
-  .wb-studio .cDialogActions span {
-    font-size: 11px;
+  .wb-studio .cIco.noted,
+  .wb-studio .cIco[aria-pressed='true'],
+  .wb-studio .cStrong,
+  .wb-studio .cInline,
+  .wb-studio .cThreadStatus button,
+  .wb-studio .cNothing button,
+  .wb-studio .cListContext button {
+    color: var(--ui-accent);
   }
-  .wb-studio .cThreadFooter {
-    padding-inline: 12px;
+  .wb-studio .cThreadStatus button:hover,
+  .wb-studio .cInline:hover,
+  .wb-studio .cNothing button:hover,
+  .wb-studio .cListContext button:hover,
+  .wb-studio .cThreadFooter button:hover {
+    color: var(--ui-text);
+  }
+  .wb-studio .cTextButton,
+  .wb-studio .cUnpick {
+    padding-inline: 9px;
+    white-space: nowrap;
+  }
+  .wb-studio .cTextButton {
+    border: 1px solid var(--wb-border);
+    min-height: 32px;
+  }
+  .wb-studio .cScope {
+    position: relative;
+    border-bottom: 1px solid var(--ui-line);
+  }
+  .wb-studio .cScopeTop,
+  .wb-studio .cNav,
+  .wb-studio .cScopeTools,
+  .wb-studio .cKPIs button > span,
+  .wb-studio .cKPIs button > div,
+  .wb-studio .cKPIs button > div span,
+  .wb-studio .cCompare,
+  .wb-studio .cCompare button,
+  .wb-studio .cFilters,
+  .wb-studio .cMode,
+  .wb-studio .cMore,
+  .wb-studio .cFacets,
+  .wb-studio .cMode button,
+  .wb-studio .cFacets button,
+  .wb-studio .cAnswerStrip,
+  .wb-studio .cAnswerBtns,
+  .wb-studio .cAnswerBtns button {
+    display: flex;
+    align-items: center;
+  }
+  .wb-studio .cScopeTop {
+    min-height: 66px;
+    gap: clamp(12px, 1.5vw, 25px);
+    padding: 12px var(--cx);
+  }
+  .wb-studio .cNav {
+    gap: 4px;
+    margin-left: -4px;
+    white-space: nowrap;
+  }
+  .wb-studio .cNav strong {
+    font-size: 17px;
+    font-weight: 605;
+    letter-spacing: -0.03em;
+  }
+  .wb-studio .cNav strong:only-child {
+    padding-left: 4px;
+  }
+  .wb-studio .cNav button {
+    background: var(--tone);
+    color: var(--ui-text-2);
+    border: 1px solid var(--ui-line);
+  }
+  .wb-studio .cNav button:first-child {
+    margin-right: 5px;
+  }
+  .wb-studio .cNav button:last-child {
+    margin-left: 5px;
+  }
+  .wb-studio .cScopeTools {
+    gap: 7px;
+  }
+  .wb-studio .cUnpick {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cKPIs {
+    display: grid;
+    grid-template-columns: 1fr 1.24fr 1fr 1.12fr 0.82fr;
+    background: var(--tray);
+    padding: 6px calc(var(--cx) - 7px);
+    gap: 4px;
+    border-block: 1px solid var(--ui-line-soft);
   }
   .wb-studio .cKPIs button {
-    min-width: 124px;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+    padding: 8px 11px 9px;
+    border-radius: 9px;
+    text-align: left;
+    align-content: center;
+    position: relative;
   }
-  .wb-studio .cScope .cCompare {
-    font-size: 10.5px;
+  .wb-studio .cKPIs button:hover {
+    background: var(--tone);
+  }
+  .wb-studio .cKPIs button[aria-pressed='true'] {
+    background: var(--ui-surface);
+    box-shadow:
+      0 1px 4px #0001,
+      0 0 0 1px var(--wb-border);
+  }
+  .wb-studio .cKPIs button > span {
+    gap: 6px;
+    color: var(--ui-text-2);
+    font-size: 12px;
+    font-weight: 485;
+  }
+  .wb-studio .cKPIs button > div {
+    gap: 4px 10px;
+    flex-wrap: wrap;
+  }
+  .wb-studio .cKPIs b {
+    font-size: clamp(18px, 1.3vw, 23px);
+    font-weight: 600;
+    letter-spacing: -0.036em;
     line-height: 1.35;
-    min-height: 29px;
+  }
+  .wb-studio .cKPIs small {
+    font-size: 11px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cKPIs button > div span {
+    font-size: 11.5px;
+    font-weight: 505;
+    gap: 2px;
+  }
+  .wb-studio .cKPIs button > div svg {
+    height: 13px;
+    width: 13px;
+  }
+  .wb-studio .cQuiet {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cPositive {
+    color: var(--ui-good);
+  }
+  .wb-studio .cNegative {
+    color: var(--ui-bad);
+  }
+  .wb-studio .cAmber {
+    color: var(--ui-warn-text);
+  }
+  .wb-studio .cAI {
+    color: var(--wb-purple);
+  }
+  .wb-studio .cBlueDot,
+  .wb-studio .cGoldDot {
+    width: 6px;
+    height: 6px;
+    display: inline-block;
+    background: var(--wb-blue);
+    border-radius: 50%;
+  }
+  .wb-studio .cGoldDot {
+    background: var(--ui-warn-text);
+  }
+  .wb-studio .cCompare {
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+    padding: 3px var(--cx);
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cCompare button {
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--ui-text-2);
+    flex: none;
+  }
+  .wb-studio .cCompare button:hover {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cFine.rFine {
+    margin: 0 var(--cx) 14px;
+  }
+  .wb-studio .cFilters {
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 57px;
+    padding: 8px var(--cx);
+    border-bottom: 1px solid var(--ui-line);
+  }
+  .wb-studio .cFacets {
+    gap: 3px;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-inline-start: -6px;
+  }
+  .wb-studio .cFacets button,
+  .wb-studio .cMore {
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 12.5px;
+    font-weight: 490;
+    border-radius: 8px;
+    color: var(--ui-text-2);
+    white-space: nowrap;
+    min-height: 32px;
+  }
+  .wb-studio .cFacets button b {
+    font-weight: 520;
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cFacets button:hover,
+  .wb-studio .cMore:hover,
+  .wb-studio .cSelect:hover,
+  .wb-studio .cMore:focus-within,
+  .wb-studio .cSelect:focus-within {
+    color: var(--ui-text);
+    background: var(--ui-hover);
+  }
+  .wb-studio .cFacets button[aria-pressed='true'],
+  .wb-studio .cDraft button.cStrong {
+    color: var(--ui-accent);
+    background: var(--wb-wash);
+  }
+  .wb-studio .cFacets button[aria-pressed='true'] b {
+    color: inherit;
+  }
+  .wb-studio .cMore,
+  .wb-studio .cSelect {
+    position: relative;
+    cursor: pointer;
+  }
+  .wb-studio .cMore:focus-within,
+  .wb-studio .cSelect:focus-within,
+  .wb-studio .cSearch:focus-within {
+    box-shadow: inset 0 0 0 1px var(--wb-ring);
+  }
+  .wb-studio .cMore select,
+  .wb-studio .cSelect select {
+    appearance: auto;
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .wb-studio .cMore option,
+  .wb-studio .cSelect option {
+    color: var(--ui-text);
+    background: var(--ui-surface);
+  }
+  .wb-studio .cMode {
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--ui-track);
+    flex-shrink: 0;
+  }
+  .wb-studio .cMode button {
+    gap: 6px;
+    color: var(--ui-text-3);
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  .wb-studio .cMode button[aria-pressed='true'] {
+    background: var(--ui-raised);
+    color: var(--ui-text);
+    box-shadow: 0 1px 3px #0002;
+  }
+  .wb-studio .cMode svg {
+    width: 14px;
+    height: 14px;
   }
   .wb-studio .cAnswerStrip {
-    padding: 9px 14px;
-    gap: 6px 15px;
+    gap: 18px;
+    background: color-mix(in srgb, var(--wb-purple) 5%, var(--ui-surface));
+    padding: 10px var(--cx);
+    border-bottom: 1px solid color-mix(in srgb, var(--wb-purple) 16%, var(--ui-line));
   }
-  .wb-studio .cAnswerStrip .cRug,
-  .wb-studio .cAnswerStrip .cCursor {
+  .wb-studio .cAnswerStrip strong {
+    display: block;
+    font-weight: 550;
+    font-size: 13.5px;
+    letter-spacing: -0.015em;
+  }
+  .wb-studio .cAnswerStrip small {
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cAnswerBtns {
+    gap: 7px;
+  }
+  .wb-studio .cAnswerBtns button {
+    gap: 6px;
+    border-radius: 8px;
+    min-height: 34px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-line);
+    font-size: 12px;
+    font-weight: 565;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+  .wb-studio .cAnswerBtns button > span {
+    color: var(--wb-purple);
+    font-size: 11px;
+  }
+  .wb-studio .cAnswerBtns button[aria-pressed='true'],
+  .wb-studio .cAnswerBtns button:hover {
+    border-color: color-mix(in srgb, var(--wb-purple) 60%, transparent);
+    background: color-mix(in srgb, var(--wb-purple) 8%, var(--ui-surface));
+  }
+  .wb-studio .cRug {
+    flex: 1;
+    display: flex;
+    gap: 0;
+    justify-content: flex-end;
+    align-items: stretch;
+    height: 35px;
+    min-width: 0;
+  }
+  .wb-studio .cRug button {
+    flex: 1;
+    max-width: 48px;
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    min-width: 0;
+  }
+  .wb-studio .cRug i {
+    width: 85%;
+    max-width: 30px;
+    min-width: 1px;
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--wb-purple) 35%, transparent);
+    transition: background-color var(--ease);
+  }
+  .wb-studio .cRug button[data-mid='true'] i {
+    background: color-mix(in srgb, var(--wb-purple) 90%, transparent);
+  }
+  .wb-studio .cRug button[aria-pressed='true'] i,
+  .wb-studio .cRug button:hover i {
+    background: var(--wb-purple);
+    box-shadow: 0 0 0 1.5px var(--wb-purple);
+  }
+  /* Hundreds of answers as one drawing: the marks lie over it, the name of the answer under the pointer above it. */
+  .wb-studio .cRugLine {
+    position: relative;
+    cursor: pointer;
+  }
+  .wb-studio .cRugLine > svg {
+    width: 100%;
+    height: 100%;
+    fill: color-mix(in srgb, var(--wb-purple) 35%, transparent);
+  }
+  .wb-studio .cRugLine > i {
+    position: absolute;
+    bottom: 0;
+    background: color-mix(in srgb, var(--wb-purple) 90%, transparent);
+    pointer-events: none;
+  }
+  .wb-studio .cRugLine > i[data-on] {
+    background: var(--wb-purple);
+    box-shadow: 0 0 0 1.5px var(--wb-purple);
+  }
+  .wb-studio .cRugLine > span {
+    position: absolute;
+    bottom: calc(100% + 5px);
+    z-index: 4;
+    padding: 3px 8px;
+    border: 1px solid var(--wb-border);
+    border-radius: 7px;
+    background: var(--ui-raised);
+    box-shadow: 0 4px 14px #0002;
+    color: var(--ui-text);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .wb-studio .cCursor {
+    color: var(--wb-purple);
+    opacity: 0.7;
+    margin-inline-start: -10px;
+  }
+  /* One list can show conversations or interleaved messages. */
+  .wb-studio .cLayout {
+    display: grid;
+    grid-template-columns: var(--lt) minmax(0, 1fr);
+    height: clamp(470px, calc(100dvh - 185px), 785px);
+    min-height: 0;
+  }
+  .wb-studio .cScope:has(.cKPIs) ~ .cLayout {
+    height: clamp(435px, calc(100dvh - 302px), 740px);
+  }
+  .wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
+    height: clamp(400px, calc(100dvh - 368px), 700px);
+  }
+  .wb-studio .cRoster,
+  .wb-studio .cDialog {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .wb-studio .cRoster {
+    border-right: 1px solid var(--ui-line);
+    background: var(--ui-surface);
+  }
+  .wb-studio .cThreadList,
+  .wb-studio .cMessages {
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--wb-border) transparent;
+  }
+  /* Where the desk ends the page the wheel stays inside it; with cards below, a list at its end lets the page go on. */
+  .wb-studio .dStudio:last-child :is(.cThreadList, .cMessages) {
+    overscroll-behavior: contain;
+  }
+  .wb-studio .cRosterTools,
+  .wb-studio .cSearch,
+  .wb-studio .cSelect,
+  .wb-studio .cListContext,
+  .wb-studio .cListRow,
+  .wb-studio .cDisc,
+  .wb-studio .cListText > span,
+  .wb-studio .cListText small,
+  .wb-studio .cListText small span,
+  .wb-studio .cDialogHead,
+  .wb-studio .cThreadTitle,
+  .wb-studio .cDialogActions,
+  .wb-studio .cThreadStatus,
+  .wb-studio .cThreadFooter,
+  .wb-studio .cDraft > div,
+  .wb-studio .cMemo {
+    display: flex;
+    align-items: center;
+  }
+  .wb-studio .cRosterTools {
+    gap: 7px;
+    padding: 13px 15px 6px;
+  }
+  .wb-studio .cSearch,
+  .wb-studio .cSelect {
+    height: 33px;
+    padding: 0 10px;
+    gap: 7px;
+    background: var(--tray);
+    border: 1px solid var(--ui-line);
+    color: var(--ui-text-3);
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .wb-studio .cSearch {
+    flex: 1;
+    min-width: 0;
+    cursor: text;
+  }
+  .wb-studio .cSearch input {
+    border: none;
+    background: none;
+    width: 100%;
+    min-width: 0;
+    outline: none !important;
+    box-shadow: none;
+    padding: 0;
+    color: var(--ui-text);
+    font-size: 12px;
+  }
+  .wb-studio .cSearch input::placeholder {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cSearch button {
+    padding: 2px;
+    display: inline-flex;
+  }
+  .wb-studio .cSearch kbd {
+    font-family: inherit;
+    font-weight: 450;
+    font-size: 10px;
+    padding: 0 4px;
+    line-height: 16px;
+    border: 1px solid var(--ui-line);
+    border-radius: 4px;
+    box-shadow: none;
+    background: none;
+  }
+  .wb-studio .cSelect {
+    color: var(--ui-text-2);
+    flex: 0 0 auto;
+    max-width: 48%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wb-studio .cListContext {
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 480;
+    color: var(--ui-text-3);
+    gap: 8px;
+    min-height: 29px;
+    padding: 0 17px 5px;
+  }
+  .wb-studio .cListContext button {
+    min-height: 22px;
+    font-size: 11px;
+  }
+  .wb-studio .cListContext small {
+    font-size: 10.5px;
+    word-spacing: 3px;
+  }
+  .wb-studio .cListRow {
+    position: relative;
+    width: 100%;
+    gap: 11px;
+    text-align: left;
+    padding: 12px 15px;
+    align-items: flex-start;
+    border-block-start: 1px solid var(--ui-line-soft);
+    border-radius: 0;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cListRow:hover {
+    background: var(--tone);
+  }
+  .wb-studio .cListRow[aria-current='true'] {
+    background: color-mix(in srgb, var(--ui-accent) 8%, var(--ui-surface));
+  }
+  .wb-studio .cListRow[aria-current='true']::before {
+    content: '';
+    position: absolute;
+    inset: 10px auto 10px 0;
+    background: var(--ui-accent-fill);
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+  }
+  .wb-studio .cDisc {
+    justify-content: center;
+    flex: none;
+    width: 35px;
+    height: 35px;
+    color: var(--ui-good);
+    background: color-mix(in srgb, currentColor 10%, var(--ui-surface));
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 580;
+    letter-spacing: -0.02em;
+  }
+  .wb-studio .cDisc.ink {
+    color: var(--wb-purple);
+  }
+  .wb-studio .cDisc.peach {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cDisc.sky {
+    color: var(--wb-blue);
+  }
+  .wb-studio .cDisc.gold {
+    color: var(--ui-warn-text);
+  }
+  .wb-studio .cListText {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    line-height: 1.4;
+  }
+  .wb-studio .cListText > span {
+    gap: 6px;
+    min-width: 0;
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cListText > span b {
+    color: var(--ui-text);
+    font-size: 13px;
+    font-weight: 565;
+    flex-shrink: 0;
+  }
+  .wb-studio .cListText > span > span,
+  .wb-studio .cListText em,
+  .wb-studio .cMemo {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wb-studio .cListText em {
+    display: block;
+    color: var(--ui-text-2);
+    font-size: 12.5px;
+    unicode-bidi: plaintext;
+  }
+  .wb-studio .cListText em span {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cListText time {
+    margin-left: auto;
+    font-size: 11px;
+  }
+  .wb-studio .cListText small {
+    min-height: 15px;
+    gap: 9px;
+    color: var(--ui-text-3);
+    font-size: 11.5px;
+  }
+  .wb-studio .cListText small span {
+    gap: 4px;
+  }
+  .wb-studio .cListText small svg {
+    width: 12px;
+    height: 12px;
+  }
+  .wb-studio .cListText > span svg {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cFeedRow {
+    padding-top: 11px;
+    padding-bottom: 11px;
+    gap: 12px;
+  }
+  .wb-studio .cFeedTime {
+    display: grid;
+    width: 54px;
+    gap: 2px;
+    font-size: 11.5px;
+    color: var(--ui-text-2);
+    line-height: 19px;
+  }
+  .wb-studio .cFeedTime small {
+    font-size: 11px;
+    color: var(--ui-text-3);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .wb-studio .cCenterTime,
+  .wb-studio .cCenterTime small {
+    color: var(--wb-purple);
+    font-weight: 550;
+  }
+  .wb-studio .cNothing,
+  .wb-studio .cNoMessages {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 35px;
+    font-size: 13px;
+    gap: 8px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cNothing b,
+  .wb-studio .cNothing strong {
+    font-weight: 530;
+    font-size: 14px;
+    color: var(--ui-text);
+  }
+  .wb-studio .cNothing > svg {
+    margin-bottom: 5px;
+  }
+  .wb-studio .cNothing span {
+    max-width: 330px;
+    line-height: 1.55;
+  }
+  .wb-studio .cNoDialog,
+  .wb-studio .cDialog {
+    background: var(--tray);
+  }
+  .wb-studio .cDialogHead,
+  .wb-studio .cThreadStatus,
+  .wb-studio .cThreadFooter {
+    justify-content: space-between;
+    padding: 0 var(--cx);
+    gap: 12px;
+  }
+  .wb-studio .cDialogHead {
+    min-height: 52px;
+    background: var(--ui-surface);
+  }
+  .wb-studio .cThreadTitle {
+    gap: 10px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .wb-studio .cThreadTitle strong {
+    font-size: 15px;
+    font-weight: 610;
+    white-space: nowrap;
+    letter-spacing: -0.022em;
+  }
+  .wb-studio .cThreadTitle span {
+    font-size: 12px;
+    color: var(--ui-text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wb-studio .cDialogActions {
+    gap: 3px;
+    color: var(--ui-text-2);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .wb-studio .cDialogActions i {
+    height: 15px;
+    border-left: 1px solid var(--ui-line);
+    margin: 0 6px;
+  }
+  .wb-studio .cDialogActions span {
+    min-width: 38px;
+    text-align: center;
+  }
+  .wb-studio .cThreadStatus {
+    font-size: 12px;
+    color: var(--ui-text-3);
+    padding-bottom: 10px;
+    background: var(--ui-surface);
+    border-bottom: 1px solid var(--ui-line-soft);
+    min-height: 28px;
+  }
+  .wb-studio .cThreadStatus button {
+    min-height: 19px;
+    flex: none;
+  }
+  .wb-studio .cThreadFooter {
+    background: var(--ui-surface);
+    min-height: 38px;
+    border-top: 1px solid var(--ui-line-soft);
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cThreadFooter button {
+    font-size: 11.5px;
+    color: var(--ui-text-2);
+    font-weight: 470;
+  }
+  .wb-studio .cThreadFooter button:last-child {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cMobileBack {
     display: none;
   }
-  .wb-studio .cAnswerStrip .cAnswerBtns button {
-    font-size: 11.5px;
-    min-height: 30px;
+  .wb-studio .cDraft {
+    background: var(--ui-surface);
+    padding: 0 var(--cx) 10px;
   }
-  .wb-studio .cAnswerStrip > div:first-child {
+  .wb-studio .cDraft textarea {
+    display: block;
+    resize: vertical;
     width: 100%;
+    font-size: 13px;
+    border-radius: 9px;
+    color: var(--ui-text);
+    padding: 9px 10px;
+    border: 1px solid var(--wb-border);
+    background: var(--ui-track);
+  }
+  .wb-studio .cDraft > div {
+    margin-top: 5px;
+    gap: 9px;
+  }
+  .wb-studio .cDraft > div small {
+    font-size: 11.5px;
+    margin-right: auto;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cDraft button {
+    padding: 3px 8px;
+  }
+  .wb-studio .cMemo {
+    background: var(--wb-wash);
+    white-space: normal;
+    flex: none;
+    gap: 7px;
+    border-radius: 8px;
+    margin: 0 var(--cx) 8px;
+    color: var(--ui-accent);
+    font-size: 12px;
+    line-height: 1.45;
+    max-height: 47px;
+    overflow-wrap: anywhere;
+    padding: 7px 9px;
+  }
+  .wb-studio .cMessages {
+    --bubble-max: 78%;
+    padding: 20px clamp(18px, 2.1vw, 36px);
+    position: relative;
+    overflow-anchor: none;
+    container: transcript/inline-size;
+  }
+  .wb-studio .cBubble {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    margin: 0 0 15px;
+    gap: 7px;
+    position: relative;
+  }
+  .wb-studio .cBubble:last-child {
+    margin-bottom: 3px;
+  }
+  .wb-studio .cBubbleBody {
+    max-width: var(--bubble-max);
+    min-width: min(100%, 138px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .wb-studio .cOut,
+  .wb-studio .cOut .cBubbleBody {
+    align-items: flex-end;
+  }
+  .wb-studio .cMsgHead,
+  .wb-studio .cMsgHead span,
+  .wb-studio .cAt,
+  .wb-studio .cMarks,
+  .wb-studio .cMarks span,
+  .wb-studio .cWaitHead,
+  .wb-studio .cWaitHead span,
+  .wb-studio .cExamTools,
+  .wb-studio .cPayment,
+  .wb-studio .cGap,
+  .wb-studio .cDivider {
+    display: flex;
+    align-items: center;
+  }
+  .wb-studio .cMsgHead {
+    gap: 3px 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--ui-text-3);
+    min-height: 20px;
+    margin: 0 1px 5px;
+  }
+  .wb-studio .cMsgHead > b {
+    font-weight: 545;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cMsgHead span {
+    gap: 4px;
+  }
+  .wb-studio .cMsgHead .cAiTag {
+    color: var(--wb-purple);
+  }
+  .wb-studio .cAt {
+    gap: 2px;
+    padding: 0 1px;
+    font-size: 11px;
+  }
+  .wb-studio .cAt svg {
+    opacity: 0.55;
+  }
+  .wb-studio .cAt:hover,
+  .wb-studio .cAct .cAt {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cOut .cMsgHead {
+    justify-content: flex-end;
+  }
+  .wb-studio .cMsgHead svg,
+  .wb-studio .cMarks span svg,
+  .wb-studio .cExamTools svg,
+  .wb-studio .cInline svg {
+    width: 12px;
+    height: 12px;
+  }
+  .wb-studio .cReply {
+    font-size: 11.5px;
+    letter-spacing: -0.01em;
+    font-weight: 510;
+  }
+  .wb-studio .cSpeech {
+    position: relative;
+    max-width: 100%;
+    border-radius: 4px 14px 14px 14px;
+    border: 1px solid var(--wb-border);
+    padding: 10px 14px;
+    background: var(--ui-raised);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    cursor: pointer;
+    transition:
+      box-shadow var(--ease),
+      border-color var(--ease);
+  }
+  .wb-studio .cSpeech > span {
+    display: block;
+    unicode-bidi: plaintext;
+  }
+  .wb-studio .cSpeech em {
+    font-size: 12px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cOut .cSpeech {
+    background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-surface));
+    border-color: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-line));
+    border-radius: 14px 4px 14px 14px;
+  }
+  .wb-studio .cSpeech:hover {
+    border-color: var(--ui-text-3);
+  }
+  .wb-studio .cAct .cSpeech,
+  .wb-studio .cOut.cAct .cSpeech {
+    border-color: color-mix(in srgb, var(--ui-accent) 72%, var(--ui-line));
+    box-shadow: 0 0 0 3px var(--wb-wash);
+  }
+  .wb-studio .cMuted:not(.cAct) .cSpeech {
+    color: var(--ui-text-2);
+    background: var(--ui-surface);
+    border-style: dashed;
+  }
+  .wb-studio .cMuted:not(.cAct) .cMsgHead b {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cMarks {
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cMarks:not(:first-child) {
+    margin-top: 7px;
+  }
+  .wb-studio .cMarks span {
+    gap: 5px;
+    font-weight: 490;
+    border-radius: 6px;
+    padding: 4px 7px;
+    background: color-mix(in srgb, var(--ui-track) 70%, transparent);
+  }
+  .wb-studio .cExamine {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 486px);
+    margin-top: 2px;
+    border-radius: 11px;
+    border: 1px solid var(--ui-line);
+    background: var(--ui-surface);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cWaitBox,
+  .wb-studio .cProof {
+    padding: 10px 14px;
+  }
+  .wb-studio .cWaitHead {
+    flex-wrap: wrap;
+    gap: 5px 8px;
+  }
+  .wb-studio .cWaitHead > svg {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cWaitHead strong,
+  .wb-studio .cProof strong {
+    font-size: 12.5px;
+    color: var(--ui-text);
+    font-weight: 570;
+  }
+  .wb-studio .cWaitHead > span {
+    gap: 5px;
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cWaitHead button:not(:disabled) {
+    color: var(--ui-text-2);
+    text-decoration: underline;
+    text-decoration-color: var(--wb-border);
+    text-underline-offset: 3px;
+  }
+  .wb-studio .cWaitHead button:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+  .wb-studio .cWaitHead button:hover:not(:disabled) {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cWaitBox p {
+    margin: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .wb-studio .cWaitBox p b {
+    color: var(--ui-text);
+    font-weight: 570;
+  }
+  .wb-studio .cWaitBox .cInline {
+    padding: 0;
+    min-height: 23px;
+  }
+  .wb-studio .cProof {
+    display: grid;
+    gap: 4px;
+  }
+  .wb-studio .cProof small {
+    font-size: 11.5px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cWaitBox + .cProof {
+    border-top: 1px solid var(--ui-line);
+  }
+  .wb-studio .cExamTools {
+    justify-content: flex-end;
+    gap: 6px;
+    border-top: 1px solid var(--ui-line-soft);
+    padding: 3px 6px;
+    flex-wrap: wrap;
+  }
+  .wb-studio .cExamTools button {
+    font-size: 11.5px;
+    padding: 3px 7px;
+  }
+  .wb-studio .cExamTools button:last-child {
+    margin-left: auto;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cDivider,
+  .wb-studio .cGap,
+  .wb-studio .cPayment {
+    gap: 8px;
+    text-align: center;
+    justify-content: center;
+    margin: 15px 0;
+    color: var(--ui-text-3);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .wb-studio .cDivider:before,
+  .wb-studio .cDivider:after {
+    content: '';
+    height: 1px;
+    background: var(--ui-line);
+    flex: 1;
+  }
+  .wb-studio .cBoundary {
+    color: var(--ui-accent);
+  }
+  .wb-studio .cBoundary:before,
+  .wb-studio .cBoundary:after {
+    background: color-mix(in srgb, var(--ui-accent) 26%, transparent);
+  }
+  .wb-studio .cPayment,
+  .wb-studio .cGap {
+    margin: 16px auto;
+    flex-wrap: wrap;
+    background: color-mix(in srgb, var(--ui-good) 6%, var(--ui-surface));
+    padding: 8px 13px;
+    border-radius: 8px;
+  }
+  .wb-studio .cPayment svg,
+  .wb-studio .cPayment b {
+    color: var(--ui-good);
+    font-weight: 505;
+  }
+  .wb-studio .cGap {
+    background: var(--tone);
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cExpand {
+    padding: 0 9px;
+    margin: 5px auto;
+    display: flex;
+    color: var(--ui-text-3);
+    font-weight: 450;
+  }
+  .wb-studio .cExpand svg {
+    width: 14px;
+    height: 14px;
+  }
+  /* Compact, mobile and keyboard layouts */
+  @container review (max-width:1120px) {
+    .wb-studio .cFacets {
+      gap: 2px;
+    }
+    .wb-studio .cFacets button,
+    .wb-studio .cMore {
+      font-size: 12px;
+      padding: 5px 7px;
+      gap: 5px;
+    }
+    .wb-studio .cKPIs button {
+      padding-inline: 7px;
+    }
+    .wb-studio .cKPIs button > div {
+      gap: 1px 5px;
+    }
+    .wb-studio .cKPIs small {
+      font-size: 10.5px;
+    }
+    .wb-studio .cScopeTop {
+      gap: 12px;
+    }
+    .wb-studio .cScopeTools {
+      gap: 4px;
+    }
+    .wb-studio .cMode button {
+      padding: 6px 7px;
+    }
+    .wb-studio .cRosterTools {
+      padding-inline: 12px;
+    }
+    .wb-studio .cDialogActions {
+      gap: 1px;
+    }
+    .wb-studio .cThreadTitle {
+      gap: 7px;
+    }
+    .wb-studio .cListRow {
+      padding-inline: 13px;
+      gap: 9px;
+    }
+  }
+  @container review (max-width:980px) {
+    .wb-studio .cFacets {
+      overflow-x: auto;
+      flex-wrap: nowrap;
+      scrollbar-width: thin;
+      scrollbar-color: var(--wb-border) transparent;
+    }
+    .wb-studio .cFilters {
+      padding: 8px 12px;
+      gap: 10px;
+    }
+    .wb-studio .cFacets button,
+    .wb-studio .cMore {
+      flex: none;
+    }
+    .wb-studio .cMode {
+      margin-left: auto;
+    }
+    .wb-studio .cKPIs {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: stretch;
+    }
+    .wb-studio .cKPIs button {
+      align-content: start;
+    }
+    .wb-studio .cKPIs b {
+      font-size: 17px;
+    }
+    .wb-studio .cKPIs button > div span {
+      font-size: 11px;
+    }
+    .wb-studio .cKPIs button > span {
+      font-size: 11px;
+    }
+    .wb-studio .cAnswerStrip {
+      gap: 10px 14px;
+      flex-wrap: wrap;
+    }
+    .wb-studio .cRosterTools {
+      padding-inline: 10px;
+      gap: 6px;
+    }
+    .wb-studio .cSelect {
+      padding-inline: 7px;
+    }
+    .wb-studio .cLayout {
+      grid-template-columns: 280px minmax(0, 1fr);
+    }
+    .wb-studio .cMsgHead {
+      gap: 4px;
+    }
+    .wb-studio .cMessages {
+      --bubble-max: 92%;
+      padding-inline: 16px;
+    }
+    .wb-studio .cDraft > div small {
+      font-size: 10.5px;
+    }
+    .wb-studio .cDialogActions i {
+      display: none;
+    }
+    .wb-studio .cThreadTitle {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
+    }
+    .wb-studio .cThreadTitle span {
+      max-width: 100%;
+      font-size: 11px;
+    }
+    .wb-studio .cThreadFooter > span {
+      display: none;
+    }
+    .wb-studio .cRosterTools .cSearch kbd {
+      display: none;
+    }
+    .wb-studio .cScopeTop .cTextButton {
+      font-size: 11.5px;
+    }
+    .wb-studio .cThreadStatus {
+      font-size: 11.5px;
+      padding-top: 5px;
+    }
+    .wb-studio .cNav strong {
+      font-size: 15px;
+    }
+  }
+  @container review (max-width:770px) {
+    .wb-studio .cScopeTop {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px;
+    }
+    .wb-studio .cScopeTools {
+      justify-content: end;
+    }
+    .wb-studio .cScopeTop .cNav {
+      gap: 1px;
+    }
+    .wb-studio .cKPIs {
+      display: flex;
+      overflow: auto;
+      scrollbar-width: none;
+      scroll-snap-type: x proximity;
+      padding-inline: 9px;
+    }
+    .wb-studio .cKPIs button {
+      flex: 1 0 auto;
+      min-width: 126px;
+      padding: 7px 9px;
+      scroll-snap-align: start;
+    }
+    .wb-studio .cRug {
+      min-width: 120px;
+    }
+    .wb-studio .cNav strong {
+      font-size: 14px;
+    }
+    .wb-studio .cRosterTools {
+      padding: 11px;
+    }
+    .wb-studio .cKPIs .cQuiet {
+      font-size: 10.5px;
+    }
+    .wb-studio .cListText > span b,
+    .wb-studio .cListText em {
+      font-size: 13px;
+    }
+  }
+  @container transcript (max-width:480px) {
+    .wb-studio .cSpeech {
+      font-size: 13.5px;
+      padding: 9px 11px;
+    }
+    .wb-studio .cWaitHead > span {
+      width: 100%;
+      margin-left: 0;
+    }
+    .wb-studio .cWaitBox,
+    .wb-studio .cProof {
+      padding: 10px 12px;
+    }
+    .wb-studio .cMsgHead {
+      font-size: 11px;
+      gap: 4px 7px;
+    }
+    .wb-studio .cInline {
+      text-align: left;
+      line-height: 1.32;
+    }
+    .wb-studio .cWaitBox .cInline {
+      padding: 5px 0;
+    }
+    .wb-studio .cBubbleBody {
+      max-width: 95%;
+    }
+    .wb-studio .cExamTools {
+      gap: 2px;
+    }
+    .wb-studio .cExamTools button {
+      padding: 3px 6px;
+      font-size: 11px;
+    }
+  }
+  @media (min-width: 1450px) {
+    .wb-studio .cPlotHost .rTimeline {
+      --axis: 211px;
+    }
+    .wb-studio .cListRow {
+      padding: 14px 18px;
+      gap: 13px;
+    }
+    .wb-studio .cDialogHead {
+      min-height: 55px;
+    }
+    .wb-studio .cSpeech {
+      font-size: 14.5px;
+    }
+    .wb-studio .cKPIs button > div span {
+      font-size: 12px;
+    }
+    .wb-studio .cFacets {
+      gap: 6px;
+    }
+    .wb-studio .cFacets button {
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 1300px) {
+    .wb-studio .cPlotHost .rTimeline {
+      --axis: 176px;
+    }
+    .wb-studio .rTimeline .rAxis0 > em {
+      right: 7px;
+    }
+    .wb-studio .cWidth button {
+      min-width: 21px;
+    }
+    .wb-studio .rPlotWrap .rAxis0 > em {
+      display: none;
+    }
+    .wb-studio .cPlotHost .rSwitches {
+      gap: 11px;
+    }
+  }
+  @media (max-width: 1170px) and (min-width: 1041px), (max-width: 920px) {
+    .wb-studio .cPlotHost .rTimeline .cardhead {
+      flex-wrap: wrap;
+    }
+    .wb-studio .cPlotHost .rTimeline .rSwitches {
+      gap: 7px 11px;
+      flex-wrap: wrap;
+    }
+    .wb-studio .cPlotHost .rTimeline {
+      --axis: 160px;
+    }
+    .wb-studio .cPlotHost .rAxis > small {
+      font-size: 11px;
+    }
+  }
+  @media (max-width: 760px) {
+    .wb-studio .rReview .rTabs {
+      gap: 20px;
+    }
+    .wb-studio .cLayout,
+    .wb-studio .cScope:has(.cKPIs) ~ .cLayout,
+    .wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
+      display: flex;
+      height: clamp(440px, calc(100dvh - 247px), 680px);
+    }
+    .wb-studio .cScope:has(.cKPIs) ~ .cLayout,
+    .wb-studio .cScope:has(.cKPIs) ~ .cAnswerStrip ~ .cLayout {
+      height: clamp(420px, calc(100dvh - 354px), 680px);
+    }
+    .wb-studio .cDialog,
+    .wb-studio .cRoster {
+      flex: 1;
+      border: 0;
+    }
+    .wb-studio .cRosterTools {
+      gap: 8px;
+      padding: 12px 14px 6px;
+    }
+    .wb-studio .cRosterTools .cSearch,
+    .wb-studio .cRosterTools .cSelect {
+      height: 36px;
+    }
+    .wb-studio .cDesk.cReading .cRoster,
+    .wb-studio .cDesk:not(.cReading) .cDialog,
+    .wb-studio .cDesk .cNoDialog {
+      display: none;
+    }
+    .wb-studio .cMobileBack {
+      display: flex;
+    }
+    .wb-studio .cDialogHead {
+      padding: 5px 10px 0;
+      gap: 7px;
+    }
+    .wb-studio .cDialogHead .cThreadTitle {
+      margin-right: auto;
+    }
+    .wb-studio .cDialogHead .cIco {
+      width: 31px;
+      height: 34px;
+    }
+    .wb-studio .cThreadStatus {
+      padding-inline: 14px;
+    }
+    .wb-studio .cFilters {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      min-height: 52px;
+      padding-block: 6px;
+    }
+    .wb-studio .cFacets {
+      margin-inline-start: -3px;
+      scrollbar-width: none;
+    }
+    .wb-studio .cMode button {
+      font-size: 0;
+      gap: 0;
+      min-height: 28px;
+      padding: 6px 9px;
+    }
+    .wb-studio .cMode svg {
+      width: 16px;
+      height: 16px;
+    }
+    .wb-studio .cDesk .cMessages {
+      padding: 14px;
+      --bubble-max: 95%;
+    }
+    .wb-studio .cDialogActions span {
+      font-size: 11px;
+    }
+    .wb-studio .cThreadFooter {
+      padding-inline: 12px;
+    }
+    .wb-studio .cKPIs button {
+      min-width: 124px;
+    }
+    .wb-studio .cScope .cCompare {
+      font-size: 10.5px;
+      line-height: 1.35;
+      min-height: 29px;
+    }
+    .wb-studio .cAnswerStrip {
+      padding: 9px 14px;
+      gap: 6px 15px;
+    }
+    .wb-studio .cAnswerStrip .cRug,
+    .wb-studio .cAnswerStrip .cCursor {
+      display: none;
+    }
+    .wb-studio .cAnswerStrip .cAnswerBtns button {
+      font-size: 11.5px;
+      min-height: 30px;
+    }
+    .wb-studio .cAnswerStrip > div:first-child {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .wb-studio .cAnswerStrip strong {
+      font-size: 12px;
+    }
+    .wb-studio .cAnswerStrip small {
+      font-size: 11px;
+    }
+    .wb-studio .cSaleLine .detailLine {
+      min-width: 0;
+    }
+    .wb-studio .cDesk .cMemo {
+      margin-inline: 12px;
+    }
+    .wb-studio .cDesk .cIco,
+    .wb-studio .cDesk .cMode button {
+      touch-action: manipulation;
+    }
+  }
+  @media (max-width: 690px) {
+    .wb-studio .cPlotHost .rTimeline {
+      --axis: 0px;
+    }
+    .wb-studio .cPlotHost .rTimeline .rSwitches {
+      gap: 3px 9px;
+      justify-content: flex-start;
+    }
+    .wb-studio .cPlotHost .rSwitches button:last-child {
+      margin-left: auto;
+    }
+    .wb-studio .rTimeline .rTopLine .rGuide:after {
+      content: 'Выделите время для чтения чатов';
+    }
+    .wb-studio .rTimeline .rAxis0 small {
+      display: none;
+    }
+    .wb-studio .rTimeline .cWidth button {
+      min-width: 26px;
+      height: 22px;
+    }
+    .wb-studio .rTimeline .rAxis0 .cWidth {
+      margin-left: 4px;
+    }
+    .wb-studio .cPlotHost .rLandmarks {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .wb-studio .cPlotHost .rLandmarks button {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .wb-studio .cPlotHost .rTimeline .rAxis > small {
+      font-size: 10px;
+    }
+    .wb-studio .cNav .cIco {
+      min-width: 26px;
+      width: 26px;
+    }
+    .wb-studio .rReview .rTabs {
+      gap: 18px;
+    }
+    .wb-studio .rReview .rTabs button {
+      font-size: 13px;
+    }
+    .wb-studio .rReview .rTabs .cNum {
+      font-size: 10px;
+      margin-left: 4px;
+    }
+    .wb-studio .cScopeTools .cUnpick,
+    .wb-studio .cScopeTools .cTextButton {
+      font-size: 11px;
+      padding-inline: 5px;
+      gap: 3px;
+    }
+    .wb-studio .cScopeTools .cTextButton {
+      border: none;
+    }
+    .wb-studio .cScopeTop {
+      padding: 8px 12px;
+    }
+  }
+  @media (max-width: 470px) {
+    .wb-studio .cNav {
+      margin: 0;
+    }
+    .wb-studio .cNav button:first-child {
+      margin-right: 1px;
+    }
+    .wb-studio .cNav button:last-child {
+      margin-left: 1px;
+    }
+    .wb-studio .cNav strong {
+      font-size: 13px;
+      letter-spacing: -0.03em;
+    }
+    .wb-studio .cScopeTools {
+      gap: 2px;
+    }
+    .wb-studio .cScopeTools .cTextButton svg {
+      display: none;
+    }
+    .wb-studio .cScopeTools .cIco {
+      min-width: 22px;
+      width: 22px;
+    }
+    .wb-studio .cScopeTools .cUnpick,
+    .wb-studio .cScopeTools .cTextButton {
+      padding-inline: 2px;
+    }
+    .wb-studio .cScopeTop {
+      gap: 6px 2px;
+      padding-inline: 10px;
+    }
+    .wb-studio .cScope .cCompare {
+      padding-inline: 11px;
+    }
+    .wb-studio .cKPIs {
+      padding-inline: 5px;
+      gap: 2px;
+    }
+    .wb-studio .cScope .cKPIs button {
+      padding: 5px 7px;
+    }
+    .wb-studio .cKPIs button > div span {
+      font-size: 10px;
+    }
+    .wb-studio .cDialogActions span {
+      display: none;
+    }
+    .wb-studio .cDialogHead .cThreadTitle strong {
+      font-size: 14px;
+    }
+    .wb-studio .cThreadTitle span {
+      font-size: 10.5px;
+    }
+    .wb-studio .cDesk .cMessages {
+      padding-inline: 11px;
+    }
+    .wb-studio .cThreadFooter button {
+      font-size: 11px;
+    }
+    .wb-studio .cThreadStatus {
+      padding-bottom: 6px;
+    }
+    .wb-studio .cAnswerStrip > div:first-child small {
+      display: none;
+    }
+    .wb-studio .cAnswerStrip .cAnswerBtns {
+      gap: 5px;
+    }
+    .wb-studio .cAnswerStrip .cAnswerBtns button {
+      padding-inline: 6px;
+      gap: 5px;
+    }
+  }
+  @media (max-width: 374px) {
+    .wb-studio .cNav strong {
+      font-size: 12.5px;
+    }
+    .wb-studio .cScopeTools .cTextButton {
+      font-size: 10px;
+    }
+    .wb-studio .cScopeTop:has(.cUnpick) .cIco:not(.cNav .cIco) {
+      display: none;
+    }
+    .wb-studio .cAnswerStrip .cAnswerBtns button small {
+      display: none;
+    }
+    .wb-studio .cDesk .cMsgHead {
+      font-size: 10.5px;
+    }
+    .wb-studio .cDesk .cSpeech {
+      font-size: 13px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wb-studio .cDesk *,
+    .wb-studio .cPlotHost * {
+      transition: none !important;
+    }
+  }
+
+  .wb-studio .cSourceRow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 53px;
+    padding: 7px var(--cx);
+    border-bottom: 1px solid var(--ui-line-soft);
+    background: var(--ui-surface);
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--wb-border) transparent;
+  }
+  .wb-studio .cSourceRow > div {
+    display: grid;
+    align-content: center;
+    line-height: 1.42;
+    white-space: nowrap;
+    margin-right: 8px;
+  }
+  .wb-studio .cSourceRow > div b {
+    font-size: 12px;
+    font-weight: 560;
+  }
+  .wb-studio .cSourceRow > div small {
+    font-size: 11px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cSourceRow button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 480;
+    flex: 1 0 auto;
+    gap: 9px;
+    white-space: nowrap;
+    min-height: 35px;
+    border-radius: 8px;
+    margin: 0;
+    padding: 6px 10px;
+    color: var(--ui-text-2);
+    border: 1px solid var(--ui-line);
+    background: var(--tray);
+  }
+  .wb-studio .cSourceRow button:hover:not(:disabled),
+  .wb-studio .cSourceRow button[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--ui-accent) 50%, transparent);
+    background: var(--wb-wash);
+    color: var(--ui-accent);
+  }
+  .wb-studio .cSourceRow button:disabled {
+    opacity: 0.68;
+  }
+  .wb-studio .cSourceRow button > span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .wb-studio .cSourceRow button > span i {
+    height: 12px;
+    width: 3px;
+    background: var(--wb-purple);
+    border-radius: 8px;
+  }
+  .wb-studio .cSourceRow [data-part='first'] {
+    background: var(--ui-series-1);
+  }
+  .wb-studio .cSourceRow [data-part='more'] {
+    background: var(--wb-blue);
+  }
+  .wb-studio .cSourceRow [data-part='tail'] {
+    background: var(--ui-good);
+  }
+  .wb-studio .cSourceRow button b {
+    font-size: 13px;
+    font-weight: 560;
+    color: var(--ui-text);
+  }
+  .wb-studio .cSourceRow button small {
+    font-weight: 440;
+    font-size: 12px;
+    color: var(--ui-text-3);
+  }
+
+  .wb-studio .cScope:has(.cKPIs) ~ .cSourceRow ~ .cLayout {
+    height: clamp(410px, calc(100dvh - 355px), 700px);
+  }
+  @container review (max-width:980px) {
+    .wb-studio .cSourceRow {
+      padding-inline: 13px;
+      scrollbar-width: none;
+    }
+    .wb-studio .cSourceRow button {
+      padding-inline: 8px;
+      font-size: 11.5px;
+    }
+    .wb-studio .cSourceRow button {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+    }
+    .wb-studio .cSourceRow > div {
+      display: none;
+    }
+  }
+  @media (max-width: 760px) {
+    .wb-studio .cScope:has(.cKPIs) ~ .cSourceRow ~ .cLayout {
+      height: clamp(410px, calc(100dvh - 418px), 680px);
+    }
+  }
+
+  .wb-studio .cImage {
+    width: min(980px, 95vw);
+    max-height: 94dvh;
+    padding: 0;
+    border: 1px solid var(--wb-border);
+    border-radius: 16px;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    margin: auto;
+    box-shadow: 0 40px 90px #0006;
+  }
+  .wb-studio .cImage::backdrop {
+    background: #050508a8;
+    backdrop-filter: blur(5px);
+  }
+  .wb-studio .cImage > div {
+    padding: 18px 22px;
+  }
+  .wb-studio .cImage > div > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .wb-studio .cImage > div > div small {
+    font-size: 12px;
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cImage > div > svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    margin-block: 12px;
+  }
+  @media (max-width: 520px) {
+    .wb-studio .cImage > div {
+      padding: 15px;
+    }
+    .wb-studio .cScopeTools .cSave {
+      display: none;
+    }
+  }
+
+  .wb-studio .cNav .cClockTitle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 16px;
+    letter-spacing: -0.03em;
+    line-height: 1.45;
+    font-weight: 595;
+    color: var(--ui-text);
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 3px 4px;
+    transition: background-color 0.15s;
+  }
+  .wb-studio .cNav .cClockTitle svg {
+    color: var(--ui-text-3);
+  }
+  .wb-studio .cNav .cClockTitle:hover {
+    background: var(--ui-hover);
+    color: var(--ui-accent);
+  }
+  .wb-studio .cNav .cEditor button {
+    margin: 0;
+  }
+  .wb-studio .cEditor {
+    margin: auto;
+    color: var(--ui-text);
+    background: var(--ui-surface);
+    border-radius: 17px;
+    border: 1px solid var(--wb-border);
+    padding: 0;
+    width: min(410px, 94vw);
+    max-height: 92dvh;
+    box-shadow: 0 12px 50px #0005;
+    font-size: 14px;
+    white-space: normal;
+  }
+  .wb-studio .cEditor::backdrop {
+    background: #07070ac0;
+    backdrop-filter: blur(4px);
+  }
+  .wb-studio .cEditor > div {
+    padding: 21px;
+  }
+  .wb-studio .cEditor :is(header, footer, .cClockInput, .cPresets) {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
   }
-  .wb-studio .cAnswerStrip strong {
+  .wb-studio .cEditor p {
+    font-size: 12px;
+    color: var(--ui-text-3);
+    margin: 7px 0 17px;
+  }
+  .wb-studio .cEditor .cClockInput label {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+    flex: 1;
+    color: var(--ui-text-2);
     font-size: 12px;
   }
-  .wb-studio .cAnswerStrip small {
-    font-size: 11px;
-  }
-  .wb-studio .cSaleLine .detailLine {
+  .wb-studio .cClockInput input {
+    width: 100%;
     min-width: 0;
+    display: block;
+    padding: 9px 10px;
+    background: var(--ui-track);
+    color: var(--ui-text);
+    font-size: 18px;
+    border: 1px solid var(--ui-line);
+    border-radius: 9px;
   }
-  .wb-studio .cDesk .cMemo {
-    margin-inline: 12px;
-  }
-  .wb-studio .cDesk .cIco,
-  .wb-studio .cDesk .cMode button {
-    touch-action: manipulation;
-  }
-}
-@media (max-width: 690px) {
-  .wb-studio .cPlotHost .rTimeline {
-    --axis: 0px;
-  }
-  .wb-studio .cPlotHost .rTimeline .rSwitches {
-    gap: 3px 9px;
-    justify-content: flex-start;
-  }
-  .wb-studio .cPlotHost .rSwitches button:last-child {
-    margin-left: auto;
-  }
-  .wb-studio .rTimeline .rTopLine .rGuide:after {
-    content: 'Выделите время для чтения чатов';
-  }
-  .wb-studio .rTimeline .rAxis0 small {
-    display: none;
-  }
-  .wb-studio .rTimeline .cWidth button {
-    min-width: 26px;
-    height: 22px;
-  }
-  .wb-studio .rTimeline .rAxis0 .cWidth {
-    margin-left: 4px;
-  }
-  .wb-studio .cPlotHost .rLandmarks {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .wb-studio .cPlotHost .rLandmarks button {
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .wb-studio .cPlotHost .rTimeline .rAxis > small {
-    font-size: 10px;
-  }
-  .wb-studio .cNav .cIco {
-    min-width: 26px;
-    width: 26px;
-  }
-  .wb-studio .rReview .rTabs {
-    gap: 18px;
-  }
-  .wb-studio .rReview .rTabs button {
-    font-size: 13px;
-  }
-  .wb-studio .rReview .rTabs .cNum {
-    font-size: 10px;
-    margin-left: 4px;
-  }
-  .wb-studio .cScopeTools .cUnpick,
-  .wb-studio .cScopeTools .cTextButton {
-    font-size: 11px;
-    padding-inline: 5px;
-    gap: 3px;
-  }
-  .wb-studio .cScopeTools .cTextButton {
-    border: none;
-  }
-  .wb-studio .cScopeTop {
-    padding: 8px 12px;
-  }
-}
-@media (max-width: 470px) {
-  .wb-studio .cNav {
-    margin: 0;
-  }
-  .wb-studio .cNav button:first-child {
-    margin-right: 1px;
-  }
-  .wb-studio .cNav button:last-child {
-    margin-left: 1px;
-  }
-  .wb-studio .cNav strong {
-    font-size: 13px;
-    letter-spacing: -0.03em;
-  }
-  .wb-studio .cScopeTools {
-    gap: 2px;
-  }
-  .wb-studio .cScopeTools .cTextButton svg {
-    display: none;
-  }
-  .wb-studio .cScopeTools .cIco {
-    min-width: 22px;
-    width: 22px;
-  }
-  .wb-studio .cScopeTools .cUnpick,
-  .wb-studio .cScopeTools .cTextButton {
-    padding-inline: 2px;
-  }
-  .wb-studio .cScopeTop {
-    gap: 6px 2px;
-    padding-inline: 10px;
-  }
-  .wb-studio .cScope .cCompare {
-    padding-inline: 11px;
-  }
-  .wb-studio .cKPIs {
-    padding-inline: 5px;
-    gap: 2px;
-  }
-  .wb-studio .cScope .cKPIs button {
-    padding: 5px 7px;
-  }
-  .wb-studio .cKPIs button > div span {
-    font-size: 10px;
-  }
-  .wb-studio .cDialogActions span {
-    display: none;
-  }
-  .wb-studio .cDialogHead .cThreadTitle strong {
-    font-size: 14px;
-  }
-  .wb-studio .cThreadTitle span {
-    font-size: 10.5px;
-  }
-  .wb-studio .cDesk .cMessages {
-    padding-inline: 11px;
-  }
-  .wb-studio .cThreadFooter button {
-    font-size: 11px;
-  }
-  .wb-studio .cThreadStatus {
-    padding-bottom: 6px;
-  }
-  .wb-studio .cAnswerStrip > div:first-child small {
-    display: none;
-  }
-  .wb-studio .cAnswerStrip .cAnswerBtns {
-    gap: 5px;
-  }
-  .wb-studio .cAnswerStrip .cAnswerBtns button {
-    padding-inline: 6px;
-    gap: 5px;
-  }
-}
-@media (max-width: 374px) {
-  .wb-studio .cNav strong {
-    font-size: 12.5px;
-  }
-  .wb-studio .cScopeTools .cTextButton {
-    font-size: 10px;
-  }
-  .wb-studio .cScopeTop:has(.cUnpick) .cIco:not(.cNav .cIco) {
-    display: none;
-  }
-  .wb-studio .cAnswerStrip .cAnswerBtns button small {
-    display: none;
-  }
-  .wb-studio .cDesk .cMsgHead {
-    font-size: 10.5px;
-  }
-  .wb-studio .cDesk .cSpeech {
-    font-size: 13px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wb-studio .cDesk *,
-  .wb-studio .cPlotHost * {
-    transition: none !important;
-  }
-}
-
-.wb-studio .cSourceRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 53px;
-  padding: 7px var(--cx);
-  border-bottom: 1px solid var(--soft);
-  background: var(--card);
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-.wb-studio .cSourceRow > div {
-  display: grid;
-  align-content: center;
-  line-height: 1.42;
-  white-space: nowrap;
-  margin-right: 8px;
-}
-.wb-studio .cSourceRow > div b {
-  font-size: 12px;
-  font-weight: 560;
-}
-.wb-studio .cSourceRow > div small {
-  font-size: 11px;
-  color: var(--muted);
-}
-.wb-studio .cSourceRow button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 480;
-  flex: 1 0 auto;
-  gap: 9px;
-  white-space: nowrap;
-  min-height: 35px;
-  border-radius: 8px;
-  margin: 0;
-  padding: 6px 10px;
-  color: var(--secondary);
-  border: 1px solid var(--line);
-  background: var(--tray);
-}
-.wb-studio .cSourceRow button:hover:not(:disabled),
-.wb-studio .cSourceRow button[aria-pressed='true'] {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: var(--wash);
-  color: var(--accent);
-}
-.wb-studio .cSourceRow button:disabled {
-  opacity: 0.68;
-}
-.wb-studio .cSourceRow button > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.wb-studio .cSourceRow button > span i {
-  height: 12px;
-  width: 3px;
-  background: var(--purple);
-  border-radius: 8px;
-}
-.wb-studio .cSourceRow [data-part='first'] {
-  background: var(--plot);
-}
-.wb-studio .cSourceRow [data-part='more'] {
-  background: var(--blue);
-}
-.wb-studio .cSourceRow [data-part='tail'] {
-  background: var(--mint);
-}
-.wb-studio .cSourceRow button b {
-  font-size: 13px;
-  font-weight: 560;
-  color: var(--text);
-}
-.wb-studio .cSourceRow button small {
-  font-weight: 440;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.wb-studio .cScope:has(.cKPIs) ~ .cSourceRow ~ .cLayout {
-  height: clamp(410px, calc(100dvh - 355px), 700px);
-}
-@container review (max-width:980px) {
-  .wb-studio .cSourceRow {
-    padding-inline: 13px;
-    scrollbar-width: none;
-  }
-  .wb-studio .cSourceRow button {
-    padding-inline: 8px;
-    font-size: 11.5px;
-  }
-  .wb-studio .cSourceRow button {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-  .wb-studio .cSourceRow > div {
-    display: none;
-  }
-}
-@media (max-width: 760px) {
-  .wb-studio .cScope:has(.cKPIs) ~ .cSourceRow ~ .cLayout {
-    height: clamp(410px, calc(100dvh - 418px), 680px);
-  }
-}
-
-.wb-studio .cImage {
-  width: min(980px, 95vw);
-  max-height: 94dvh;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card);
-  color: var(--text);
-  margin: auto;
-  box-shadow: 0 40px 90px #0006;
-}
-.wb-studio .cImage::backdrop {
-  background: #050508a8;
-  backdrop-filter: blur(5px);
-}
-.wb-studio .cImage > div {
-  padding: 18px 22px;
-}
-.wb-studio .cImage > div > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.wb-studio .cImage > div > div small {
-  font-size: 12px;
-  color: var(--muted);
-}
-.wb-studio .cImage > div > svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 10px;
-  margin-block: 12px;
-}
-@media (max-width: 520px) {
-  .wb-studio .cImage > div {
-    padding: 15px;
-  }
-  .wb-studio .cScopeTools .cSave {
-    display: none;
-  }
-}
-
-.wb-studio .cNav .cClockTitle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 16px;
-  letter-spacing: -0.03em;
-  line-height: 1.45;
-  font-weight: 595;
-  color: var(--text);
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  padding: 3px 4px;
-  transition: background-color 0.15s;
-}
-.wb-studio .cNav .cClockTitle svg {
-  color: var(--muted);
-}
-.wb-studio .cNav .cClockTitle:hover {
-  background: var(--hover);
-  color: var(--accent);
-}
-.wb-studio .cNav .cEditor button {
-  margin: 0;
-}
-.wb-studio .cEditor {
-  margin: auto;
-  color: var(--text);
-  background: var(--card);
-  border-radius: 17px;
-  border: 1px solid var(--border);
-  padding: 0;
-  width: min(410px, 94vw);
-  max-height: 92dvh;
-  box-shadow: 0 12px 50px #0005;
-  font-size: 14px;
-  white-space: normal;
-}
-.wb-studio .cEditor::backdrop {
-  background: #07070ac0;
-  backdrop-filter: blur(4px);
-}
-.wb-studio .cEditor > div {
-  padding: 21px;
-}
-.wb-studio .cEditor :is(header, footer, .cClockInput, .cPresets) {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-.wb-studio .cEditor p {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 7px 0 17px;
-}
-.wb-studio .cEditor .cClockInput label {
-  display: grid;
-  min-width: 0;
-  gap: 6px;
-  flex: 1;
-  color: var(--secondary);
-  font-size: 12px;
-}
-.wb-studio .cClockInput input {
-  width: 100%;
-  min-width: 0;
-  display: block;
-  padding: 9px 10px;
-  background: var(--inset);
-  color: var(--text);
-  font-size: 18px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-.wb-studio .cEditor .cPresets {
-  margin: 12px 0 8px;
-  gap: 6px;
-}
-.wb-studio .cEditor .cPresets button {
-  font-size: 12px;
-  border-radius: 8px;
-  flex: 1;
-  padding: 6px 0;
-  text-align: center;
-  border: 1px solid var(--line);
-}
-.wb-studio .cEditor .cPresets button:hover,
-.wb-studio .cEditor .cPresets button[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--wash);
-  border-color: transparent;
-}
-.wb-studio .cEditor footer {
-  margin-top: 22px;
-}
-.wb-studio .cEditor footer .btn.primary {
-  background: var(--fill);
-  color: var(--on-fill);
-  border: none;
-}
-.wb-studio .cEditor footer .btn.primary:hover {
-  filter: brightness(0.96);
-}
-.wb-studio .cNav dialog .cIco {
-  background: transparent;
-  border: none;
-}
-.wb-studio .cNav:has(.cClockTitle) > .cIco:last-child {
-  margin-left: 2px;
-}
-.wb-studio .cNav .cIco:first-child {
-  margin-right: 2px;
-}
-@media (max-width: 690px) {
-  .wb-studio .cNav .cClockTitle {
-    font-size: 14px;
-    gap: 3px;
-    padding-inline: 0;
-  }
-  .wb-studio .cEditor > div {
-    padding: 16px;
-  }
-}
-@media (max-width: 450px) {
-  .wb-studio .cNav .cClockTitle {
-    font-size: 12.5px;
-    gap: 0;
-  }
-  .wb-studio .cNav .cClockTitle svg {
-    width: 11px;
-  }
-  .wb-studio .cNav:has(.cClockTitle) > .cIco:last-child {
-    margin-left: 0;
-  }
-  .wb-studio .cNav .cIco:first-child {
-    margin-right: 0;
-  }
-}
-@media (max-width: 380px) {
   .wb-studio .cEditor .cPresets {
-    gap: 4px;
+    margin: 12px 0 8px;
+    gap: 6px;
   }
   .wb-studio .cEditor .cPresets button {
-    font-size: 11px;
-  }
-  .wb-studio .cNav .cClockTitle {
     font-size: 12px;
+    border-radius: 8px;
+    flex: 1;
+    padding: 6px 0;
+    text-align: center;
+    border: 1px solid var(--ui-line);
   }
-  .wb-studio .cNav .cClockTitle svg {
-    display: none;
+  .wb-studio .cEditor .cPresets button:hover,
+  .wb-studio .cEditor .cPresets button[aria-pressed='true'] {
+    color: var(--ui-accent);
+    background: var(--wb-wash);
+    border-color: transparent;
   }
-}
+  .wb-studio .cEditor footer {
+    margin-top: 22px;
+  }
+  .wb-studio .cEditor footer .btn.primary {
+    background: var(--ui-accent-fill);
+    color: var(--wb-on-accent);
+    border: none;
+  }
+  .wb-studio .cEditor footer .btn.primary:hover {
+    filter: brightness(0.96);
+  }
+  .wb-studio .cNav dialog .cIco {
+    background: transparent;
+    border: none;
+  }
+  .wb-studio .cNav:has(.cClockTitle) > .cIco:last-child {
+    margin-left: 2px;
+  }
+  .wb-studio .cNav .cIco:first-child {
+    margin-right: 2px;
+  }
+  @media (max-width: 690px) {
+    .wb-studio .cNav .cClockTitle {
+      font-size: 14px;
+      gap: 3px;
+      padding-inline: 0;
+    }
+    .wb-studio .cEditor > div {
+      padding: 16px;
+    }
+  }
+  @media (max-width: 450px) {
+    .wb-studio .cNav .cClockTitle {
+      font-size: 12.5px;
+      gap: 0;
+    }
+    .wb-studio .cNav .cClockTitle svg {
+      width: 11px;
+    }
+    .wb-studio .cNav:has(.cClockTitle) > .cIco:last-child {
+      margin-left: 0;
+    }
+    .wb-studio .cNav .cIco:first-child {
+      margin-right: 0;
+    }
+  }
+  @media (max-width: 380px) {
+    .wb-studio .cEditor .cPresets {
+      gap: 4px;
+    }
+    .wb-studio .cEditor .cPresets button {
+      font-size: 11px;
+    }
+    .wb-studio .cNav .cClockTitle {
+      font-size: 12px;
+    }
+    .wb-studio .cNav .cClockTitle svg {
+      display: none;
+    }
+  }
 
-.wb-studio .cParallel {
-  display: flex;
-  align-items: center;
-  gap: 14px 19px;
-  flex-wrap: wrap;
-  padding: 16px var(--cx);
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--purple) 4%, var(--card));
-}
-.wb-studio .cParallel .cReturn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 11px;
-  background: var(--raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--secondary);
-  font-size: 13px;
-  font-weight: 510;
-}
-.wb-studio .cParallel .cReturn:hover {
-  color: var(--accent);
-  box-shadow: 0 2px 6px #0001;
-}
-.wb-studio .cParallel div {
-  display: grid;
-  gap: 2px;
-}
-.wb-studio .cParallel b {
-  font-weight: 550;
-  color: var(--text);
-}
-.wb-studio .cParallel div small {
-  font-size: 12px;
-  color: var(--muted);
-}
-.wb-studio .cParallel > span {
-  font-size: 12.5px;
-  color: var(--secondary);
-}
-.wb-studio .cParallel .cTextButton {
-  margin-left: auto;
-}
-.wb-studio .cParallel + .cLayout {
-  height: clamp(450px, calc(100dvh - 149px), 802px);
-}
-@media (max-width: 760px) {
   .wb-studio .cParallel {
-    padding: 10px 12px;
-    gap: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 14px 19px;
+    flex-wrap: wrap;
+    padding: 16px var(--cx);
+    border-bottom: 1px solid var(--ui-line);
+    background: color-mix(in srgb, var(--wb-purple) 4%, var(--ui-surface));
   }
-  .wb-studio .cParallel > div {
-    order: 2;
-    width: 100%;
+  .wb-studio .cParallel .cReturn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 11px;
+    background: var(--ui-raised);
+    border: 1px solid var(--wb-border);
+    border-radius: 8px;
+    color: var(--ui-text-2);
+    font-size: 13px;
+    font-weight: 510;
+  }
+  .wb-studio .cParallel .cReturn:hover {
+    color: var(--ui-accent);
+    box-shadow: 0 2px 6px #0001;
+  }
+  .wb-studio .cParallel div {
+    display: grid;
+    gap: 2px;
+  }
+  .wb-studio .cParallel b {
+    font-weight: 550;
+    color: var(--ui-text);
+  }
+  .wb-studio .cParallel div small {
+    font-size: 12px;
+    color: var(--ui-text-3);
   }
   .wb-studio .cParallel > span {
-    order: 3;
+    font-size: 12.5px;
+    color: var(--ui-text-2);
+  }
+  .wb-studio .cParallel .cTextButton {
+    margin-left: auto;
   }
   .wb-studio .cParallel + .cLayout {
-    height: clamp(424px, calc(100dvh - 230px), 770px);
+    height: clamp(450px, calc(100dvh - 149px), 802px);
   }
-}
+  @media (max-width: 760px) {
+    .wb-studio .cParallel {
+      padding: 10px 12px;
+      gap: 8px 12px;
+    }
+    .wb-studio .cParallel > div {
+      order: 2;
+      width: 100%;
+    }
+    .wb-studio .cParallel > span {
+      order: 3;
+    }
+    .wb-studio .cParallel + .cLayout {
+      height: clamp(424px, calc(100dvh - 230px), 770px);
+    }
+  }
 
-.wb-studio .cCompareMain {
-  display: flex;
-  align-items: center;
-  gap: 4px 13px;
-  min-width: 0;
-  flex-wrap: wrap;
-  padding-block: 5px;
-  line-height: 1.45;
-  font-variant-numeric: tabular-nums;
-}
-.wb-studio .cCompare .cPrior:enabled {
-  color: var(--accent);
-  text-align: left;
-}
-.wb-studio .cCompare .cPrior:enabled:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.wb-studio .cCompare .cObservation {
-  color: var(--text);
-  font-weight: 510;
-}
-@container review (max-width:1070px) {
-  .wb-studio .cCompareMain:has(.cObservation) .cRangeMeta {
-    display: none;
+  .wb-studio .cCompareMain {
+    display: flex;
+    align-items: center;
+    gap: 4px 13px;
+    min-width: 0;
+    flex-wrap: wrap;
+    padding-block: 5px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
   }
-}
-@media (max-width: 760px) {
-  .wb-studio .cCompare .cCompareMain {
-    gap: 3px 8px;
-    padding-block: 7px;
+  .wb-studio .cCompare .cPrior:enabled {
+    color: var(--ui-accent);
+    text-align: left;
   }
-  .wb-studio .cCompare .cCompareMain button {
-    font-size: 11px;
+  .wb-studio .cCompare .cPrior:enabled:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
-  .wb-studio .cObservation {
-    width: 100%;
-    font-size: 11px;
+  .wb-studio .cCompare .cObservation {
+    color: var(--ui-text);
+    font-weight: 510;
   }
-}
+  @container review (max-width:1070px) {
+    .wb-studio .cCompareMain:has(.cObservation) .cRangeMeta {
+      display: none;
+    }
+  }
+  @media (max-width: 760px) {
+    .wb-studio .cCompare .cCompareMain {
+      gap: 3px 8px;
+      padding-block: 7px;
+    }
+    .wb-studio .cCompare .cCompareMain button {
+      font-size: 11px;
+    }
+    .wb-studio .cObservation {
+      width: 100%;
+      font-size: 11px;
+    }
+  }
 
-.wb-studio .rTimeline .rAxis1 > b {
-  white-space: nowrap;
-  font-size: clamp(16px, 1.56vw, 21px);
-}
-.wb-studio .cPlotHost .rTimeline .rAxis1 > b {
-  letter-spacing: -0.037em;
-}
-@media (max-width: 560px) {
+  .wb-studio .rTimeline .rAxis1 > b {
+    white-space: nowrap;
+    font-size: clamp(16px, 1.56vw, 21px);
+  }
   .wb-studio .cPlotHost .rTimeline .rAxis1 > b {
-    font-size: clamp(12px, 3.8vw, 16px);
+    letter-spacing: -0.037em;
+  }
+  @media (max-width: 560px) {
+    .wb-studio .cPlotHost .rTimeline .rAxis1 > b {
+      font-size: clamp(12px, 3.8vw, 16px);
+    }
   }
 }

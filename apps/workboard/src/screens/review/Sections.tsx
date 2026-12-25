@@ -124,7 +124,7 @@ export function Overview({
         k="pace"
         now={pace}
         before={prev ? pulsePace(prev) : null}
-        ink="var(--plot)"
+        ink="var(--ui-series-1)"
         onClick={() => inspect("pace")}
       />
       <MetricCell
@@ -136,7 +136,7 @@ export function Overview({
         k="reply"
         now={t.replyMedianSeconds}
         before={u?.replyMedianSeconds ?? null}
-        ink="var(--purple)"
+        ink="var(--wb-purple)"
         onClick={() => inspect("median")}
       />
       <MetricCell
@@ -148,7 +148,7 @@ export function Overview({
         k="waiting"
         now={t.unanswered}
         before={u?.unanswered ?? null}
-        ink="var(--mint)"
+        ink="var(--ui-good)"
         onClick={() => inspect("unanswered")}
       />
       <MetricCell
@@ -159,7 +159,7 @@ export function Overview({
         k="hour"
         now={hourly(s)}
         before={prior ? hourly(prior) : null}
-        ink="var(--amber)"
+        ink="var(--ui-warn-text)"
         onClick={() => jump("sales")}
       />
     </div>

@@ -134,7 +134,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
             {/* A column a block, each as wide as its part of the day: together they are the whole of it. */}
             <div className="track" style={{ gridTemplateColumns: blocks(t, date).map((b) => `minmax(0,${b.to - b.from}fr)`).join(" ") }}>
               {!t.schedule || (t.noSchedule && !t.schedule.length) ? (
-                <button className="block rNoSchedule" onClick={() => setDetail(t)}>
+                <button className="shiftBlock rNoSchedule" onClick={() => setDetail(t)}>
                   Нет графика
                 </button>
               ) : (
@@ -158,7 +158,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
                         else setDetail(t);
                       }}
                       className={
-                        "block " +
+                        "shiftBlock " +
                         (miss ? "rMissing" : past ? "past" : !name ? "gapSlot" : working ? "working" : "future") +
                         (b.to - b.from <= 135 ? " narrow" : "")
                       }
@@ -299,7 +299,7 @@ function Overview({
                 <ChevronRight size={15} />
               </div>
               <div>
-                {row?.paceSeries && <Spark values={row.paceSeries} ink="var(--plot)" />}
+                {row?.paceSeries && <Spark values={row.paceSeries} ink="var(--ui-series-1)" />}
                 <span>
                   <b>{row?.pace != null ? fmt(row.pace, 1) : "—"}</b>
                   <small>ср. за 10 мин</small>
@@ -483,7 +483,7 @@ function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, Jour
                 {formatTimeOfDay(x.startedAt)}–{formatTimeOfDay(x.endedAt)} · {formatDuration(x.workedMinutes)} · {x.pages.join(", ")}
               </small>
             </span>
-            {s?.paceSeries && <Spark values={s.paceSeries} ink="var(--plot)" />}
+            {s?.paceSeries && <Spark values={s.paceSeries} ink="var(--ui-series-1)" />}
             {p && (
               <span className="rArrive">
                 <b>{secs(p.replyMedianSeconds)}</b>

@@ -1,43 +1,45 @@
-.wb-trend { margin-top: 27px; }
-.wb-plot { height: clamp(133px, 22cqw, 180px); margin: 0 24px 39px 54px; position: relative; font-size: 12px; color: var(--ui-text-3); }
-.wb-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; overflow: visible; }
-.wb-plot svg path { vector-effect: non-scaling-stroke; }
-.wb-plot-grid { position: absolute; width: 100%; border-top: 1px dashed var(--ui-line-soft); }
-.wb-plot-grid > span { position: absolute; right: calc(100% + 13px); transform: translateY(-50%); white-space: nowrap; }
-.wb-prior-line { stroke: var(--ui-text-3); opacity: .76; }
-.wb-mark {
-  width: 6px; height: 6px; background: var(--ui-accent); position: absolute; transform: translate(-50%,-50%);
-  border-radius: 50%; box-shadow: 0 0 0 2px var(--ui-surface);
-}
-.wb-mark-before { background: var(--ui-text-3); }
-.wb-mark[data-active=true] { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 6px var(--wb-wash); }
-.wb-plot-guide { position: absolute; height: 100%; border-left: 1px dashed var(--ui-accent-line); }
-.wb-pick { height: calc(100% + 34px); position: absolute; top: -8px; transform: translateX(-50%); color: var(--ui-text-3); }
-.wb-pick > span { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% - 17px); white-space: nowrap; }
-.wb-pick[data-edge=start] { transform: none; }
-.wb-pick[data-edge=end] { transform: translateX(-100%); }
-.wb-pick[data-edge=start] > span { left: 0; }
-.wb-pick[data-edge=end] > span { left: 100%; }
-.wb-pick:is(:hover,[aria-pressed=true]) { color: var(--ui-accent); }
-.wb-plot-tip {
-  pointer-events: none; position: absolute; bottom: 60%; transform: translateX(-50%); z-index: 1;
-  background: var(--ui-raised); color: var(--ui-text); border: 1px solid var(--ui-line); padding: 10px 12px;
-  border-radius: 11px; box-shadow: 0 4px 20px rgb(0 0 0 / 12%); white-space: nowrap; min-width: 154px;
-}
-.wb-plot-tip div { display: flex; justify-content: space-between; gap: 9px; font-size: 13px; }
-.wb-plot-tip div:first-child b { color: var(--ui-accent); }
-.wb-plot-tip span { color: var(--ui-text-3); font-size: 11px; }
-.wb-plot-empty { position: absolute; inset: 40% 0 auto; text-align: center; pointer-events: none; }
-.wb-legend, .wb-legend > * { display: flex; align-items: center; }
-.wb-legend { justify-content: center; flex-wrap: wrap; gap: 8px 21px; font-size: 12px; }
-.wb-legend > * { gap: 6px; color: var(--ui-text-2); }
-.wb-legend > span i { width: 16px; border-top: 2px solid var(--ui-accent); }
-.wb-legend button i { width: 16px; border-top: 2px dashed var(--ui-text-3); }
-.wb-legend button[aria-pressed=false] { opacity: .68; text-decoration: line-through; }
-.wb-legend button:hover { color: var(--ui-text); }
-@container (max-width: 505px) {
-  .wb-plot { font-size: 11px; margin-right: 16px; margin-left: 44px; }
-  .wb-plot-grid > span { right: calc(100% + 6px); }
-  .wb-legend { font-size: 11px; gap: 6px 12px; }
-  .wb-pick > span { font-size: 10px; }
+@layer components {
+  .wb-trend { margin-top: 27px; }
+  .wb-plot { height: clamp(133px, 22cqw, 180px); margin: 0 24px 39px 54px; position: relative; font-size: 12px; color: var(--ui-text-3); }
+  .wb-plot svg { width: 100%; height: 100%; position: absolute; inset: 0; overflow: visible; }
+  .wb-plot svg path { vector-effect: non-scaling-stroke; }
+  .wb-plot-grid { position: absolute; width: 100%; border-top: 1px dashed var(--ui-line-soft); }
+  .wb-plot-grid > span { position: absolute; right: calc(100% + 13px); transform: translateY(-50%); white-space: nowrap; }
+  .wb-prior-line { stroke: var(--ui-text-3); opacity: .76; }
+  .wb-mark {
+    width: 6px; height: 6px; background: var(--ui-accent); position: absolute; transform: translate(-50%,-50%);
+    border-radius: 50%; box-shadow: 0 0 0 2px var(--ui-surface);
+  }
+  .wb-mark-before { background: var(--ui-text-3); }
+  .wb-mark[data-active=true] { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--ui-surface), 0 0 0 6px var(--wb-wash); }
+  .wb-plot-guide { position: absolute; height: 100%; border-left: 1px dashed var(--ui-accent-line); }
+  .wb-pick { height: calc(100% + 34px); position: absolute; top: -8px; transform: translateX(-50%); color: var(--ui-text-3); }
+  .wb-pick > span { position: absolute; left: 50%; transform: translateX(-50%); top: calc(100% - 17px); white-space: nowrap; }
+  .wb-pick[data-edge=start] { transform: none; }
+  .wb-pick[data-edge=end] { transform: translateX(-100%); }
+  .wb-pick[data-edge=start] > span { left: 0; }
+  .wb-pick[data-edge=end] > span { left: 100%; }
+  .wb-pick:is(:hover,[aria-pressed=true]) { color: var(--ui-accent); }
+  .wb-plot-tip {
+    pointer-events: none; position: absolute; bottom: 60%; transform: translateX(-50%); z-index: 1;
+    background: var(--ui-raised); color: var(--ui-text); border: 1px solid var(--ui-line); padding: 10px 12px;
+    border-radius: 11px; box-shadow: 0 4px 20px rgb(0 0 0 / 12%); white-space: nowrap; min-width: 154px;
+  }
+  .wb-plot-tip div { display: flex; justify-content: space-between; gap: 9px; font-size: 13px; }
+  .wb-plot-tip div:first-child b { color: var(--ui-accent); }
+  .wb-plot-tip span { color: var(--ui-text-3); font-size: 11px; }
+  .wb-plot-empty { position: absolute; inset: 40% 0 auto; text-align: center; pointer-events: none; }
+  .wb-legend, .wb-legend > * { display: flex; align-items: center; }
+  .wb-legend { justify-content: center; flex-wrap: wrap; gap: 8px 21px; font-size: 12px; }
+  .wb-legend > * { gap: 6px; color: var(--ui-text-2); }
+  .wb-legend > span i { width: 16px; border-top: 2px solid var(--ui-accent); }
+  .wb-legend button i { width: 16px; border-top: 2px dashed var(--ui-text-3); }
+  .wb-legend button[aria-pressed=false] { opacity: .68; text-decoration: line-through; }
+  .wb-legend button:hover { color: var(--ui-text); }
+  @container (max-width: 505px) {
+    .wb-plot { font-size: 11px; margin-right: 16px; margin-left: 44px; }
+    .wb-plot-grid > span { right: calc(100% + 6px); }
+    .wb-legend { font-size: 11px; gap: 6px 12px; }
+    .wb-pick > span { font-size: 10px; }
+  }
 }

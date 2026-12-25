@@ -1,121 +1,123 @@
-.today-balance {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 287px), 1fr));
-  gap: 16px;
-  container-type: inline-size;
-  font-variant-numeric: tabular-nums;
-}
-.today-pay, .today-share {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: space-evenly;
-}
-.today-pay + .today-share {
-  padding-top: 15px;
-  border-top: 1px solid var(--ui-line);
-}
-.today-balance__head, .today-balance__head :is(a, button), .today-balance__line, .today-splits__line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-.today-balance__head .today-card__title { align-items: center; }
-.today-pay .today-card__title svg, .today-pay .today-balance__pair > :first-child dd { color: var(--ui-good); }
-.today-pay + .today-share .today-card__title { font-size: 15px; }
-.today-balance__head :is(a, button), .today-balance__retry {
-  gap: 3px;
-  cursor: pointer;
-  color: var(--ui-text-2);
-  font-weight: 500;
-  font-size: 13px;
-  line-height: 24px;
-  text-decoration: none;
-}
-.today-balance__head :is(a, button):hover, .today-balance__retry { color: var(--ui-accent); }
-.today-balance__pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 11px 0 0;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--ui-text-2);
-  align-items: end;
-}
-.today-balance__pair dd {
-  margin: 2px 0 0;
-  color: var(--ui-text);
-  font-size: clamp(20px, 7.7cqw, 26px);
-  font-weight: 610;
-  letter-spacing: -.035em;
-  line-height: 1.28;
-}
-.today-pay + .today-share .today-balance__pair { margin-top: 6px; }
-.today-pay + .today-share dd { font-size: clamp(17px, 6.4cqw, 21px); }
-.today-share progress {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  height: 5px;
-  border-radius: 6px;
-  border: 0;
-  appearance: none;
-  background: var(--wb-track);
-  overflow: hidden;
-}
-.today-share progress::-webkit-progress-bar { background: var(--wb-track); }
-.today-share progress::-webkit-progress-value { background: var(--wb-plot-good); border-radius: 6px; }
-.today-share progress::-moz-progress-bar { background: var(--wb-plot-good); border-radius: 6px; }
-.today-balance small, .today-splits small {
-  font-size: 13px;
-  color: var(--ui-text-2);
-  line-height: 1.4;
-  font-weight: 400;
-}
-.today-balance small { margin-top: 8px; }
-.today-balance__earnings {
-  margin-top: 9px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--ui-text);
-}
-.today-balance__earnings .ui-money { color: var(--ui-good); font-size: 17px; }
-.today-balance__earnings + small:not(.today-balance__line) { margin-top: 2px; }
-.today-splits small { display: block; }
-.today-balance .today-balance__warn { color: var(--ui-warn-text); }
-.today-splits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; }
-.today-splits p { margin: 0; color: var(--ui-text-2); }
-.today-splits table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-.today-splits th, .today-splits td { text-align: right; padding: 10px 0 10px 10px; }
-.today-splits th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
-.today-splits th { font-weight: 550; }
-.today-splits__with-pay td:last-child { color: var(--ui-good); font-weight: 600; }
-.today-splits thead { font-size: 13px; color: var(--ui-text-2); }
-.today-splits tfoot { font-weight: 600; }
-.today-splits tbody tr, .today-splits tfoot { border-top: 1px solid var(--ui-line); }
-@container (min-width: 590px) {
-  .today-pay, .today-share { align-content: start; }
-  .today-pay + .today-share { border: none; border-left: 1px solid var(--ui-line); padding: 0 0 0 18px; }
-  .today-pay + .today-share .today-card__title { font-size: 18px; }
-  .today-pay + .today-share .today-balance__pair { margin-top: 11px; }
-  .today-pay + .today-share dd { font-size: 23px; }
-}
-@container (max-width: 300px) {
-  .today-balance__pair, .today-balance small { font-size: 12px; }
-}
-@media (max-width: 510px) {
-  .today-splits thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
+@layer components {
+  .today-balance {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 287px), 1fr));
+    gap: 16px;
+    container-type: inline-size;
+    font-variant-numeric: tabular-nums;
+  }
+  .today-pay, .today-share {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: space-evenly;
+  }
+  .today-pay + .today-share {
+    padding-top: 15px;
+    border-top: 1px solid var(--ui-line);
+  }
+  .today-balance__head, .today-balance__head :is(a, button), .today-balance__line, .today-splits__line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .today-balance__head .today-card__title { align-items: center; }
+  .today-pay .today-card__title svg, .today-pay .today-balance__pair > :first-child dd { color: var(--ui-good); }
+  .today-pay + .today-share .today-card__title { font-size: 15px; }
+  .today-balance__head :is(a, button), .today-balance__retry {
+    gap: 3px;
+    cursor: pointer;
+    color: var(--ui-text-2);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 24px;
+    text-decoration: none;
+  }
+  .today-balance__head :is(a, button):hover, .today-balance__retry { color: var(--ui-accent); }
+  .today-balance__pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 11px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ui-text-2);
+    align-items: end;
+  }
+  .today-balance__pair dd {
+    margin: 2px 0 0;
+    color: var(--ui-text);
+    font-size: clamp(20px, 7.7cqw, 26px);
+    font-weight: 610;
+    letter-spacing: -.035em;
+    line-height: 1.28;
+  }
+  .today-pay + .today-share .today-balance__pair { margin-top: 6px; }
+  .today-pay + .today-share dd { font-size: clamp(17px, 6.4cqw, 21px); }
+  .today-share progress {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    height: 5px;
+    border-radius: 6px;
+    border: 0;
+    appearance: none;
+    background: var(--wb-track);
     overflow: hidden;
   }
-  .today-splits :is(table, tbody, tfoot, th) { display: block; }
-  .today-splits tr { display: grid; gap: 5px; padding: 10px 0; }
-  .today-splits th, .today-splits td { padding: 0; }
-  .today-splits td { display: flex; justify-content: space-between; gap: 6px; }
-  .today-splits td::before { content: attr(data-label); font-weight: 400; color: var(--ui-text-2); }
+  .today-share progress::-webkit-progress-bar { background: var(--wb-track); }
+  .today-share progress::-webkit-progress-value { background: var(--wb-plot-good); border-radius: 6px; }
+  .today-share progress::-moz-progress-bar { background: var(--wb-plot-good); border-radius: 6px; }
+  .today-balance small, .today-splits small {
+    font-size: 13px;
+    color: var(--ui-text-2);
+    line-height: 1.4;
+    font-weight: 400;
+  }
+  .today-balance small { margin-top: 8px; }
+  .today-balance__earnings {
+    margin-top: 9px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ui-text);
+  }
+  .today-balance__earnings .ui-money { color: var(--ui-good); font-size: 17px; }
+  .today-balance__earnings + small:not(.today-balance__line) { margin-top: 2px; }
+  .today-splits small { display: block; }
+  .today-balance .today-balance__warn { color: var(--ui-warn-text); }
+  .today-splits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; }
+  .today-splits p { margin: 0; color: var(--ui-text-2); }
+  .today-splits table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .today-splits th, .today-splits td { text-align: right; padding: 10px 0 10px 10px; }
+  .today-splits th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+  .today-splits th { font-weight: 550; }
+  .today-splits__with-pay td:last-child { color: var(--ui-good); font-weight: 600; }
+  .today-splits thead { font-size: 13px; color: var(--ui-text-2); }
+  .today-splits tfoot { font-weight: 600; }
+  .today-splits tbody tr, .today-splits tfoot { border-top: 1px solid var(--ui-line); }
+  @container (min-width: 590px) {
+    .today-pay, .today-share { align-content: start; }
+    .today-pay + .today-share { border: none; border-left: 1px solid var(--ui-line); padding: 0 0 0 18px; }
+    .today-pay + .today-share .today-card__title { font-size: 18px; }
+    .today-pay + .today-share .today-balance__pair { margin-top: 11px; }
+    .today-pay + .today-share dd { font-size: 23px; }
+  }
+  @container (max-width: 300px) {
+    .today-balance__pair, .today-balance small { font-size: 12px; }
+  }
+  @media (max-width: 510px) {
+    .today-splits thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    .today-splits :is(table, tbody, tfoot, th) { display: block; }
+    .today-splits tr { display: grid; gap: 5px; padding: 10px 0; }
+    .today-splits th, .today-splits td { padding: 0; }
+    .today-splits td { display: flex; justify-content: space-between; gap: 6px; }
+    .today-splits td::before { content: attr(data-label); font-weight: 400; color: var(--ui-text-2); }
+  }
 }

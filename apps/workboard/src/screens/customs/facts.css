@@ -16,7 +16,6 @@
   }
   .wb-content.cf {
     container: customs / inline-size;
-    gap: 16px;
     max-width: calc(1120px + var(--wb-gutter) * 2);
     margin-inline: auto;
     padding-top: 4px;

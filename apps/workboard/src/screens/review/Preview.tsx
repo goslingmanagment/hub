@@ -169,15 +169,15 @@ function Figures({ data, s, go }: { data: TeamShiftReviewSummaryResponse; s: Shi
     <div className="card rStrip">
       <MetricCell icon={Activity} label="Темп за 10 мин" value="…"
         caption={fmt(totals.messages) + " " + ruPlural(totals.messages, "личное сообщение", "личных сообщения", "личных сообщений")}
-        series={[]} k="pace" now={null} before={null} ink="var(--plot)" onClick={() => go("chats")} />
+        series={[]} k="pace" now={null} before={null} ink="var(--ui-series-1)" onClick={() => go("chats")} />
       <MetricCell icon={Timer} label="Медиана ответа" value={exactTime(totals.replyMedianSeconds)}
         caption={fmt(totals.replies) + " " + ruPlural(totals.replies, "ответ", "ответа", "ответов")}
-        series={[]} k="reply" now={totals.replyMedianSeconds} before={null} ink="var(--purple)" onClick={() => go("quality")} />
+        series={[]} k="reply" now={totals.replyMedianSeconds} before={null} ink="var(--wb-purple)" onClick={() => go("quality")} />
       <MetricCell icon={MessageCircle} label={s.ongoing ? "Сейчас ждут" : "Без ответа к концу"} value={fmt(totals.unanswered)}
         caption={fmt(data.chats.length) + " " + ruPlural(data.chats.length, "чат", "чата", "чатов") + " в смене"}
-        series={[]} k="waiting" now={totals.unanswered} before={null} ink="var(--mint)" onClick={() => go("chats")} />
+        series={[]} k="waiting" now={totals.unanswered} before={null} ink="var(--ui-good)" onClick={() => go("chats")} />
       <MetricCell icon={TrendingUp} label="Продажи в час" value={money(hourly(s))} caption={money(s.salesNetMills) + " за смену"}
-        k="hour" now={hourly(s)} before={null} ink="var(--amber)" onClick={() => go("sales")} />
+        k="hour" now={hourly(s)} before={null} ink="var(--ui-warn-text)" onClick={() => go("sales")} />
     </div>
   );
 }
