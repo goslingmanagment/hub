@@ -131,7 +131,7 @@ describe("the rows of «Пульс»", () => {
       expect((await fansOf("carl")).eve.reading).toBeUndefined();
       const { alex, dan, ben } = await fansOf("anna");
       expect(alex.reading?.work.holder).toMatchObject({ active: true, mine: true });
-      expect(dan.reading?.work.holder).toMatchObject({ active: true, mine: false });
+      expect(dan.reading).toBeUndefined();
       expect(ben.reading?.work.holder).toMatchObject({ active: true, mine: false });
       for (const login of ["boss", "lena", "anna"] as const) {
         const viewer = await viewerOf(login);
@@ -143,6 +143,7 @@ describe("the rows of «Пульс»", () => {
     // The page does not see the second account any more, so its face is not shown either.
     const { alex, gone, ben, eve: restored } = await fansOf("carl");
     expect([alex.avatar, gone?.avatar, ben.avatar]).toEqual(["a".repeat(32), undefined, undefined]);
+    expect(restored.reading?.work.holder).toMatchObject({ active: true, mine: false, name: "lena by name" });
     expect(restored.historyPaused).toBeUndefined();
     expect(restored.access).toBeUndefined();
     // Carl has one page of the three, and nothing says there are others; Boris none of them.

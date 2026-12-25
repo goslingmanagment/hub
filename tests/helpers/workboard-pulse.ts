@@ -168,7 +168,7 @@ export class PulseFans {
     const [alex, cole, dan] = [await thread("mia-1", "alex"), await thread("mia-1", "cole"), await thread("mia-1", "dan")];
     // Both paths to a live hand: a working chatter with a page grant and the team's lead.
     // Changes to the person, the login, the grant or the team must retire the hand on every sibling.
-    for (const [member, chat, user] of [[fans.alex, alex, users.anna], [fans.dan, dan, users.lena], [fans.ben, await thread("mia-1", "ben"), users.carl]] as const) {
+    for (const [member, chat, user] of [[fans.alex, alex, users.anna], [fans.eve, await thread("mia-1", "eve"), users.lena], [fans.ben, await thread("mia-1", "ben"), users.carl]] as const) {
       await this.insert("fan_contact_entries", {
         model_id: teams.models.mia, page_id: pages["mia-1"], thread_id: chat, fan_id: member, slot: "holder",
         revision: 1, changed_by: user, holder: user, changed_at: ago(0.1),
