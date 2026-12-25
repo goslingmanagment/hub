@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import type { PageConversationPreviewResponse } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";
-import { usePageConversationPreview } from "@/screens/fans/data";
+import { usePageConversationPreview } from "@/shared/fanReads";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { Skeleton } from "@agency_hub_core/ui/console/Skeleton";
 import { pathSegment } from "@agency_hub_core/ui/path";

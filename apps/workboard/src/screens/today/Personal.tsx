@@ -12,22 +12,23 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ErrorState, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
-import { formatDayRange } from "@agency_hub_core/ui/format";
+import { formatDayRange, formatDuration } from "@agency_hub_core/ui/format";
 import { addDays, moscowToday } from "@agency_hub_core/ui/moscow";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useMe } from "@/shared/useMe";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { shiftPath, useBackState } from "@/shared/links";
-import { Head, Seg } from "@/studio/ui";
-import { Change } from "@/studio/Change";
-import { Mix } from "@/studio/Mix";
-import { fmt, pct, plural, secs, time } from "@/studio/format";
-import "./personal-studio.css";
+import { Head, Seg } from "@/shared/ui/ui";
+import { Change } from "@/shared/ui/Change";
+import { Mix } from "@/shared/ui/Mix";
+import { fmt, pct, secs } from "@/shared/format";
+import "@/shared/ui/personal-studio.css";
 import { useTodayBefore, useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences } from "./Preferences";
 import { usePreferences, type HomePreferences } from "./usePreferences";
-import { Trend } from "./Trend";
-import { asPeriod, display, keys, metrics, type Days, type Metric, type Point } from "./personalMetrics";
+import { Trend } from "@/shared/ui/Trend";
+import { asPeriod, display, keys, metrics, type Days, type Metric, type Point } from "@/shared/personalMetrics";
 import "./personal.css";
 
 function range(daily: Point[]) {
@@ -251,11 +252,11 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
       note: group?.workedMinutes ? fmt((group.messages * 60) / group.workedMinutes, 1) + " в час" : "Без рассылок",
       icon: MessageSquareText,
     },
-    { name: "Продажи в час", id: "hour", note: "За " + time(stats.totals.workedMinutes) + " работы", icon: Activity },
+    { name: "Продажи в час", id: "hour", note: "За " + formatDuration(stats.totals.workedMinutes) + " работы", icon: Activity },
     {
       name: "Средний чек",
       id: "avg",
-      note: stats.totals.sales + " " + plural(stats.totals.sales, "покупка", "покупки", "покупок"),
+      note: stats.totals.sales + " " + ruPlural(stats.totals.sales, "покупка", "покупки", "покупок"),
       icon: Coins,
     },
   ];
@@ -381,7 +382,7 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
           <section className="card composition">
             <Head title="Из чего продажи" />
             <p className="subtle">
-              {dates} · {time(stats.totals.workedMinutes)} в работе
+              {dates} · {formatDuration(stats.totals.workedMinutes)} в работе
             </p>
             <Mix parts={stats.totals.byKind} base={stats.totals.salesNetMills} />
           </section>

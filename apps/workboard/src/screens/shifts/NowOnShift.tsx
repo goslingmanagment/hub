@@ -5,10 +5,11 @@ import { formatDay, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowDayOf, moscowToday } from "@agency_hub_core/ui/moscow";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftDurationHint } from "@agency_hub_core/ui/shiftWhen";
-import { ShiftLink, shiftPath, useBackState } from "@/shared/links";
+import { shiftPath, useBackState } from "@/shared/links";
 import { EXTENSION_SENDS_HINT, UNANSWERED_NOW_LABEL, extensionSendsWord } from "@/shared/metrics";
 import { usePeopleIndex } from "@/shared/people";
-import { useNowOnShift, type NowShift } from "./data.js";
+import { ShiftLink } from "@/shared/ShiftLink";
+import { useNowOnShift, type NowShift } from "@/shared/shifts/teamShifts";
 
 /**
  * «Сейчас на смене» (spec §4.1.2), independent of the period: one compact row

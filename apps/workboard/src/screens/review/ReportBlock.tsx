@@ -12,7 +12,7 @@ import { ReportBody } from "@/shared/ReportBody";
 import { checkWords } from "@/shared/reportChecks";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { useMe } from "@/shared/useMe";
-import { reportStepOf } from "@/screens/my-shifts/model";
+import { reportStepOf } from "@/shared/shifts/ownShifts";
 import { useShiftReport, useShiftReports } from "./data.js";
 
 /**

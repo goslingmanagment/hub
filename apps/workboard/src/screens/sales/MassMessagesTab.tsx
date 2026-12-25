@@ -1,26 +1,23 @@
 import "@agency_hub_core/ui/styles/console.css";
 import "@agency_hub_core/ui/styles/console-pages.css";
-// The console kit's variables and the page's gutters live with «Фаны»; a direct visit here must not wait for that screen.
-import "@/screens/fans/fans.css";
+import "@/shared/ui/console-kit.css";
 import { PageFilter } from "@/shared/PageFilter";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
 import { useMe } from "@/shared/useMe";
 import { SalesHeader } from "./parts";
 import { useState } from "react";
-import { useRoutePageLabel } from "@/screens/fans/frame";
 import type { PageMassMessagesResponse } from "@agency_hub_core/contracts";
-import { usePageMassMessages, type MassMessageList } from "@/screens/sales/massMessagesData";
+import { usePageMassMessages, type MassMessageList } from "./massMessagesData";
 import { Pagination } from "@agency_hub_core/ui/console/Pagination";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { Segmented } from "@agency_hub_core/ui/console/Segmented";
 import { Stat, StatGrid } from "@agency_hub_core/ui/console/StatGrid";
 import { formatCount, formatDate, formatMills } from "@agency_hub_core/ui/format";
-import { decodeRouteSegment } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { useListParams } from "@/screens/fans/listParts";
+import { useListParams } from "@agency_hub_core/ui/console/listParams";
 
 const LIMIT = 50;
 
@@ -122,14 +119,12 @@ function Automations({ items }: { items: PageMassMessagesResponse["automations"]
 }
 
 /** «Рассылки»: what mass messages brought, and what the page writes by itself. Reads only (§9.7). */
-export function MassMessagesPage() {
-  const pageLabel = useRoutePageLabel() ?? "";
-  const label = decodeRouteSegment(pageLabel);
+function MassMessagesPage({ page }: { page: string }) {
   const { search, update } = useListParams();
   const raw = search.get("list");
   const list: MassMessageList = LISTS.some((item) => item.value === raw) ? raw as MassMessageList : "all";
   const offset = listOffset(search.get("offset"));
-  const query = usePageMassMessages(label, list, LIMIT, offset);
+  const query = usePageMassMessages(page, list, LIMIT, offset);
   const data = query.data;
 
   return (
@@ -227,7 +222,7 @@ export function MassMessagesTab() {
       {!isOwner
         ? <div className="empty"><p className="empty-title">Рассылки видит владелец.</p></div>
         : page
-          ? <MassMessagesPage key={page} />
+          ? <MassMessagesPage key={page} page={page} />
           : <div className="empty"><p className="empty-title">Рассылки ведутся по одной странице Fansly</p><div className="empty-actions"><PageFilter pages={fansly} everyPage={false} /></div></div>}
     </div>
   );

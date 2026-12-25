@@ -6,11 +6,11 @@ import { millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Modal, Money, Skeleton } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange, formatMills } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { payableBalance } from "../my-shifts/MyMoney";
-import { useMyMoney } from "../my-shifts/money";
+import { payableBalance } from "@/shared/money/MyMoney";
+import { useMyMoney } from "@/shared/money/money";
 import { useTodayPots } from "./data";
 import { splitWords } from "./MyPots";
-import type { Days } from "./personalMetrics";
+import type { Days } from "@/shared/personalMetrics";
 import "./balance.css";
 
 /** The balance is current. Accruals and distributions follow the personal chart's Moscow dates. Nothing to say: no place taken. */

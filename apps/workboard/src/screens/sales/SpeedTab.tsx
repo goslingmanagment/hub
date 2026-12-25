@@ -7,23 +7,21 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
+import { share } from "./data";
+import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { usePeopleIndex } from "@/shared/people";
 import {
   FAST,
-  MAX_DAYS,
   MIN_SAMPLE,
   REPLY_NORM_MINUTES,
   SLOW,
-  keepShown,
-  readWindow,
   repliesIn,
   salesRepliesQuery,
-  share,
   speedView,
   type ReplyCell,
   type ReplyLine,
-} from "./data";
-import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
-import { usePeopleIndex } from "@/shared/people";
+} from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, keepShown, readWindow } from "@/shared/sales/window";
 
 /**
  * Скорость ответа: how fast the pages answered a fan and whether the fan

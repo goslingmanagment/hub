@@ -6,16 +6,13 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
+import { MIN_SAMPLE, REPLY_NORM_MINUTES } from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, keepShown, readWindow } from "@/shared/sales/window";
 import {
-  MAX_DAYS,
-  MIN_SAMPLE,
-  REPLY_NORM_MINUTES,
   coverageView,
   emptyHoursQuery,
   greetingsQuery,
   greetingsView,
-  keepShown,
-  readWindow,
   type Broadcast,
   type CoverageView,
   type EmptyHoursLine,

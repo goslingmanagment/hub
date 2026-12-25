@@ -10,11 +10,11 @@ import type {
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import { Button, Money, Notice, Skeleton, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
-import { useOwnerCard } from "@/screens/team/registry";
-import { ChargebackDecisionList } from "@/screens/waiting/ChargebackDecisionCard";
+import { ChargebackDecisionList } from "@/shared/chargebacks/ChargebackDecisionCard";
+import { copyAndSay } from "@/shared/copy";
+import { useOwnerCard } from "@/shared/ownerCard";
 import { PeopleMessageSend, usePeopleMessageRecipient } from "@/shared/peopleMessages";
 import { buildPayoutBriefModel, saleQuestionMatchHint, workboardPath } from "./briefModel";
-import { copyText } from "./copy";
 import type { usePayoutPrepare } from "./ledger";
 
 /**
@@ -289,7 +289,7 @@ export function PayoutBrief({ prepare, slug, name, owed, adjustments, owedDays }
                   variant={model.hasBlockers ? "secondary" : "primary"}
                   icon={Copy}
                   disabled={model.copyLocked || prepare.isFetching}
-                  onClick={() => void copyText(model.message!, `Скопировано: сообщение ${name}`)}
+                  onClick={() => void copyAndSay(model.message!, `Скопировано: сообщение ${name}`)}
                 >
                   {model.copyLocked ? "Синхронизация…" : "Скопировать"}
                 </Button>

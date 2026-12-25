@@ -2,11 +2,13 @@ import { ArrowUpRight, MessageCircle } from "lucide-react";
 import { Link } from "react-router";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";
-import { Skeleton } from "@agency_hub_core/ui";
+import { cx, Skeleton } from "@agency_hub_core/ui";
 import { buildMessagesUrl } from "@agency_hub_core/ui/console/platformUrls";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/ui/format";
-import { usePageConversationPreview, usePageFanDetail } from "@/screens/fans/data";
+import { usePageConversationPreview, usePageFanDetail } from "@/shared/fanReads";
 import { Collapse } from "./facts-motion";
+import { tint } from "./facts-steps";
+import { initialsOf } from "./facts-words";
 
 type Fan = NonNullable<CustomBoardOrder["fan"]>;
 
@@ -58,5 +60,17 @@ export function FanChatLink({ fan, page, chat: said, preview = false, after }: {
         </span>
       )}
     </>
+  );
+}
+
+export function FanLabel({ name, code, info, model }: { name: string; code?: string; info: string; model: string | null }) {
+  return (
+    <div className="cf-fan">
+      <span className={cx("cf-ava", tint(model))} aria-hidden>{initialsOf(name) || "?"}</span>
+      <div className="cf-fan__t">
+        <div><b>{name}</b>{code && <i>{code}</i>}</div>
+        <small>{info}</small>
+      </div>
+    </div>
   );
 }

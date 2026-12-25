@@ -3,7 +3,7 @@ import { useNavigate, type To } from "react-router";
 import { notifyManager } from "@tanstack/react-query";
 import type { ShiftReportResponse } from "@agency_hub_core/contracts";
 import { KernelApiError, hubErrorStatus } from "@agency_hub_core/ui/hubClient";
-import { FrameCaps } from "@/shared/frame";
+import { FrameCaps } from "@/shared/frame/frame";
 import { previewId } from "@/app/document";
 import { holdRows, useMoneyOff } from "@/shared/rows/useBuilt";
 import { useBoardWrite, type Write } from "./data";
@@ -33,7 +33,7 @@ import {
   type Row,
 } from "./model";
 import { inFlight, writeOrder } from "./saves";
-import { FRAME_CAP_FIND_NULL, type PortTransport } from "./transport";
+import { FRAME_CAP_FIND_NULL, type PortTransport } from "@/shared/frame/transport";
 import { useBoardExtension } from "./useBoardExtension";
 import { disagreedToastOf, stripToastOf, type StripAct } from "./words";
 

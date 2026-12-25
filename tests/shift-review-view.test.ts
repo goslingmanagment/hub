@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { modelOf } from "../apps/workboard/src/screens/review/reviewIndex.ts";
-import { project } from "../apps/workboard/src/screens/review/studio/project.ts";
-import { windowStats } from "../apps/workboard/src/screens/review/studio/interval.ts";
-import { focused, indexed } from "../apps/workboard/src/screens/review/studio/conversation.ts";
-import { offsetWindow, stretch } from "../apps/workboard/src/screens/review/studio/useBrush.ts";
+import { project } from "../apps/workboard/src/screens/review/project.ts";
+import { windowStats } from "../apps/workboard/src/screens/review/interval.ts";
+import { focused, indexed } from "../apps/workboard/src/screens/review/conversation.ts";
+import { offsetWindow, stretch } from "../apps/workboard/src/screens/review/useBrush.ts";
 import { shiftAuditNumbers, shiftReviewCounts, type ShiftReviewChat, type ShiftReviewMessage, type TeamShiftReviewResponse } from "@agency_hub_core/contracts";
 import { answeredAfterReturn, myMessages, pulseOf, reviewWaits, salesByOrigin, salesSplit, summariesOf, totalsOf } from "@agency_hub_core/ui/shiftReview";
 

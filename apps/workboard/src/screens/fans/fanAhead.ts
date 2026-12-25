@@ -1,6 +1,7 @@
 import type { LinkIntent } from "@agency_hub_core/ui/components/intent";
+import { pageFanDetailQuery } from "@/shared/fanReads";
 import { queryClient } from "@/shared/hub";
-import { pageFanDetailQuery, spenderDetailQuery } from "./data.js";
+import { spenderDetailQuery } from "./data.js";
 import { spenderPeriodOf } from "./fanWords.js";
 
 /** How long the pointer rests on a row before its fan is asked for: a sweep over the list asks for nobody. */

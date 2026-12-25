@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageSpan, moreMessages, rowSpans, spanWith, ROWS_WHOLE } from "../apps/workboard/src/screens/review/studio/listWindow.ts";
+import { messageSpan, moreMessages, rowSpans, spanWith, ROWS_WHOLE } from "../apps/workboard/src/screens/review/listWindow.ts";
 
 const list = { count: 1000, selected: 0, top: 0, height: 600, row: 60 };
 

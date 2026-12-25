@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LOGINS_ONLY, peopleIndex, type RegistryPerson } from "../packages/ui/src/people.ts";
-import { loginsByPerson, salesByDay, type LoginRow } from "../apps/workboard/src/screens/shifts/byPerson.ts";
+import { loginsByPerson, salesByDay, type LoginRow } from "../apps/workboard/src/shared/sales/byPerson.ts";
 
 // Смены count money by login (Hub); the screen shows one row a person. The week's money must not move.
 

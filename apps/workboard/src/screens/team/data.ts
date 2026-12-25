@@ -21,10 +21,10 @@
  *     the period's own window (both in the key). Hub answers an unknown `userId`
  *     with the FIRST person: every answer is checked.
  *   - «Продажи → Цена, Скорость» read exactly what «Что продаёт» reads for its
- *     chatter panel — `teamSalesPpv` / `teamSalesReplies` through the sales
- *     group's data layer (`salesPpvQuery`, `priceView`, `MIN_SAMPLE`…): one
- *     window, one comparison (everyone together), one small-sample rule, so
- *     one chatter shows the same shares on both screens (X1).
+ *     chatter panel — `teamSalesPpv` / `teamSalesReplies` through
+ *     shared/sales/priceSpeed.ts: one window, one comparison (everyone
+ *     together), one small-sample rule, so one chatter shows the same shares on
+ *     both screens (X1).
  *
  * The three quality numbers (D1) are Hub's, by the review's rules
  * (`shiftQualityOf` of a shift, `averageShiftQuality` of a period: «…, в среднем
@@ -41,9 +41,10 @@ import { kernel } from "@/shared/hub";
 import { useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import type { HubRead } from "@/shared/ScreenHeader";
 import { SHIFT_READS_MAX_DAYS, shiftParams, shiftsWindow } from "@/shared/shiftsWindow";
-import { MAX_DAYS, MIN_SAMPLE, priceView, readWindow, salesPpvQuery, salesRepliesQuery, speedView, type ReadWindow } from "@/screens/sales/data";
 import type { PeriodQuality as AveragedQuality } from "@/shared/metrics";
 import { useMe } from "@/shared/useMe";
+import { MIN_SAMPLE, priceView, salesPpvQuery, salesRepliesQuery, speedView } from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, readWindow, type ReadWindow } from "@/shared/sales/window";
 import type { PersonNow, PersonRole, PersonState, SaleKind } from "@agency_hub_core/ui/people/words";
 import { soldOf } from "./personSales.js";
 

@@ -20,6 +20,7 @@ import { usePageFilter as useAddressPage } from "@/shared/usePageFilter";
 import { useMe } from "@/shared/useMe";
 import "@agency_hub_core/ui/styles/console.css";
 import "@agency_hub_core/ui/styles/console-pages.css";
+import "@/shared/ui/console-kit.css";
 import "./fans.css";
 
 /**
@@ -64,11 +65,6 @@ export function usePageFilter() {
     item: item ? { label: item.label, platform: item.platform, modelName: item.modelName, username: item.username } : null,
     select: setPage,
   };
-}
-
-/** The page named by the address (`?page=`), for a screen of one page. */
-export function useRoutePageLabel(): string | undefined {
-  return usePageFilter().page ?? undefined;
 }
 
 const FAN_TABS = [

@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { SHIFT_REPORT_PHASES, type ShiftReportResponse, type WorkboardLiveTopic } from "@agency_hub_core/contracts";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import { reportKey } from "../../shared/reportKey.js";
 
 /** When the «Отчёт» board is read again and when an answer already carries it, without React (data.ts has the hooks). */
 
-export const reportKey = (shiftId: number) => ["report", shiftId] as const;
 export const CURRENT_KEY = ["report", "current"] as const;
 
 /**

@@ -12,7 +12,7 @@ import {
   liveQuoteKey,
   parseDollarInputToMills,
   reversalTargetKey,
-} from "../apps/workboard/src/screens/waiting/chargebackModel.ts";
+} from "../apps/workboard/src/shared/chargebacks/chargebackModel.ts";
 import { buildPayoutBriefModel } from "../apps/workboard/src/screens/payouts/briefModel.ts";
 
 function makeEvent(overrides: Partial<ReversalDeductionEvent> & { reversalId: number; transactionId: number }): ReversalDeductionEvent {

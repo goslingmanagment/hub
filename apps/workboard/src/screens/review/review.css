@@ -1,7 +1,7 @@
 /*
- * Разбор смены: what the board (studio/) takes from the design system — the shift's report, the evidence, the way to
- * another shift, the lead's notes — and the places of the board's parts while it loads. Values, the type's sizes
- * included, come from the design system's tokens.
+ * Разбор смены: what it takes from the design system — the shift's report, the evidence, the way to another shift, the
+ * lead's notes — and the places of the board's parts while it loads (the board itself: board.css). Values, the type's
+ * sizes included, come from the design system's tokens.
  */
 @layer components {
   /* ------------------------------------------------------------ The title */

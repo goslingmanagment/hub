@@ -14,12 +14,13 @@
  * model from a day. Each answer is the card after the write: it goes into the cache as is.
  */
 import { useEffect } from "react";
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { AdminPersonPayTermBody, AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { teamLedgerPayoutsBuilder, teamRolesBuilder } from "@agency_hub_core/shared";
 import { moscowToday } from "@agency_hub_core/ui/moscow";
 import type { OwnerCard, RegistryPerson } from "@agency_hub_core/ui/people/registry";
 import { kernel } from "@/shared/hub";
+import { ownerCardQuery } from "@/shared/ownerCard";
 import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 
 export {
@@ -28,7 +29,6 @@ export {
 } from "@agency_hub_core/ui/people/registry";
 
 const MINUTE = 60_000;
-const cardKey = (code: string) => ["people", "person", code] as const;
 
 export { useTeamPeople } from "@/shared/people";
 
@@ -44,18 +44,7 @@ const ALL = {};
 
 export const useTeamRoles = () => useAnswer(teamRolesBuilder, ALL);
 
-const ownerCardQuery = (code: string) => queryOptions({
-  queryKey: cardKey(code),
-  queryFn: ({ signal }) => kernel.adminPerson({ params: { code } }, { signal }),
-  staleTime: MINUTE,
-});
-
-/** The owner's card of one person (`adminPerson`): never enabled for anyone else. */
-export function useOwnerCard(code: string, enabled: boolean) {
-  return useQuery({ ...ownerCardQuery(code), enabled: enabled && code !== "" });
-}
-
-/** The same, asked for beside a tab that shows nothing of it: «График и условия» has it by the click. */
+/** The owner's card, asked for beside a tab that shows nothing of it: «График и условия» has it by the click. */
 export function useOwnerCardAhead(code: string, wanted: boolean): void {
   const client = useQueryClient();
   useEffect(() => {
@@ -81,7 +70,7 @@ export function useTermsHubFrom(enabled: boolean): string | null | undefined {
 }
 
 /** The card the write answered with goes into the cache. */
-const settle = (qc: QueryClient, card: OwnerCard) => qc.setQueryData(cardKey(card.person.code), card);
+const settle = (qc: QueryClient, card: OwnerCard) => qc.setQueryData(ownerCardQuery(card.person.code).queryKey, card);
 
 export function useUpdatePerson(code: string) {
   const qc = useQueryClient();

@@ -4,7 +4,7 @@ import { Link, useLocation, useMatches } from "react-router";
 import { carryParams } from "@/shared/links";
 import { RowsNote } from "@/shared/rows/RowsNote";
 import { useFresh } from "@/shared/rows/useBuilt";
-import type { ScreenHandle } from "./routes.js";
+import type { ScreenHandle } from "./screenHandle.js";
 import { formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/ui/moscow";
 import { matchScreen, screenById, screenEntryPath, type Role } from "@agency_hub_core/ui/screens";

@@ -8,7 +8,7 @@ import type { TeamShiftReport, TeamShiftReportsResponse } from "@agency_hub_core
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
 import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
 import { checkWords, noteworthyCheckWords } from "../../shared/reportChecks.js";
-import type { ReportStep } from "../my-shifts/model.js";
+import type { ReportStep } from "../../shared/shifts/ownShifts.js";
 
 export type Report = TeamShiftReport;
 export type Tally = TeamShiftReportsResponse["totals"];

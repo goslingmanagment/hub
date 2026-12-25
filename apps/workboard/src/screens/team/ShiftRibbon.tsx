@@ -4,8 +4,9 @@ import { Money, PageLabels, Tooltip, type ScreenRect } from "@agency_hub_core/ui
 import { formatDuration, formatMills, formatTimeOfDay } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftWhen } from "@agency_hub_core/ui/shiftWhen";
-import { ShiftLink, shiftPath } from "@/shared/links";
+import { shiftPath } from "@/shared/links";
 import { formatAiUnedited, formatPace, formatReplyMedian, METRICS, PACE_LABEL, shiftPace } from "@/shared/metrics";
+import { ShiftLink } from "@/shared/ShiftLink";
 import type { PersonShift, PersonVisit, ReadState } from "./data.js";
 import { beadSize, ribbonClock, ribbonDays, ribbonRowLabel, ribbonRowOf, ribbonRowStart, ribbonView, RIBBON_STEP_HOURS, type RibbonSale } from "./ribbon.js";
 import { pagesInOrder } from "./ShiftTable.js";

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { usePageFanDetail, useSpenderDetail } from "@/screens/fans/data";
+import { useSpenderDetail } from "@/screens/fans/data";
+import { usePageFanDetail } from "@/shared/fanReads";
 import { ChargebackRiskBadge } from "@/screens/fans/parts/ChargebackRiskBadge";
 import { ChatPreviewPanel } from "@/screens/fans/parts/ChatPreviewPanel";
 import { SpenderTrendPanel } from "@/screens/fans/parts/SpenderTrendPanel";

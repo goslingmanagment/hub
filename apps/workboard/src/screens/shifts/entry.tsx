@@ -10,8 +10,8 @@ import { useMe, type Viewer } from "@/shared/useMe";
  * «Команда» (the team's journal, `/shifts/team`); the owner and a team lead read the journal of their teams, and their
  * own shifts are that journal with `?mine=1`. Hub cuts every read to the viewer's teams.
  */
-const Journal = part(() => import("./index.js").then((module) => module.shiftsReady()));
-const Mine = part(() => import("../my-shifts/index.js").then((module) => ({ default: module.MyShiftsScreen })));
+const Journal = part(() => import("./index.js").then((module) => ({ default: module.ShiftsScreen })));
+const Mine = part(() => import("./mine/index.js").then((module) => ({ default: module.MyShiftsScreen })));
 
 export const shiftsParts = (viewer: Viewer) => (opensOwnShifts(viewer) ? [Mine] : [Journal]);
 

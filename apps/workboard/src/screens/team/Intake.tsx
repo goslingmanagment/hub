@@ -5,7 +5,7 @@ import { hubPersonPath } from "@agency_hub_core/contracts";
 import { formatDay } from "@agency_hub_core/ui/format";
 import { hubHref } from "@/shared/links";
 import { sentence } from "@/shared/words";
-import { deviceWords } from "@/screens/start/words";
+import { deviceWords } from "@/shared/words";
 import type { OwnerCard } from "./registry.js";
 
 /**

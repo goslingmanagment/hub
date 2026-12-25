@@ -1,4 +1,4 @@
-import type { ExtensionMessage, FrameMessage, PortLike } from "../screens/report/transport.js";
+import type { ExtensionMessage, FrameMessage, PortLike } from "../shared/frame/transport.js";
 import type { RowsAsk, RowsWord } from "../shared/rows/framed.js";
 
 /**

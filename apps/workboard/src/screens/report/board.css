@@ -1,76 +1,16 @@
 /*
- * The «Отчёт» board (the design of 2026-11-21, report-board-redesign/synthesis/mockup.html), scoped under `.rb`, light or
- * dark. Every colour is a token in the block below, the one place a palette lives, each `light-dark(light, dark)` as
- * Workboard's own tokens (packages/ui tokens.css); `color-scheme` picks the side: in a tab Workboard's choice
- * (`data-theme` on <html>, else the system's), in the extension's frame (`.is-frame`) the scheme the frame is given
- * (its `prefers-color-scheme`). Surfaces; the label hierarchy (secondary is the floor for what a chatter must read, at
- * least 7:1 on every surface it stands on in both schemes; tertiary at least 4.5:1, only for what one may skip; the
- * fourth only for lines, rings and what is switched off); one tint (Workboard's clay: its text and the press's label at
- * least 4.5:1); green only for «сошлись» and «Учтён»; yellow only for what waits (its text at least 4.5:1). Type 13 /
- * 15 / 17 / 24 and the total 36; a 4 pt grid.
+ * The «Отчёт» board (the design of 2026-11-21, report-board-redesign/synthesis/mockup.html), scoped under `.rb`. Its
+ * palette, light and dark, its type, its reset and its plain button are in shared/frame/gate.css, the sheet it shares
+ * with the frames' own states. Type 13 / 15 / 17 / 24 and the total 36; a 4 pt grid.
  */
-.rb{
-  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;
-  --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable Display","Segoe UI",system-ui,Roboto,"Helvetica Neue",Arial,sans-serif;
-  --bg:light-dark(#f3f1ed,#1d1c1b);
-  --card:light-dark(#fff,rgba(255,250,240,.055));
-  --elev:light-dark(#fff,#2b2a28);
-  --inner:light-dark(rgba(40,30,20,.035),rgba(255,250,240,.045));
-  --field:light-dark(#fff,rgba(0,0,0,.18));
-  --hover:light-dark(rgba(40,30,20,.04),rgba(255,250,240,.035));
-  --fill:light-dark(rgba(40,30,20,.06),rgba(255,250,240,.08));
-  --fill-2:light-dark(rgba(40,30,20,.1),rgba(255,250,240,.13));
-  --sep:light-dark(rgba(40,30,20,.09),rgba(255,250,240,.075));
-  --line:light-dark(rgba(40,30,20,.16),rgba(255,250,240,.11));
-  --l1:light-dark(rgba(28,24,20,.9),rgba(250,248,242,.92));
-  --l2:light-dark(rgba(60,54,46,.9),rgba(240,236,228,.86));
-  --l3:light-dark(rgba(60,54,46,.74),rgba(240,236,228,.62));
-  --l4:light-dark(rgba(60,54,46,.26),rgba(240,236,228,.26));
-  --tint-fill:light-dark(#ad5230,#cf6c4a);
-  --tint-fill-h:light-dark(#964526,#d97757);
-  --on-tint:light-dark(#fff,#1d1c1b);
-  --tint:light-dark(#a84a26,#f09676);
-  --tint-soft:light-dark(rgba(201,99,63,.1),rgba(234,138,106,.12));
-  --tint-line:light-dark(rgba(201,99,63,.3),rgba(234,138,106,.34));
-  --green:light-dark(#248a3d,#45c05e);
-  --green-soft:light-dark(rgba(36,138,61,.1),rgba(69,192,94,.12));
-  --yellow:light-dark(#855c00,#e6b94a);
-  --yellow-soft:light-dark(rgba(230,185,74,.16),rgba(230,185,74,.075));
-  --yellow-line:light-dark(rgba(230,185,74,.4),rgba(230,185,74,.26));
-  /* the receipt's paper: opaque in both schemes (no seams at its scallops), warm in the dark */
-  --paper:light-dark(#f4f0e8,#393733);
-  /* the ring of the owner's final word: quiet in the light, readable in the dark (never louder than Gengar's spark) */
-  --ring-final:light-dark(rgba(60,54,46,.26),rgba(240,236,228,.62));
-  --shadow-card:0 0 0 1px var(--sep),0 1px 3px light-dark(rgba(40,30,20,.05),rgb(0 0 0 / .2));
-  --shadow-pop:0 0 0 .5px light-dark(rgba(40,30,20,.14),rgba(255,250,240,.14)),0 14px 40px light-dark(rgba(40,30,20,.16),rgb(0 0 0 / .5));
-  color-scheme:light dark;
-}
-:root[data-theme="light"] .rb:not(.is-frame){color-scheme:light}
-:root[data-theme="dark"] .rb:not(.is-frame){color-scheme:dark}
-.rb{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--l1);font:15px/24px var(--sans);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
-.rb *,.rb *::before,.rb *::after{box-sizing:border-box}
-.rb button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
-.rb button:disabled{cursor:default}
-.rb input,.rb textarea{font:inherit;color:inherit}
-.rb h1,.rb h2,.rb p{margin:0}
 .rb .ico{flex:none;display:block}
 .rb .grow{flex:1}
-.rb :focus-visible{outline:2px solid var(--tint);outline-offset:2px}
-/* a sentence in the middle of the board (shared/frame.tsx `Gate`) */
-.rb .view{position:relative;flex:1;min-height:0}
-.rb .gate{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:var(--l2);font-size:15px;line-height:22px}
-.rb .gate b{font:600 17px/24px var(--display);color:var(--l1)}
-.rb .gate .spin{width:18px;height:18px}
 
-/* ── buttons, links, the spinner ── */
-.rb .btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:10px;font:600 15px/20px var(--sans);white-space:nowrap;text-decoration:none;transition:background .15s,color .15s}
+/* ── buttons, links ── */
 .rb .btn--main{background:var(--tint-fill);color:var(--on-tint)}
 .rb .btn--main:hover{background:var(--tint-fill-h)}
-.rb .btn--sec{background:var(--fill);color:var(--l1)}
-.rb .btn--sec:hover{background:var(--fill-2)}
 .rb .btn--quiet{color:var(--l2);font-weight:500}
 .rb .btn--quiet:hover{background:var(--fill);color:var(--l1)}
-.rb .btn--sm{height:32px;padding:0 12px;border-radius:8px;font-weight:500}
 .rb .btn--xs{height:28px;padding:0 12px;border-radius:8px;font-size:13px;font-weight:500}
 .rb .btn--wide{width:100%}
 .rb .btn--main.btn--sm{font-weight:600}
@@ -85,8 +25,6 @@
 .rb .lk{color:var(--tint);font-weight:500;border-radius:4px;text-decoration:none}
 .rb .lk:hover{text-decoration:underline;text-underline-offset:3px}
 .rb .lk.is-quiet{color:var(--l2)}
-.rb .spin{flex:none;display:inline-block;width:14px;height:14px;margin-top:4px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--tint);animation:rb-spin .8s linear infinite}
-@keyframes rb-spin{to{transform:rotate(360deg)}}
 
 /* ── the head: the title, the steps, «Свернуть» ── */
 .rb .top{flex:none;height:64px;border-bottom:1px solid var(--sep)}

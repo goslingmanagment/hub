@@ -4,15 +4,16 @@ import { ArrowUpRight, Check, ChevronRight, Mountain, Palmtree, Trophy } from "l
 import type { WeeklyGuide } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Modal } from "@agency_hub_core/ui";
-import { formatDay, formatDayRange, formatMills, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/ui/format";
+import { formatDay, formatDayRange, formatMills, formatTimeOfDay, formatWeekdayDay, formatDuration } from "@agency_hub_core/ui/format";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { shiftPath, useBackState } from "@/shared/links";
-import { goalPercent, plural, time } from "@/studio/format";
-import type { Stats } from "./personalMetrics";
+import { goalPercent } from "@/shared/format";
+import type { Stats } from "@/shared/personalMetrics";
 import "./weekly-guide.css";
 
 type Comparison = NonNullable<WeeklyGuide["comparison"]>;
 const compact = (mills: number) => formatMills(mills).replace(/\.00$/, "");
-const countShifts = (n: number) => n + " " + plural(n, "смена", "смены", "смен");
+const countShifts = (n: number) => n + " " + ruPlural(n, "смена", "смены", "смен");
 const minutes = (slots: WeeklyGuide["slots"]) => slots.reduce((n, s) => n + (Date.parse(s.end) - Date.parse(s.start)) / 60_000, 0);
 const shiftHours = (slot: Pick<WeeklyGuide["slots"][number], "start" | "end">) => formatTimeOfDay(slot.start) + "–" + formatTimeOfDay(slot.end);
 
@@ -29,13 +30,13 @@ function Growth({ comparison }: { comparison: Comparison }) {
       <div>
         {increase > 0 ? <>Продажи PPV в час <strong>+{increase}%</strong></> :
           more ? <>Покупки PPV <strong>{previous.ppv} → {recent.ppv}</strong></> :
-            <>PPV за {countShifts(recent.shifts)} · {recent.ppv} {plural(recent.ppv, "покупка", "покупки", "покупок")}</>}
+            <>PPV за {countShifts(recent.shifts)} · {recent.ppv} {ruPlural(recent.ppv, "покупка", "покупки", "покупок")}</>}
       </div>
       <small>{formatMills(before)} → {formatMills(after)} в час</small>
       {highlight && (
         <Link className="guide-look" state={back} to={shiftPath(highlight.userId, highlight.startedAt)
           + "?review=chats&span=" + highlight.fromMinute + "-" + highlight.toMinute}>
-          <span>Разобрать {highlight.purchases} {plural(highlight.purchases, "покупку", "покупки", "покупок")} · {formatDay(highlight.startedAt)}</span>
+          <span>Разобрать {highlight.purchases} {ruPlural(highlight.purchases, "покупку", "покупки", "покупок")} · {formatDay(highlight.startedAt)}</span>
           <ArrowUpRight size={15} />
         </Link>
       )}
@@ -94,16 +95,16 @@ function Calculation({ guide, close }: { guide: WeeklyGuide; close: () => void }
         <Adjustments guide={guide} />
         {forecast && (
           <section>
-            <h3>Прогноз · {countShifts(forecast.shifts)} · {time(forecast.minutes)}</h3>
+            <h3>Прогноз · {countShifts(forecast.shifts)} · {formatDuration(forecast.minutes)}</h3>
             <p>{forecast.pages.join(" · ")}</p>
-            <p>Выходы за {forecast.weeklyCounts.length} {plural(forecast.weeklyCounts.length, "неделю", "недели", "недель")} по порядку · {forecast.weeklyCounts.join(" / ")}. Берём медиану и округляем до целых смен. Дни заранее не назначаем.</p>
+            <p>Выходы за {forecast.weeklyCounts.length} {ruPlural(forecast.weeklyCounts.length, "неделю", "недели", "недель")} по порядку · {forecast.weeklyCounts.join(" / ")}. Берём медиану и округляем до целых смен. Дни заранее не назначаем.</p>
             {forecast.availableDays < 7 && <p>Для плавающих смен доступно {forecast.availableDays} из 7 дней. Число выходов уменьшено пропорционально до округления.</p>}
-            {forecast.perShiftMills !== null && <p>Около {compact(forecast.perShiftMills)} за смену · {time(forecast.expectedMinutes)} работы за неделю с обычными перерывами.</p>}
+            {forecast.perShiftMills !== null && <p>Около {compact(forecast.perShiftMills)} за смену · {formatDuration(forecast.expectedMinutes)} работы за неделю с обычными перерывами.</p>}
           </section>
         )}
         {first && (
           <section>
-            <h3>{countShifts(slots.length)} · {time(minutes(slots))} по графику</h3>
+            <h3>{countShifts(slots.length)} · {formatDuration(minutes(slots))} по графику</h3>
             {same && <p>{first.pages.join(" · ")}</p>}
             {slots.map((slot) => (
               <div className="guide-slot" key={slot.start}>
@@ -113,7 +114,7 @@ function Calculation({ guide, close }: { guide: WeeklyGuide; close: () => void }
                 {!same && <small>{slot.pages.join(" · ")}</small>}
               </div>
             ))}
-            {targetMills !== null && <p>Ожидаем около {time(expected)} работы с учётом обычных перерывов. Часы на параллельных страницах считаются один раз.</p>}
+            {targetMills !== null && <p>Ожидаем около {formatDuration(expected)} работы с учётом обычных перерывов. Часы на параллельных страницах считаются один раз.</p>}
           </section>
         )}
         {targetMills !== null && (
@@ -123,7 +124,7 @@ function Calculation({ guide, close }: { guide: WeeklyGuide; close: () => void }
               <p>{countShifts(forecast.sample)} · {formatMills(forecast.rateMills)} → {formatMills(forecast.growthRateMills)} в час</p>
             )}
             {same && first.rateMills !== null && first.growthRateMills !== null && (
-              <p>{countShifts(first.sample)} за {first.weeks} {plural(first.weeks, "неделю", "недели", "недель")} · {formatMills(first.rateMills)} → {formatMills(first.growthRateMills)} в час</p>
+              <p>{countShifts(first.sample)} за {first.weeks} {ruPlural(first.weeks, "неделю", "недели", "недель")} · {formatMills(first.rateMills)} → {formatMills(first.growthRateMills)} в час</p>
             )}
             <p>Берём медиану недельных продаж за час на тех же страницах в похожие часы за 6 полных недель. Ставим ориентир на уровне сильной половины недель, максимум на 5% выше базы.</p>
             {first?.coveragePercent !== undefined && slots.every((s) => s.coveragePercent === first.coveragePercent)
@@ -138,7 +139,7 @@ function Calculation({ guide, close }: { guide: WeeklyGuide; close: () => void }
             {[comparison.previous, comparison.recent].map((p) => (
               <div className="guide-slot" key={p.from}>
                 <span>{formatDayRange(p.from, p.to)}</span>
-                <span>{p.ppv} {plural(p.ppv, "покупка", "покупки", "покупок")}</span>
+                <span>{p.ppv} {ruPlural(p.ppv, "покупка", "покупки", "покупок")}</span>
                 <b>{formatMills(p.ppvPerHourMills)}</b>
               </div>
             ))}
@@ -184,7 +185,7 @@ export function GuideBody({ guide, shifts, onEdit }: {
     <>
       <div className="goalbody">
         <div className="goallabel">
-          {formatDayRange(from, to)}{count > 0 && <> · {forecast && "≈ "}{countShifts(count)} · {time(duration)}</>}
+          {formatDayRange(from, to)}{count > 0 && <> · {forecast && "≈ "}{countShifts(count)} · {formatDuration(duration)}</>}
           {forecast && <span className="guide-prediction">Прогноз по выходам</span>}
         </div>
         {targetMills !== null && left !== null && (

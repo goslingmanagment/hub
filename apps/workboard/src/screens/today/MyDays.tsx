@@ -5,11 +5,11 @@ import { formatDay, formatMills } from "@agency_hub_core/ui/format";
 import { shiftPath, useBackState } from "@/shared/links";
 import { perHourMills, shiftPace } from "@/shared/metrics";
 import { normsOfQuality } from "@/shared/shiftNorms";
-import { TodaySales, type PersonalFolding } from "@/studio/TodaySales";
-import { columnsFor, contains, type DayRange, type JournalItem, type Summary } from "@/studio/salesDays";
-import { money, span } from "@/studio/format";
-import { numbersOfRow } from "../my-shifts/MyQuality";
-import type { Stats } from "./personalMetrics";
+import { TodaySales, type PersonalFolding } from "@/shared/sales/TodaySales";
+import { columnsFor, contains, type DayRange, type JournalItem, type Summary } from "@/shared/sales/salesDays";
+import { money, span } from "@/shared/format";
+import { numbersOfRow } from "@/shared/shifts/ShiftNumbers";
+import type { Stats } from "@/shared/personalMetrics";
 
 /** Use the credited day from Hub, including off-shift sales. Only the shift part belongs in $/hour. */
 function summary(stats: Stats, range: DayRange): Summary {

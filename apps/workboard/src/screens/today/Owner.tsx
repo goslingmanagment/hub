@@ -19,21 +19,27 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { WAITING_GROUPS, waitingGroupOf, waitingToneOf, type WorkboardTodayResponse } from "@agency_hub_core/contracts";
+import {
+  WAITING_GROUPS, waitingGroupOf, waitingToneOf, type CustomBoardOrder, type CustomOrderState, type WorkboardTodayResponse,
+} from "@agency_hub_core/contracts";
 import { Modal, Skeleton } from "@agency_hub_core/ui";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
 import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
+import { formatDuration, formatTimeOfDay } from "@agency_hub_core/ui/format";
+import { addDays, moscowDayOf } from "@agency_hub_core/ui/moscow";
+import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, shiftPath, useBackState } from "@/shared/links";
 import { useMe } from "@/shared/useMe";
-import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/studio/ui";
-import { clock, day, fmt, HMS, money, moscow, plus, plural, secs, time } from "@/studio/format";
-import { Spark } from "@/studio/Spark";
-import { boardNumbers, useCustomBoard } from "../customs/data";
-import { useNewcomers } from "../team/useNewcomers";
-import { CLAIM_KIND, ClaimAnswer, useMyMatters } from "../waiting/MyMatters";
-import { titleLink } from "../waiting/links";
-import { useTeamShiftReports } from "../shift-reports/data";
-import { journalOf, shiftsWindow, useShiftsPeriod, type JournalShift } from "../shifts/data";
+import { All, Badge, Empty, Glyph, Head, Jump, Seg, Tabs, type Tone } from "@/shared/ui/ui";
+import { day, fmt, HMS, money, secs } from "@/shared/format";
+import { Spark } from "@/shared/ui/Spark";
+import { useCustomBoard } from "@/shared/customBoard";
+import { useNewcomers } from "@/shared/useNewcomers";
+import { CLAIM_KIND, ClaimAnswer, useMyMatters } from "@/shared/waiting/MyMatters";
+import { titleLink } from "@/shared/waiting/links";
+import { useTeamShiftReports } from "@/shared/shifts/teamReports";
+import { journalOf, useShiftsPeriod, type JournalShift } from "@/shared/shifts/teamShifts";
+import { shiftsWindow } from "@/shared/shiftsWindow";
 import "./owner.css";
 
 type Board = NonNullable<WorkboardTodayResponse["team"]>;
@@ -57,15 +63,15 @@ function blocks(team: Team, date: string) {
 }
 function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string; showGaps: () => void }) {
   const navigate = useNavigate();
-  const dateNow = moscow(stamp);
+  const dateNow = moscowDayOf(stamp);
   const state = useBackState("Сегодня");
   const [detail, setDetail] = useState<Team | null>(null);
   const goToPerson = (id: number) => navigate(personPath(id, "", "schedule"), { state });
   const [d, setDay] = useState(0),
-    date = plus(dateNow, d);
+    date = addDays(dateNow, d);
   const gaps = gapsOf(data).filter((x) => x.day === date);
   const now = d === 0,
-    at = clock(stamp),
+    at = formatTimeOfDay(stamp),
     position = Number(at.slice(0, 2)) * 60 + Number(at.slice(3)),
     marker = (100 * position) / 1440 + "%";
   const slot = gaps[0];
@@ -80,7 +86,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
             label="День графика"
             opts={Array.from(
               { length: 3 },
-              (_, n) => [n, n === 0 ? "Сегодня" : n === 1 ? "Завтра" : day(plus(dateNow, n))] as const,
+              (_, n) => [n, n === 0 ? "Сегодня" : n === 1 ? "Завтра" : day(addDays(dateNow, n))] as const,
             )}
             onChange={setDay}
           />
@@ -185,7 +191,7 @@ function ScheduleBoard({ data, at: stamp, showGaps }: { data: Board; at: string;
               <CircleAlert size={16} />
               {gaps.length === 1
                 ? slot.team + " · " + slot.start + "–" + slot.end + " без чаттера"
-                : gaps.length + " " + plural(gaps.length, "окно", "окна", "окон") + " без чаттера"}
+                : gaps.length + " " + ruPlural(gaps.length, "окно", "окна", "окон") + " без чаттера"}
             </>
           ) : (
             <>
@@ -288,7 +294,7 @@ function Overview({
               <div>
                 <b>{s.name}</b>
                 <small>
-                  {clock(s.startedAt)}–сейчас{row?.pause && " · " + row.pause}
+                  {formatTimeOfDay(s.startedAt)}–сейчас{row?.pause && " · " + row.pause}
                 </small>
                 <ChevronRight size={15} />
               </div>
@@ -399,6 +405,21 @@ function Queue({ inbox }: { inbox: InboxData }) {
   );
 }
 
+const LIVE_ORDERS: readonly CustomOrderState[] = ["recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused"];
+
+/**
+ * The board's three numbers (customs facts spec §13), each with its orders: in work (every live order), burning (Hub's
+ * `burning` — a given order something still stands against too), shot and not given to the fan yet.
+ */
+function boardNumbers(orders: readonly CustomBoardOrder[]) {
+  const live = orders.filter((order) => LIVE_ORDERS.includes(order.state));
+  return {
+    live,
+    burning: orders.filter((order) => order.burning),
+    shotNotGiven: live.filter((order) => order.facts.shot.value === "yes" && order.facts.given.value !== "yes"),
+  };
+}
+
 function OrderStats() {
   const go = useNavigate();
   const board = useCustomBoard();
@@ -459,7 +480,7 @@ function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, Jour
             <span className="itemtitle">
               <b>{x.name}</b>
               <small>
-                {clock(x.startedAt)}–{clock(x.endedAt)} · {time(x.workedMinutes)} · {x.pages.join(", ")}
+                {formatTimeOfDay(x.startedAt)}–{formatTimeOfDay(x.endedAt)} · {formatDuration(x.workedMinutes)} · {x.pages.join(", ")}
               </small>
             </span>
             {s?.paceSeries && <Spark values={s.paceSeries} ink="var(--plot)" />}
@@ -491,8 +512,8 @@ export default function Owner({ team: data, now }: { team: Board | undefined; no
   const [gaps, setGaps] = useState(false);
   // Live and yesterday stay on Moscow time when the sales table is looking at a different week.
   // On first load all three panels subscribe to the very same sales and numbers queries.
-  const to = moscow(now ?? new Date().toISOString());
-  const from = plus(to, -6);
+  const to = moscowDayOf(now ?? new Date().toISOString());
+  const from = addDays(to, -6);
   const period = resolvePeriod({ kind: "range", from, to }, to);
   const window = shiftsWindow(period);
   const { sales, numbers } = useShiftsPeriod({ window, period, page: null, current: true });

@@ -5,8 +5,8 @@ import { shiftReportBuilder, shiftReportsListBuilder, teamShiftsBuilder, type Wb
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { addDays } from "@agency_hub_core/ui/moscow";
 import { shiftSettling } from "@agency_hub_core/ui/shiftLive";
-import { reportKey } from "@/screens/report/reread";
 import { kernel } from "@/shared/hub";
+import { reportKey } from "@/shared/reportKey";
 import { reviewKey } from "@/shared/reviewRead";
 import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { modelOf } from "./reviewIndex.js";

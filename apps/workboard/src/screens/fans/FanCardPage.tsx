@@ -2,7 +2,7 @@ import { usePrefetchQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { pageFanDetailQuery, usePageFanDetail } from "@/screens/fans/data";
+import { pageFanDetailQuery, usePageFanDetail } from "@/shared/fanReads";
 import { useAuthMe } from "@/screens/fans/frame";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { useDashboardShell } from "@/screens/fans/frame";

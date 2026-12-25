@@ -12,7 +12,7 @@ import {
   type AuthorshipCounts,
   type AuthorshipPage,
   type AuthorshipState,
-} from "./data.js";
+} from "./authorship";
 
 /** «8 % · 161»: the share without an author and how many; «—» with nothing to count. */
 function withoutAuthor(all: number, authored: number): string {

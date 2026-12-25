@@ -13,8 +13,7 @@ import "./home.css";
  * they work any. The team's parts are drawn only under `leadsTeam`: their code never comes to a session that leads nothing.
  */
 const TeamToday = part(() => import("./Team.js").then((module) => module.teamReady()));
-
-const TeamSales = part(() => import("../shifts/index.js").then((module) => module.shiftsReady()));
+const TeamSales = part(() => import("./TeamSales.js"));
 const HomeHeader = part(() => import("./HomeHeader.js"));
 const Personal = part(() => import("./Personal.js"));
 
@@ -46,7 +45,7 @@ export function TodayScreen() {
         <div className="wb-block">
           {/* A first visit knows no height: the board under the sales waits below the window, where they will put it. */}
           <PartPlace fallback={<Skeleton height={team ? "100vh" : 560} radius={16} />}>
-            {team ? <TeamSales home /> : <Personal days={days} />}
+            {team ? <TeamSales /> : <Personal days={days} />}
           </PartPlace>
         </div>
         {team && (

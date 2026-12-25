@@ -1,7 +1,7 @@
 /*
- * Смены → Отчёты: what the card of «Мои» (my-shifts.css) does not say itself — the period's line, a day's head, the
- * person on a card, a report's pages and the comment for the next shift. Tokens only. At 640 px and below everything is
- * one column and nothing is wider than the screen.
+ * Смены → Отчёты: what a shift's card (shared/shifts/shift-card.css) does not say itself — the period's line, a day's
+ * head, a report's pages and the comment for the next shift. Tokens only. At 640 px and below everything is one column
+ * and nothing is wider than the screen.
  */
 @layer components {
   /* ------------------------------------------------------------ The period's line */
@@ -95,42 +95,6 @@
 
   /* -------------------------------------------------------------- A card */
 
-  .mys-card__head--who {
-    gap: 4px;
-  }
-
-  .mys-card__head--who .ui-person__name {
-    font-weight: 600;
-  }
-
-  /* No room beside the money: «пауза с …» goes under the clock instead of over the sum's words. */
-  .mys-card__head--who .ui-person__end {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    gap: 2px 6px;
-  }
-
-  /* The clock beside the name, the meta line under the name. */
-  .mys-card__head--who .mys-card__meta {
-    padding-left: 52px;
-  }
-
-  .mys-card__time-link {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  .mys-card__time-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .mys-card__time-link:focus-visible {
-    border-radius: 4px;
-    outline: var(--ui-focus);
-    outline-offset: var(--ui-focus-offset);
-  }
-
   /* A report of several pages: each page's sum under the total. */
   .rep-card__pages {
     display: flex;
@@ -194,10 +158,6 @@
 
     .rep-feed {
       gap: 24px;
-    }
-
-    .mys-card__head--who .mys-card__meta {
-      padding-left: 0;
     }
 
     .rep-card__pages li {

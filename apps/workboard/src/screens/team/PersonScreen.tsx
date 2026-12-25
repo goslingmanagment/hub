@@ -5,13 +5,14 @@ import { Badge, Card, EmptyState, ErrorState, LinkButton, Money, Skeleton, Statu
 import { hubPersonPath } from "@agency_hub_core/contracts";
 import { capitalized, periodShort, ROLE_WORD, statusOf } from "@agency_hub_core/ui/people/words";
 import { ruPlural } from "@agency_hub_core/ui/plural";
-import { carryParams, hubHref, personPath, ShiftLink, useBackTarget, workPath, type PersonTab } from "@/shared/links";
+import { carryParams, hubHref, personPath, useBackTarget, workPath, type PersonTab } from "@/shared/links";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { SkeletonLine } from "@/shared/SkeletonLine";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
 import { usePeriod } from "@/shared/usePeriod";
 import { useMe } from "@/shared/useMe";
+import { ShiftLink } from "@/shared/ShiftLink";
 import { usePersonCard, type PersonSummary } from "./data.js";
 import { SalesTab } from "./SalesTab.js";
 import { pagesInOrder } from "./ShiftTable.js";

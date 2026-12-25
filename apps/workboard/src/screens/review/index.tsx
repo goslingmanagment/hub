@@ -13,8 +13,8 @@ import { useMe, type Viewer } from "@/shared/useMe";
 import { reviewSummaryQuery, useShiftReview, useShiftsAround } from "./data.js";
 import { usePeopleIndex } from "@/shared/people";
 import { salesHint } from "./overview.js";
-import { useAlign, type Reading } from "./studio/pinned.js";
-import { tabFrom } from "./studio/tab.js";
+import { useAlign, type Reading } from "./pinned.js";
+import { tabFrom } from "./tab.js";
 import "./review.css";
 
 /** The review while nothing of it is known: the opened tab's parts, in the places they take. */
@@ -91,8 +91,8 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
   );
 }
 
-const FullReview = part(() => import("./studio/Review.js"));
-const ReviewPreview = part(() => import("./studio/Preview.js"));
+const FullReview = part(() => import("./Review.js"));
+const ReviewPreview = part(() => import("./Preview.js"));
 
 /** What a review opened from another screen is drawn with at once (routes.tsx). On a page just opened its outline comes first. */
 export const reviewParts = (_viewer: Viewer, opened?: URLSearchParams) => (opened === undefined ? [ReviewPreview] : []);

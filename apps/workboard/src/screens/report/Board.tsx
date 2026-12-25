@@ -11,7 +11,7 @@ import { Rail } from "./Rail";
 import { RailBar } from "./RailBar";
 import { SaleCard } from "./SaleCard";
 import { useBoard, type BoardApi, type Host } from "./useBoard";
-import type { PortTransport } from "./transport";
+import type { PortTransport } from "@/shared/frame/transport";
 
 /**
  * The «Отчёт» board (package R; the design of 2026-11-21, report-board-redesign/synthesis/mockup.html): one component,
@@ -32,7 +32,7 @@ export function ReportBoard({ report, host, transport, light, find }: {
   const api = useBoard({ report, host, transport: transport ?? null, light: light ?? null, findOnOpen: find === true });
   useBoardKeys(api);
   return (
-    // In the frame the board takes the scheme the frame is given, never a choice saved in Workboard (board.css). A
+    // In the frame the board takes the scheme the frame is given, never a choice saved in Workboard (gate.css). A
     // counted board has five columns (no comment's).
     <div className={`rb${host === "frame" ? " is-frame" : ""}${api.board.phase === "counted" ? " is-five" : ""}`}>
       <Header api={api} />

@@ -4,7 +4,7 @@ import { Navigate } from "react-router";
 import type { AccountStartResponse, PersonStartStepId } from "@agency_hub_core/contracts";
 import { Bar, Button, Card, ErrorState, LinkButton, Skeleton, SkeletonText, cx } from "@agency_hub_core/ui";
 import { CHATTER_SITE_ORIGIN } from "@agency_hub_core/ui/sites";
-import { copyText } from "@/screens/payouts/copy";
+import { copyAndSay } from "@/shared/copy";
 import { PayoutDetails } from "@/shared/PayoutDetails";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { useAccountStart } from "@/shared/start";
@@ -133,7 +133,7 @@ function StepMore({ id, done, data }: { id: PersonStartStepId; done: boolean; da
       <div className="start-login">
         <span className="start-login__label">Логин</span>
         <code className="start-login__value">{data.username}</code>
-        <Button size="sm" icon={Copy} onClick={() => void copyText(data.username, "Логин скопирован")}>Скопировать</Button>
+        <Button size="sm" icon={Copy} onClick={() => void copyAndSay(data.username, "Логин скопирован")}>Скопировать</Button>
       </div>
     );
   }

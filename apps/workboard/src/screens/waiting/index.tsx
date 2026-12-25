@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button, ErrorState, Skeleton, toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
-import { WaitingList, heldAttemptOf, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
+import { WaitingList, heldAttemptOf, waitingSummary, type FanRefOnPage, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
 import { useSaleQuestions } from "@/shared/decisions";
 import { kernel } from "@/shared/hub";
 import { previewId } from "@/app/document";
@@ -16,15 +16,14 @@ import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import type { HubPage } from "@/shared/usePages";
 import { useSearchParam } from "@/shared/useSearchParam";
-import { ResolveSendModal } from "../decisions/HeldSends";
-import { ChargebackDecisionList } from "./ChargebackDecisionCard";
-import { pendingChargebacksQuery, useHeldSends, useWaitingCounts } from "./data";
+import { ResolveSendModal } from "./HeldSends";
+import { ChargebackDecisionList } from "@/shared/chargebacks/ChargebackDecisionCard";
+import { pendingChargebacksQuery, useFanNames, useHeldSends, useWaitingCounts, type HeldSend } from "./data";
 import { DisputeModal, NobodyModal, OffPlatformModal, UnlinkedModal } from "./Disputes";
-import { lineLink, titleLink } from "./links";
+import { lineLink, titleLink } from "@/shared/waiting/links";
 import { LoadingLines } from "./LoadingLines";
-import { ClaimAnswer } from "./MyMatters";
-import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "./Questions";
-import { useFanNames, type FanRefOnPage, type HeldSend } from "../decisions/data";
+import { ClaimAnswer } from "@/shared/waiting/MyMatters";
+import { AskModal, MyOpenQuestions, QuestionModal, useMyOpenQuestions } from "@/shared/waiting/Questions";
 
 /**
  * Workboard's «Ждут вас»: the one list (packages/ui waiting/WaitingList.tsx) over the viewer's matters, with

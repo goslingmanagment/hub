@@ -6,11 +6,12 @@ import { Button, cx, ErrorState, Skeleton } from "@agency_hub_core/ui";
 import { orderAhead } from "@/shared/rows/ahead";
 import { readFailure, useCustomOrder } from "./data";
 import { useQuickStep } from "./facts-actions";
+import { FanLabel } from "./facts-chat";
 import { CF_EASE, Collapse, prefersReducedMotion, useOpenCardInWindow } from "./facts-motion";
 import { OrderBody } from "./facts-order";
 import { FactChain, stageOf, tint } from "./facts-steps";
-import { dueWords, fanName, initialsOf, moneyWords, priceOf, priority, toneOf } from "./facts-words";
-import { ASKS, StepModal } from "./index";
+import { dueWords, fanName, moneyWords, priceOf, priority, toneOf } from "./facts-words";
+import { ASKS, StepModal } from "./forms";
 
 export interface CardView {
   code: string | null;
@@ -19,18 +20,6 @@ export interface CardView {
   now: string;
   owner: boolean;
   framed: boolean;
-}
-
-export function FanLabel({ name, code, info, model }: { name: string; code?: string; info: string; model: string | null }) {
-  return (
-    <div className="cf-fan">
-      <span className={cx("cf-ava", tint(model))} aria-hidden>{initialsOf(name) || "?"}</span>
-      <div className="cf-fan__t">
-        <div><b>{name}</b>{code && <i>{code}</i>}</div>
-        <small>{info}</small>
-      </div>
-    </div>
-  );
 }
 
 function OrderSkeleton() {

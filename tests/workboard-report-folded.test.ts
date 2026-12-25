@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 // The extension keeps the report's frame loaded while folded, and the browser calls it visible: the board's timers stop
-// with the frame's own watcher (shared/frame.tsx `watchFrameSeen`) and go on when it is shown.
+// with the frame's own watcher (shared/frame/frame.tsx `watchFrameSeen`) and go on when it is shown.
 
 /** The browser as the frame's code meets it, there before TanStack loads: without a window it runs no timer at all. */
 const page = vi.hoisted(() => {
@@ -21,12 +21,12 @@ const page = vi.hoisted(() => {
 // Workboard's client, which the frame's module can point at the extension's port: not used here.
 vi.mock("../apps/workboard/src/shared/hub.ts", () => ({ setFrameClient: () => {} }));
 
-import { quietWhileFolded } from "../apps/workboard/src/shared/frameLive.ts";
+import { quietWhileFolded } from "../apps/workboard/src/shared/frame/live.ts";
 import { focusManager, QueryClient, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 interface Place { seen: () => boolean; shown: () => void; stop: () => void }
 // By a path the root typecheck does not follow: the module is Workboard's, checked with it.
-const FRAME = "../apps/workboard/src/shared/frame.tsx";
+const FRAME = "../apps/workboard/src/shared/frame/frame.tsx";
 const { watchFrameSeen } = await import(FRAME) as { watchFrameSeen: (onChange?: (seen: boolean) => void) => Place };
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 

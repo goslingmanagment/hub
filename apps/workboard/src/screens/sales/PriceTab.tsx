@@ -7,24 +7,22 @@ import { ruPlural } from "@agency_hub_core/ui/plural";
 import { personPath, useBackState } from "@/shared/links";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
+import { share } from "./data";
+import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, MoneyBar, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
+import { usePeopleIndex } from "@/shared/people";
 import {
-  MAX_DAYS,
   MIN_SAMPLE,
   bestPrice,
   cheapShare,
-  keepShown,
   perMessageMills,
   priceView,
-  readWindow,
   salesPpvQuery,
-  share,
   type PpvCell,
   type PpvCounts,
   type PpvLine,
   type PriceView,
-} from "./data";
-import { BACK_LABEL, barWidth, BeyondReach, BySwitch, Folds, HowItCounts, LineName, MoneyBar, NoAnswer, SalesContent, SalesHeader, WindowNotice, openColumn, panelColumns, skeletonColumns, useSalesParams, windowWords } from "./parts";
-import { usePeopleIndex } from "@/shared/people";
+} from "@/shared/sales/priceSpeed";
+import { MAX_DAYS, keepShown, readWindow } from "@/shared/sales/window";
 
 /**
  * Цена: which price of a paid message brings money — by the money one sent
