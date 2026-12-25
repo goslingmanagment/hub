@@ -30,7 +30,7 @@ export {
 const MINUTE = 60_000;
 const cardKey = (code: string) => ["people", "person", code] as const;
 
-export { useTeamPeople } from "./teamPeople";
+export { useTeamPeople } from "@/shared/people";
 
 /**
  * A person «Ввод» is shown for (the owner's card, `start.newcomer`): a chatter not working yet — invited, or set up for

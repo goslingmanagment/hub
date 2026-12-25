@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { usePageSpenderAutoList } from "@/screens/fans/data";
-import { KernelApiError } from "@/screens/fans/sdk";
+import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { usePageFilter } from "@/screens/fans/frame";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { SearchInput } from "@/screens/fans/parts/SearchInput";

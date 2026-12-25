@@ -1,7 +1,6 @@
 import { useSearchParams } from "react-router";
 import { opensOwnDay, ownDayPeriod } from "@agency_hub_core/shared";
 import { Skeleton } from "@agency_hub_core/ui";
-import { leadOnly } from "@/shared/leadOnly";
 import { part, PartPlace } from "@/shared/part";
 import { useMe, type Viewer } from "@/shared/useMe";
 import { OwnToday, PersonalWork } from "./Own";
@@ -10,12 +9,12 @@ import "./home.css";
 
 /**
  * «Сегодня» — Workboard's home for every role (products plan §2.3, package W): one screen, the role changes what is in
- * it. A chatter: their own day (Own.tsx). Whoever leads a team: the teams first (Team.tsx, behind the lead boundary),
- * then their own shifts if they work any.
+ * it. A chatter: their own day (Own.tsx). Whoever leads a team: the teams first (Team.tsx), then their own shifts if
+ * they work any. The team's parts are drawn only under `leadsTeam`: their code never comes to a session that leads nothing.
  */
-const TeamToday = leadOnly(() => import("./Team.js").then((module) => module.teamReady()));
+const TeamToday = part(() => import("./Team.js").then((module) => module.teamReady()));
 
-const TeamSales = leadOnly(() => import("../shifts/index.js").then((module) => module.shiftsReady()));
+const TeamSales = part(() => import("../shifts/index.js").then((module) => module.shiftsReady()));
 const HomeHeader = part(() => import("./HomeHeader.js"));
 const Personal = part(() => import("./Personal.js"));
 

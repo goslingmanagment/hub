@@ -411,13 +411,6 @@ export const pageManageHandlers: DemoHandlers = {
     return { sets: sets.slice(0, limit).map((set) => shown(found.store, set)) };
   },
 
-  adminPageChangeShow: (request) => {
-    const found = pageOf(request);
-    if (isReply(found)) return found;
-    const set = setOf(found.store, request);
-    return isReply(set) ? set : shown(found.store, set);
-  },
-
   adminPageChangePrepare: (request) => {
     const found = pageOf(request);
     if (isReply(found)) return found;

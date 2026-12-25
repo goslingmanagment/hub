@@ -532,7 +532,7 @@ const CAPTIONS = [
   "",
 ] as const;
 
-export const TAGS = [
+const TAGS = [
   "lingerie", "cosplay", "fitness", "petite", "blonde", "brunette", "redhead", "tattoos", "bikini", "yoga",
   "goth", "asmr", "outdoor", "curvy", "teasing", "girlnextdoor", "dance", "shower", "stockings", "smile",
 ] as const;

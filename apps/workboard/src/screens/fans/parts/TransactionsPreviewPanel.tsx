@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { usePageFanTransactions } from "@/screens/fans/data";
-import { kernel } from "@/screens/fans/sdk";
+import { kernel } from "@/shared/hub";
 import { NoAnswerPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { TableSkeleton } from "@agency_hub_core/ui/console/TableSkeleton";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";

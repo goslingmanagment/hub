@@ -9,7 +9,7 @@ import {
   usePageFanProfileVersions,
   usePageFanTransactions,
 } from "@/screens/fans/data";
-import { kernel } from "@/screens/fans/sdk";
+import { kernel } from "@/shared/hub";
 import { ChainMoney } from "@/screens/fans/frame";
 import { ChatPreviewPanel, ChatSkeleton } from "@/screens/fans/parts/ChatPreviewPanel";
 import { FanIntelligenceMarkdown } from "@/screens/fans/parts/FanIntelligenceMarkdown";

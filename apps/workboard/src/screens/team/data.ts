@@ -51,7 +51,6 @@ const MINUTE = 60_000;
 
 type PeopleSummaryAnswer = KernelOperationResponse<"teamPeopleSummary">;
 type ChatterStatsAnswer = KernelOperationResponse<"teamChatterStats">;
-export type Stats = NonNullable<ChatterStatsAnswer["stats"]>;
 export type { PersonNow, PersonRole, PersonState, SaleKind };
 
 // ─────────────────────────────────────────────── The screens' shapes

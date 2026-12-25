@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { pageFanDetailQuery, usePageFanDetail } from "@/screens/fans/data";
 import { useAuthMe } from "@/screens/fans/frame";
-import { KernelApiError } from "@/screens/fans/sdk";
+import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { useDashboardShell } from "@/screens/fans/frame";
 import { useScreenPeriod } from "@agency_hub_core/ui/console/useScreenPeriod";
 import { PLATFORM_WORD } from "@agency_hub_core/ui/console/PlatformBadge";

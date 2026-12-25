@@ -42,7 +42,7 @@
           var port = event.ports[0];
           if (early.offer) {
             if (port) port.close();
-          } else if (port || data.v !== 2) early.offer = event;
+          } else if (port || (data.v !== 2 && data.v !== 3)) early.offer = event;
         }
         window.addEventListener("message", onOffer);
         window.__wbFrame = early;

@@ -13,6 +13,8 @@
  * failed request, never as a silently wrong screen.
  */
 import type { KernelOperationKey, KernelOperationResponse } from "@agency_hub_core/contracts";
+// By its file: Vite's own process loads this module too (plugin.ts), without the apps' aliases.
+import { millsFromDollarsRounded, millsToNumber } from "../shared/src/money.ts";
 
 export type DemoRole = "owner" | "team_lead" | "chatter";
 
@@ -120,7 +122,7 @@ export function spendTail(random: () => number, median: number, spread = 1.1): n
 
 /** Dollars to the wire's integer mills ($0.001). */
 export function mills(dollars: number): number {
-  return Math.round(dollars * 1000);
+  return millsToNumber(millsFromDollarsRounded(dollars));
 }
 
 /** Dollars to micro-USD (AI spend). */

@@ -1137,8 +1137,6 @@ export const shiftReportBoardHandlers: DemoHandlers = {
     state.phase = "draft";
     return null;
   }) ?? noBoard(),
-  shiftReportReopenCancel: (request) => (SCENARIO_OF.has(shiftOf(request)) ? demoError(409, "Conflict", "«Отмены» правки больше нет", { reason: "gone" }) : noBoard()),
-  shiftReportResend: (request) => (SCENARIO_OF.has(shiftOf(request)) ? demoError(409, "Conflict", "«Досдать» больше нет", { reason: "gone" }) : noBoard()),
   // The sale game: a part of Lev's share to a colleague (at once), «Не моя» / «В общак» on a counted line.
   shiftReportMove: (request) => write(request, shiftOf(request), (state) => {
     const body = request.body as { transactionId: number; expectedDecisionId: number | null; shares?: Array<{ userId: number; percent: number }>; word?: "not_mine" | "pot" };
