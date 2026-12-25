@@ -234,7 +234,7 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
           ) : (
             <p className="fan-sub">Досье пока нет. Оно появится, когда чаттер сохранит полное саммари в расширении.</p>
           )}
-          <Disclosure summary="История версий" open={historyOpen} onOpenChange={setHistoryOpen}>
+          <Disclosure lazy summary="История версий" open={historyOpen} onOpenChange={setHistoryOpen}>
             {versions.isLoading ? <p className="fan-sub">Загружаем версии…</p>
               : versions.isError ? <ErrorState compact onRetry={versions.refetch} />
               : (versions.data?.items.length ?? 0) === 0 ? <p className="fan-sub">Сохранённых версий пока нет.</p>

@@ -59,12 +59,14 @@ export function AiCostsPage() {
         window="Остаток на сегодня · Расходы по МСК"
         fresh={data ? { at: data.generatedAt, refreshing: spend.isFetching, onRefresh: () => void Promise.all([spend.refetch(), usage.refetch()]) } : undefined}
       />
-      <SectionIndex label="К разделу расходов" items={[
-        { id: "ai-wallet", label: "Счета" },
-        { id: "ai-period-title", label: "Расходы" },
-        { id: "ai-people-title", label: "По сотрудникам" },
-        ...(data?.features.length === 0 ? [] : [{ id: "ai-unit-title", label: "Цена результата" }]),
-      ]} />
+      {data && (
+        <SectionIndex label="К разделу расходов" items={[
+          { id: "ai-wallet", label: "Счета" },
+          { id: "ai-period-title", label: "Расходы" },
+          { id: "ai-people-title", label: "По сотрудникам" },
+          ...(data.features.length === 0 ? [] : [{ id: "ai-unit-title", label: "Цена результата" }]),
+        ]} />
+      )}
       <AiMoneyBlock />
       {data && <QueryNotice error={spend.isError} stale retry={spend.refetch} at={spend.dataUpdatedAt} />}
       {!data && spend.isError ? (

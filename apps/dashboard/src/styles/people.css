@@ -166,7 +166,7 @@
   .application-progress[data-state=sent] i { background: var(--ui-good); }
   .application-progress[data-state=abandoned] i { background: var(--ui-series-compare); }
   .hub-applications .ui-table td { padding-block: 14px; }
-  .hub-applications .ui-table :is(td:first-child, .ui-table__muted) { white-space: nowrap; }
+  .hub-applications .ui-table .ui-table__muted { white-space: nowrap; }
   .hub-applications .ui-table td:nth-child(3) { min-width: 240px; max-width: 420px; }
   /* «Незавершённые подключения» of the pages' settings */
   .hub-proposals > summary {
@@ -188,7 +188,7 @@
   @media (min-width: 721px) and (max-width: 1320px) {
     .hub-applications .ui-table :is(td,th) { padding-inline: 9px; }
     .hub-applications .ui-table .ui-table__muted { white-space: normal; }
-    .hub-applications .ui-table td:first-child { white-space: normal; min-width: 116px; }
+    .hub-applications .ui-table td:first-child { min-width: 116px; }
     .hub-applications .ui-table td:nth-child(3) { min-width: 92px; overflow-wrap: anywhere; }
   }
   @media (max-width: 940px) {

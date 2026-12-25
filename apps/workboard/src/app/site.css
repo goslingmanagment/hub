@@ -48,7 +48,7 @@
   [data-wb-site] .ui-btn--primary { color: var(--wb-on-accent); }
   [data-wb-site] :is(button:enabled, select) { cursor: pointer; }
   [data-wb-site] :is(button, a, select, input):focus-visible {
-    outline: 2px solid var(--wb-ring); outline-offset: 2px;
+    outline: 2px solid var(--wb-ring);
   }
   [data-wb-site] .ui-btn { font-weight: 525; }
   [data-wb-site] .wb-main :where(.ui-card, .today-work .today-card) { box-shadow: var(--wb-card-shadow); }

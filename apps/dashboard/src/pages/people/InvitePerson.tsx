@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { PERSON_CODE_PATTERN, type AdminPersonCreateBody } from "@agency_hub_core/contracts";
 import { Button, Checkbox, Disclosure, Field, Modal, Notice, Segmented, Spinner, TextInput } from "@agency_hub_core/ui";
 import { moscowToday } from "@agency_hub_core/look/moscow";
@@ -53,7 +53,6 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
   /** A person without a login was added. */
   onAdded: (created: CreatedPerson) => void;
 }) {
-  const form = useId();
   const pages = useAccessPages();
   const users = useAccessUsers();
   const [name, setName] = useState("");
@@ -156,14 +155,14 @@ export function InvitePerson({ people, create, onClose, onCreated, onAdded }: {
         <>
           {working.length > 0 && <span className="access-invite__picked">{working.length} {ruPlural(working.length, "страница", "страницы", "страниц")}</span>}
           <Button disabled={pending} onClick={close}>Отмена</Button>
-          <Button type="submit" form={form} variant="primary" disabled={tried && !ready} loading={pending}>
+          {/* Not the form's submit: Enter in the first field would add a person under a code that never changes. */}
+          <Button variant="primary" disabled={tried && !ready} loading={pending} onClick={submit}>
             {pending ? "Создаём…" : withLogin ? "Создать приглашение" : "Добавить в команду"}
           </Button>
         </>
       )}
     >
       <form
-        id={form}
         className="access-invite"
         noValidate
         onSubmit={(event) => {

@@ -54,9 +54,9 @@
   .hub-initials[data-tone="6"] { --ink: light-dark(#35649c, #91b9ef); }
   .hub-person {
     display: inline-flex; flex-direction: row; gap: 10px; align-items: center; font-weight: 555;
-    letter-spacing: -.01em; min-width: 0;
+    letter-spacing: -.01em; min-width: 0; overflow-wrap: anywhere;
   }
-  .hub-person > :not(.hub-initials) { min-width: 0; overflow-wrap: anywhere; }
+  .hub-person > :not(.hub-initials) { min-width: 0; }
   .hub-screen :is(tr, .ui-quiet-link):has(a:focus-visible) { background: var(--ui-accent-soft); }
   .hub-drill {
     display: inline-flex; align-items: center; gap: 6px; color: var(--ui-accent); font-size: 13.5px;

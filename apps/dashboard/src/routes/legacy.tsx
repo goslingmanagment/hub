@@ -1,5 +1,5 @@
 import { Navigate, useLocation, useParams } from "react-router";
-import { legacyTarget, type LegacyRule } from "@/lib/redirects";
+import { legacyTarget, withoutBeta, type LegacyRule } from "@/lib/redirects";
 import { isWorkboardHref } from "@/lib/workboard";
 import { LeaveForWorkboard } from "./ToWorkboard.js";
 
@@ -15,4 +15,10 @@ export function Legacy({ rule }: { rule: LegacyRule }) {
   const target = legacyTarget(rule, params, location.search, location.hash);
   if (isWorkboardHref(target.pathname)) return <LeaveForWorkboard href={`${target.pathname}${target.search}${target.hash}`} />;
   return <Navigate to={target} state={location.state} replace />;
+}
+
+/** An address of the beta: a bookmark, or an entry left in a tab's history by the build before («Назад» brings it here). */
+export function FromBeta() {
+  const { pathname, search, hash, state } = useLocation();
+  return <Navigate to={{ pathname: withoutBeta(pathname), search, hash }} state={state} replace />;
 }
