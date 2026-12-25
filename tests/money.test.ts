@@ -191,6 +191,7 @@ describe("money helpers", () => {
 
 import {
   millsDividedBy,
+  millsSplitBy,
   millsFromCents,
   millsFromDollars,
   millsFromInteger,
@@ -296,5 +297,19 @@ describe("money codec (Stage 27)", () => {
     expect(() => millsDividedBy(1000n, 0)).toThrow(/Invalid divisor/);
     expect(() => millsDividedBy(1000n, -2)).toThrow(/Invalid divisor/);
     expect(() => millsDividedBy(1000n, 1.5)).toThrow(/Invalid divisor/);
+  });
+
+  it("splits an amount by percents, the leftover mills to the largest remainders", () => {
+    const split = (value: bigint, shares: Array<[userId: number, percent: number]>) =>
+      millsSplitBy(value, shares.map(([userId, percent]) => ({ userId, percent }))).map((share) => share.mills);
+    // 330.33, 330.33, 340.34; then 0.66, 0.66, 0.68: a tie goes to the lower login, whatever the order.
+    expect(split(1_001n, [[103, 33], [101, 33], [102, 34]])).toEqual([330n, 330n, 341n]);
+    expect(split(2n, [[103, 33], [101, 33], [102, 34]])).toEqual([0n, 1n, 1n]);
+    expect(split(-1_001n, [[102, 50], [101, 50]])).toEqual([-500n, -501n]);
+    // Not 100 %: in proportion to their sum, still the whole amount.
+    expect(split(1_000n, [[101, 30], [102, 30]])).toEqual([500n, 500n]);
+    expect(split(-100n, [[101, 100], [102, 50]])).toEqual([-67n, -33n]);
+    expect(split(1_000n, [[101, 0], [102, 0]])).toEqual([0n, 0n]);
+    expect(split(1_000n, [])).toEqual([]);
   });
 });

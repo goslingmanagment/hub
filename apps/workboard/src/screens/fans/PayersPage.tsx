@@ -8,6 +8,7 @@ import {
   type SpenderRetentionStatus,
 } from "@agency_hub_core/shared";
 import type { SpenderListResponse } from "@agency_hub_core/contracts";
+import { platformWord } from "@agency_hub_core/look/words";
 import { useSpenders } from "@/screens/fans/data";
 import { useDashboardShell } from "@/screens/fans/frame";
 import { usePageFilter } from "@/screens/fans/frame";
@@ -25,7 +26,7 @@ import { changeDirection, formatCount, formatDateTime, formatDayRange, formatMil
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { pathSegment } from "@agency_hub_core/ui/path";
-import { PLATFORM_DISPLAY_NAME, resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
+import { resolveExternalLink, type ExternalLinkPlatform } from "@agency_hub_core/ui/console/platformUrls";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 import { isPlainRowClick } from "@agency_hub_core/ui/console/rowClick";
 import { AwaitingNote, FanCell, GoneMark, TierMark } from "./FanCell.js";
@@ -161,7 +162,7 @@ export function PayersPage() {
             value={platform}
             onChange={(event) => update({ platform: event.target.value === "fansly" ? null : event.target.value, fan: null, show: null })}
           >
-            {platforms.map((one) => <option key={one} value={one}>{PLATFORM_DISPLAY_NAME[one]}</option>)}
+            {platforms.map((one) => <option key={one} value={one}>{platformWord(one)}</option>)}
           </Select>
         )}
         <Select
@@ -438,7 +439,7 @@ function menuItems(row: Row, input: {
   conversationId: string | null;
 }): RowMenuItem[] {
   const platform = input.platform as ExternalLinkPlatform;
-  const site = PLATFORM_DISPLAY_NAME[platform] ?? input.platform;
+  const site = platformWord(platform);
   // On «Все страницы» the chat's number may be another page's: the profile only.
   const chatId = input.pageLabel ? input.conversationId : null;
   const link = resolveExternalLink(platform, { username: row.fan.username, platformConversationId: chatId });

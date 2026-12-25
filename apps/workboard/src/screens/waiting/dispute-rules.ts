@@ -1,4 +1,5 @@
 import type { SaleDisputeResponse } from "@agency_hub_core/contracts";
+import { millsSplitBy, millsToNumber } from "@agency_hub_core/shared";
 
 /**
  * The owner's dispute window's rules, pure: whether the case is settled (no presses then), and what the owner's own split
@@ -35,17 +36,7 @@ export function splitOf(data: SaleDisputeResponse, input: { editedUserId: number
   return { first, error: null };
 }
 
-/** What each side's percent comes to, for the live preview: the largest remainder, as Hub splits a decision (Hub's own split counts). */
+/** What each side's percent comes to, for the live preview, as Hub splits a decision (Hub's own split counts). */
 export function splitPreview(net: number, shares: ReadonlyArray<{ userId: number; percent: number }>): Array<{ userId: number; mills: number }> {
-  const size = Math.abs(net);
-  const sign = net < 0 ? -1 : 1;
-  const parts = shares.map((share) => ({ userId: share.userId, base: Math.floor((size * share.percent) / 100), rest: (size * share.percent) % 100 }));
-  let left = size - parts.reduce((sum, part) => sum + part.base, 0);
-  for (const part of [...parts].sort((a, b) => b.rest - a.rest || a.userId - b.userId)) {
-    if (left <= 0) break;
-    part.base += 1;
-    left -= 1;
-  }
-  return parts.map((part) => ({ userId: part.userId, mills: sign * part.base }));
+  return millsSplitBy(net, shares).map(({ userId, mills }) => ({ userId, mills: millsToNumber(mills) }));
 }
-

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import type { TeamSaleHomeFilterWire, TeamSalesListResponse, TeamSalesListSale } from "@agency_hub_core/contracts";
+import { saleKindWord } from "@agency_hub_core/look/words";
 import { Button, EmptyState, Money, PageLabel, Section, Segmented, Skeleton, Table, cx, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatDateTime } from "@agency_hub_core/ui/format";
 import { ruPlural } from "@agency_hub_core/ui/plural";
@@ -18,14 +19,6 @@ import { Folds, HowItCounts, NoAnswer, SalesContent, SalesHeader, skeletonColumn
  * a sale of theirs). Hub reads and cuts it (`teamSalesList`); the filter by whose a sale is travels in the address
  * (`?home=owner`).
  */
-
-const KIND_WORDS: Readonly<Record<string, string>> = {
-  message_purchase: "PPV",
-  post_purchase: "пост",
-  tip: "чаевые",
-  stream_tip: "чаевые",
-  subscription: "подписка",
-};
 
 /** The filters in the row, with their words; a filter with nothing in it is left out (but «Все» and the one chosen). */
 const FILTERS: ReadonlyArray<{ value: TeamSaleHomeFilterWire; label: string }> = [
@@ -104,7 +97,7 @@ function columns(): Column<TeamSalesListSale>[] {
       cell: (sale) => (
         <span className="sales-name">
           <span className="sales-name__main">{sale.fan.name ?? (sale.fan.username ? `@${sale.fan.username}` : "фан без имени")}</span>
-          <span className="sales-sub">{KIND_WORDS[sale.kind] ?? sale.kind}</span>
+          <span className="sales-sub">{saleKindWord(sale.kind)}</span>
         </span>
       ),
       width: 160,

@@ -9,6 +9,7 @@ import {
   type TeamShiftReviewResponse,
   type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
+import { platformWord } from "@agency_hub_core/look/words";
 import { Skeleton } from "@agency_hub_core/ui";
 import { usePeopleIndex } from "@/shared/people";
 import type { BackTarget } from "@/shared/links";
@@ -429,7 +430,7 @@ function Talk({ userId, at, s, line, name, msg, back }: {
         </button>
         <div className="cThreadTitle">
           <strong>{name}</strong>
-          <span>{line.pageLabel} · {line.platform === "onlyfans" ? "OnlyFans" : "Fansly"}</span>
+          <span>{line.pageLabel} · {platformWord(line.platform)}</span>
         </div>
       </header>
       <div className="cThreadStatus">

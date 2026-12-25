@@ -1,5 +1,6 @@
 import type { AgentSyncBrowserStatus } from "@agency_hub_core/contracts";
 
+import { formatBytes } from "@/lib/format";
 import { engineAgeText, engineClockText, engineCount } from "./engineDisplay.js";
 
 // The words of the «Браузер» block of the «Синк» tab (Project Browser plan
@@ -189,13 +190,6 @@ export function browserExitIpText(browser: EngineBrowser): string {
   return parts.join(" · ");
 }
 
-function bytesText(bytes: number): string {
-  if (bytes < 1024) return `${engineCount(bytes)} Б`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} КБ`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} МБ`;
-  return `${(bytes / 1024 ** 3).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ГБ`;
-}
-
 function msText(ms: number): string {
   if (ms < 1000) return `${engineCount(ms)} мс`;
   const seconds = ms / 1000;
@@ -206,7 +200,7 @@ function msText(ms: number): string {
 export function browserBufferText(browser: EngineBrowser): string {
   const { buffer } = browser;
   if (buffer.bytes === null) return "нет данных";
-  const parts = [bytesText(buffer.bytes)];
+  const parts = [formatBytes(buffer.bytes, { digits: buffer.bytes < 1024 ** 3 ? 1 : 2 })];
   if (buffer.oldestAgeMs !== null && buffer.bytes > 0) parts.push(`старейшее ${msText(buffer.oldestAgeMs)}`);
   if (buffer.percent !== null) parts.push(`${buffer.percent.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}${NBSP}% потолка`);
   return parts.join(" · ");

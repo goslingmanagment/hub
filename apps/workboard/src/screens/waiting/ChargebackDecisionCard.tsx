@@ -7,6 +7,7 @@ import type {
   ReversalDeductionsDecideBody,
   ReversalDeductionsDecideResponse,
 } from "@agency_hub_core/contracts";
+import { saleKindWord } from "@agency_hub_core/look/words";
 import { millsFromInteger, millsToNumber, sumMills } from "@agency_hub_core/shared";
 import { Badge, Button, Money, Notice, TextInput, toast } from "@agency_hub_core/ui";
 import { formatDateTime, formatDay, formatMills } from "@agency_hub_core/ui/format";
@@ -40,14 +41,6 @@ import "./chargebacks.css";
  * departed chatter / pot cap hints, shift report comment, and inline partial editor with live Ledger quotes.
  * No Telegram controls and no «Не согласен» button (owner decision).
  */
-
-const SALE_KIND_WORDS: Readonly<Record<string, string>> = {
-  message_purchase: "PPV",
-  post_purchase: "пост",
-  tip: "чаевые",
-  stream_tip: "чаевые",
-  subscription: "подписка",
-};
 
 function decideErrorWords(error: unknown): string {
   const status = hubErrorStatus(error);
@@ -332,7 +325,7 @@ export function ChargebackDecisionCard({
                 <li key={ev.reversalId} className="cb-sale">
                   <span>
                     {formatDateTime(ev.saleOccurredAt, { yearUnlessCurrent: true })} ·{" "}
-                    {SALE_KIND_WORDS[ev.saleKind] ?? ev.saleKind}
+                    {saleKindWord(ev.saleKind)}
                     {ev.reversedAt && <span className="cb-sale__sub"> · возврат {formatDay(ev.reversedAt)}</span>}
                   </span>
                   <ChainMoney saleId={ev.transactionId}>
@@ -349,7 +342,7 @@ export function ChargebackDecisionCard({
         <div className="cb-card__single">
           <span>
             Продажа {formatDateTime(group.events[0].saleOccurredAt, { yearUnlessCurrent: true })} ·{" "}
-            {SALE_KIND_WORDS[group.events[0].saleKind] ?? group.events[0].saleKind}
+            {saleKindWord(group.events[0].saleKind)}
             {group.events[0].reversedAt && <> · возврат {formatDay(group.events[0].reversedAt)}</>}
           </span>
           <ChainMoney saleId={group.events[0].transactionId}>

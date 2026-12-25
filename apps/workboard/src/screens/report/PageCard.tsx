@@ -1,6 +1,7 @@
+import { platformWord } from "@agency_hub_core/look/words";
 import { Ico } from "./icons";
 import { SaleRow } from "./SaleRow";
-import { beforeWords, platformName, usd, type Board } from "./model";
+import { beforeWords, usd, type Board } from "./model";
 import type { BoardApi } from "./useBoard";
 
 type Column = Board["columns"][number];
@@ -10,7 +11,7 @@ type Column = Board["columns"][number];
  * inset grouped list, newest first, and the sales before the shift folded into the card's last row.
  */
 export function PageCard({ api, column }: { api: BoardApi; column: Column }) {
-  const platform = platformName(column.platform);
+  const platform = platformWord(column.platform);
   const open = api.beforeOpen[column.pageLabel] === true;
   return (
     <section className="pg" data-page={column.pageLabel} aria-label={`${column.pageLabel}, ${platform}`}>

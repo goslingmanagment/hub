@@ -1,6 +1,7 @@
 import { KeyRound, LogOut, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Modal, Money, Notice, PageLabels, SkeletonText, TextInput, toast, platformWord } from "@agency_hub_core/ui";
+import { platformWord } from "@agency_hub_core/look";
+import { Button, Card, Checkbox, Confirm, Disclosure, EmptyState, ErrorState, Modal, Money, Notice, PageLabels, SkeletonText, TextInput, toast } from "@agency_hub_core/ui";
 import {
   LINK_KIND_LABEL,
   REVOCATION_LABEL,
@@ -278,7 +279,7 @@ function PagesBlock({ user, variant, pageAccess, onEditInMatrix }: {
                 {model.pages.map((page) => (
                   <Checkbox
                     key={page.label}
-                    label={<span className="access-words">{page.label}<span className="access-hint">{platformWord(page.platform) ?? page.platform}</span></span>}
+                    label={<span className="access-words">{page.label}<span className="access-hint">{platformWord(page.platform)}</span></span>}
                     checked={assigned.has(page.label)}
                     disabled={pageAccess.busy(user.id, page.label)}
                     onChange={() => pageAccess.toggle(user, page, assigned.has(page.label))}

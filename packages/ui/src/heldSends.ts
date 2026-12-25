@@ -3,6 +3,7 @@ import {
   type ClientSendCustodyListItem,
   type ClientSendCustodyResolveBody,
 } from "@agency_hub_core/contracts";
+import { platformWord } from "@agency_hub_core/look/words";
 import { formatDateTime } from "./format.js";
 import { ruPlural } from "./plural.js";
 
@@ -21,18 +22,9 @@ type Item = ClientSendCustodyListItem;
 /** The contract's bound of the resolver's note. */
 export const RESOLVE_NOTE_MAX = 500;
 
-/** «Fansly», «OnlyFans»; null when the page's platform is not known. */
-export function platformWord(platform: string | null | undefined): string | null {
-  if (platform === "fansly") return "Fansly";
-  if (platform === "onlyfans") return "OnlyFans";
-  if (platform === "telegram") return "Telegram";
-  return null;
-}
-
 /** «на Fansly»; without a known platform — where the person works with this page. */
 function onPlatform(platform: string | null | undefined): string {
-  const word = platformWord(platform);
-  return word ? `на ${word}` : "там, где вы работаете с этой страницей";
+  return platform ? `на ${platformWord(platform)}` : "там, где вы работаете с этой страницей";
 }
 
 const PURPOSE_LABELS: Readonly<Record<string, string>> = {
@@ -116,8 +108,7 @@ export function greetingCell(item: Pick<Item, "purpose" | "greeting">, formatAt:
 
 /** The label of the optional message id, for the send's platform. */
 export function messageIdLabel(platform: string | null | undefined): string {
-  const word = platformWord(platform);
-  return `ID сообщения${word ? ` в ${word}` : ""}, если вы его знаете (необязательно)`;
+  return `ID сообщения${platform ? ` в ${platformWord(platform)}` : ""}, если вы его знаете (необязательно)`;
 }
 
 // ── the resolve form ─────────────────────────────────────────────────────────

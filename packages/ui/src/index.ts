@@ -48,7 +48,7 @@ export { Menu, type MenuAction, type MenuEntry, type MenuProps, type TriggerProp
 export { Confirm, Modal, type ConfirmFact, type ConfirmProps, type ModalProps } from "./components/Modal.js";
 export { Count, Money, type MoneyProps } from "./components/Money.js";
 export { Notice, type NoticeTone } from "./components/Notice.js";
-export { PageLabel, PageLabels, platformWord, type PageLabelProps } from "./components/PageLabel.js";
+export { PageLabel, PageLabels, type PageLabelProps } from "./components/PageLabel.js";
 export { PeriodControl } from "./components/PeriodControl.js";
 export { RateBar, type RateBarProps } from "./components/RateBar.js";
 export { Person, type PersonStatus } from "./components/Person.js";

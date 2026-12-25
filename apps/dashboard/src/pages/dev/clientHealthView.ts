@@ -1,4 +1,5 @@
 import type { AdminClientHealthResponse } from "@agency_hub_core/contracts";
+import { formatBytes } from "@/lib/format";
 
 /**
  * The owner's client-health page as rows ready to print (chat-extension H-11c).
@@ -143,7 +144,7 @@ export function formatMs(value: number): string {
 
 /** A size the hub gives in kilobytes. */
 export function formatKb(value: number): string {
-  return value < 1024 ? `${NUMBER.format(value)} КБ` : `${NUMBER_ONE_DECIMAL.format(value / 1024)} МБ`;
+  return formatBytes(value * 1024, { digits: value < 1024 ? 0 : 1 });
 }
 
 /** The hub files a version or a build that is not a code under this placeholder. */
