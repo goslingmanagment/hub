@@ -74,7 +74,7 @@ function SourceRow({ row, props, previous }: { row: Entry; props: ReportProps; p
               {alert && <small className="tf-alert">{alert}</small>}
             </span>
           </span>
-          <Portion value={now} total={readAt(data.series[field.key]!, point)} />
+          <Portion value={now} total={readAt(data.series[field.key]!, point)} together={!data.onlyFans} />
           {data.fields.map((item) => (
             <span key={item.key} className="tf-number" data-active={field.key === item.key}>
               <small>{item.short}</small>
@@ -124,7 +124,7 @@ export function Compare(props: ReportProps) {
   const title = data.onlyFans ? "Источник, ссылка или подрядчик" : "Найти источник";
   return (
     <section className="tf-sources" aria-label="Источники страницы" data-count={data.fields.length}
-      data-share={share(total, total) !== null}>
+      data-share={share(total, total, !data.onlyFans) !== null}>
       {day && <div className="tf-day-filter">
         <span aria-live="polite"><b>{day.long}</b><i aria-hidden> · </i>сравнение с {previous}</span>
         <button type="button" className="tr-link" onClick={() => update({ day: null })}>

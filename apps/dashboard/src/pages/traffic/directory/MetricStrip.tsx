@@ -23,12 +23,13 @@ export function Change({ amount }: { amount: number }) {
   </span>;
 }
 
-export function Portion({ value, total }: { value: Reading; total: Reading }) {
-  const percent = share(value, total);
+export function Portion({ value, total, together }: { value: Reading; total: Reading; together: boolean }) {
+  const percent = share(value, total, together);
+  const partial = percent !== null && (value.partial || total.partial);
   return (
-    <span className="tf-share" title="Доля от итога по странице">
+    <span className="tf-share" title={"Доля от итога по странице" + (partial ? " · По неполным данным" : "")}>
       <i><span style={{ width: (percent ?? 0) + "%" }} /></i>
-      <span>{percent === null ? "—" : percent && percent < 1 ? "<1 %" : Math.round(percent) + " %"}</span>
+      <span className="tr-value" data-partial={partial}>{percent === null ? "—" : percent && percent < 1 ? "<1 %" : Math.round(percent) + " %"}</span>
     </span>
   );
 }
