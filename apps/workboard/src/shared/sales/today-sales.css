@@ -1229,6 +1229,12 @@
       display: none;
     }
   }
+  @container daily (max-width:355px) {
+    .wb-studio .dailyFilters .ui-seg__item {
+      padding-inline: 3px;
+      font-size: 12px;
+    }
+  }
   @media (max-width: 690px) {
     .wb-studio .dailyMine {
       order: -2;
