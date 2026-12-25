@@ -7,22 +7,17 @@ import { RouterProvider } from "react-router/dom";
 import { App } from "./App.js";
 import { prefetchPages } from "./api/pages.js";
 import { queryClient } from "./lib/queryClient.js";
-import { withoutBeta } from "./lib/redirects.js";
 import { Toaster } from "@agency_hub_core/ui";
 import { applySiteTitle } from "./lib/sites.js";
 
 applySiteTitle();
 
-// An old bookmark of the beta: put right before the router or a request reads the address.
-const { pathname, search, hash } = window.location;
-const address = withoutBeta(pathname);
-if (address !== pathname) window.history.replaceState(window.history.state, "", address + search + hash);
-
 // «Статистика» can fire nothing until it has the page catalog. Starting that
 // request here — before React, before the lazily-chunked route, before the first
 // render — is worth ~0.5 s of the cold page. Route-scoped on purpose: a `/pages`
 // request on `/login` would be a request nobody reads.
-if (address.startsWith("/stats") || address.startsWith("/analytics")) {
+const { pathname } = window.location;
+if (pathname.startsWith("/stats") || pathname.startsWith("/analytics")) {
   prefetchPages();
 }
 

@@ -6,7 +6,7 @@ import { ProtectedLayout } from "./components/layout/ProtectedLayout.js";
 import { ScreenFrame } from "./components/layout/ScreenFrame.js";
 import { ErrorBoundary } from "./components/shared/ErrorBoundary.js";
 import { LEGACY_ROUTES, SETTINGS_INDEX_RULE } from "./lib/redirects.js";
-import { Legacy } from "./routes/legacy.js";
+import { FromBeta, Legacy } from "./routes/legacy.js";
 import { LiveLegacy, PageCardLegacy } from "./routes/LiveLegacy.js";
 import { homeMoneyRoutes, MoneyIndex } from "./routes/screens/home-money.js";
 import { settingsRoutes } from "./routes/screens/settings.js";
@@ -32,6 +32,7 @@ export function App() {
     <ErrorBoundary>
       <Suspense fallback={<LazyFallback />}>
         <Routes>
+          <Route path="/beta/*" element={<FromBeta />} />
           <Route path="/login" element={<LoginPage />} />
           {/* /join has no session yet — it is the page that
               creates the credential — so it sits outside ProtectedLayout. */}
