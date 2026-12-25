@@ -78,7 +78,9 @@ export function FeatureSettingWindow({ kind, feature, item, followers, onClose }
 
   if (step === "confirm") {
     return (
+      // A key of its own: a new window, so the focus moves to «Назад» and a second Enter does not send.
       <Modal
+        key="confirm"
         title={`${KIND_VERB[kind]}: ${name}?`}
         onClose={close}
         size="confirm"
@@ -86,7 +88,7 @@ export function FeatureSettingWindow({ kind, feature, item, followers, onClose }
           <Button onClick={close} data-autofocus>Закрыть</Button>
         ) : (
           <>
-            <Button disabled={update.isPending} onClick={() => setStep("pick")}>Назад</Button>
+            <Button disabled={update.isPending} onClick={() => setStep("pick")} data-autofocus>Назад</Button>
             <Button variant="primary" loading={update.isPending} onClick={send}>{update.isPending ? "Сохраняем…" : KIND_VERB[kind]}</Button>
           </>
         )}

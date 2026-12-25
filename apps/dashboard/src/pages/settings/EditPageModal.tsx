@@ -58,7 +58,9 @@ export function EditPageModal({ page, models, onClose }: { page: AssignedPage; m
   if (step === "rename") {
     const uses = config.data ? pageLabelUses(config.data, page.label) : null;
     return (
+      // A key of its own: a new window, so the focus moves to «Назад» and a second Enter does not rename.
       <Modal
+        key="rename"
         title={`Переименовать ${page.label} в ${newLabel}?`}
         onClose={close}
         size="confirm"
