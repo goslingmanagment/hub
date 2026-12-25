@@ -1311,6 +1311,11 @@
     .wb-studio .review-toolbar { flex-wrap:wrap; border-bottom:0; }
     .wb-studio .review-toolbar .ui-tabs { flex-basis:100%; border-bottom:1px solid var(--ui-line); margin-bottom:8px; }
   }
+  /* Five tabs across a phone: the last one is in sight. */
+  @media (max-width:690px){
+    .wb-studio .review-toolbar .ui-tabs { gap:12px; }
+    .wb-studio .review-toolbar .ui-tab { gap:5px; font-size:13px; }
+  }
   @media (max-width:1280px){ .wb-studio .rMetricCell .rSpark { display:none } }
 
   .wb-studio .studioFan {
