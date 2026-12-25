@@ -2,7 +2,7 @@ import type { FanPulseRow } from "@agency_hub_core/contracts";
 import { pulsePriority, pulseQueueCounts, type WbPulseLine } from "@agency_hub_core/shared";
 
 import type { DemoRequest } from "../core.ts";
-import { fanPulseHandlers } from "./fan-pulse.ts";
+import { demoContact, fanPulseHandlers } from "./fan-pulse.ts";
 import { fanSourceHandlers } from "./fan-sources.ts";
 import { answerOf, pageIdOf, type DemoRows } from "./rows.ts";
 import { shellHandlers } from "./shell.ts";
@@ -35,7 +35,7 @@ export const fansRows: DemoRows = {
       const { rank: _r, seenAt: _s, priority: _p, contact = null, otherContact = null, ...fan } = row;
       return {
         i: `${id}:${row.member}`, p: id,
-        x: { ...fan, contact, otherContact, score: scoreOf(row, request.now), last: last.get(row.member) ?? null },
+        x: { ...fan, contact, otherContact, reading: demoContact(row, pageLabel, request.role), score: scoreOf(row, request.now), last: last.get(row.member) ?? null },
       };
     });
   }),

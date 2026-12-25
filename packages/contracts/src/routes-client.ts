@@ -3002,6 +3002,13 @@ export const clientFanCardResponseSchema = z.object({
   fanRef: clientFanRefSchema,
   /** Hub holds this fan; false — nothing is known yet and the lists are empty. */
   known: z.boolean(),
+  /** Shared Workboard actions open the exact conversation. No private note or other page's detail. */
+  contact: z.object({
+    member: z.number().int().positive(),
+    held: z.boolean(), mine: z.boolean(), holder: z.string().nullable(),
+    restriction: z.enum(["stop", "initiative", "pause", "restricted"]).nullable(),
+    remindOn: z.iso.date().nullable(), teamDay: z.iso.date().nullable(),
+  }).optional(),
   /** The person's accounts, the asked one first. */
   accounts: z.array(clientFanCardAccountSchema.extend({
     /** Who said «Да» to this account; null for the asked one. */

@@ -106,7 +106,7 @@ function reachOf(page: number): SQL {
       select i.fan_id, max(i.done_at) as at
       from fan_queue_items i
       join seen s on s.fan_id = i.fan_id
-      where i.page_id = ${page} and i.state = 'sent'
+      where i.page_id = ${page} and i.state in ('sent', 'uncertain')
       group by i.fan_id
     ),
     outreach_sent as (

@@ -15,7 +15,7 @@ import {
 import { byArrival, millsToNumber, sourceNumbers, sumMills } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
-import { requireSessionUser, type AuthPrincipal } from "./auth.ts";
+import { requireSessionUser, type AuthPrincipal, type HumanAuthPrincipal } from "./auth.ts";
 import { serverUserId } from "./chatspace-tab-watch.ts";
 import { loadClientSwitches } from "./client-switches.ts";
 import { loadEffectiveConfigField } from "./effective-config.ts";
@@ -33,6 +33,11 @@ function describe(link: ReviewedLink): FanSource {
 /** Direct page access only. A reviewed source can separately grant access to one binding. */
 export async function reactivationAccess(app: AppContext, principal: AuthPrincipal) {
   requireSessionUser(principal);
+  return reactivationScope(app, principal);
+}
+
+/** Shared with the extension's read-only summary, after the device's separate page grant. */
+export async function reactivationScope(app: AppContext, principal: HumanAuthPrincipal) {
   const pages = await teamPagesFor(app, principal);
   let scope = pages;
   let reader: { chatter: number } | undefined;

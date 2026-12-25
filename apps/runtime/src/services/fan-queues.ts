@@ -1,9 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
-  CLIENT_ACTIVITY_LOST_MINUTES,
   FAN_QUEUE_LEASE_MINUTES,
-  IN_CONVERSATION_MINUTES,
   type AgentFanQueue,
   type AgentFanQueueAppendBody,
   type AgentFanQueueAppendResponse,
@@ -41,7 +39,6 @@ import {
   findFanQueueByIdempotencyKey,
   findFanQueueItemsForOwnSends,
   findFanQueuePerson,
-  findLeasedFanQueueItem,
   findPageSummaryByLabel,
   getFanQueue,
   insertFanQueue,
@@ -50,11 +47,12 @@ import {
   insertOnlineAttempt,
   leaseFanQueueItems,
   listFanQueueAnswered,
+  listPendingFanQueueReceipts,
   listFanQueueResults,
   listFanQueues,
   listFanQueueSiblingPageIds,
   listOnlineCandidates,
-  listRecentPageAuthors,
+  lockFanQueueAttempt,
   moveFanQueueItems,
   noteFanQueueSendAct,
   pickPendingFanQueueItems,
@@ -74,8 +72,7 @@ import { startOfBusinessDay, toBusinessDate } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
-import { decideOnline, greetingNameOf, ONLINE_TEMPLATES, type OthersTalking } from "./client-online-rules.ts";
-import { inConversationOf } from "./client-in-conversation.ts";
+import { decideOnline, greetingNameOf, ONLINE_TEMPLATES } from "./client-online-rules.ts";
 import { requireClientGrantedPage } from "./client-switches.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import {
@@ -87,9 +84,10 @@ import {
   fanQueueItemAct,
   fanQueueListFilter,
   fanQueueOwnSendCounts,
+  fanQueuePolicy,
   fanQueueWhy,
-  judgeFanQueueItem,
 } from "./fan-queue-rules.ts";
+import { assignmentChecks, checkAssignment, judgeAssignment, mayWork, othersTalking, staleAssignment } from "./fan-queue-check.ts";
 import { clientCaptureProducer } from "./ingest-observations.ts";
 import { stampOnlyParseVersion } from "./canonicalize/index.ts";
 
@@ -135,6 +133,7 @@ function scenarioWire(scenario: Record<string, unknown>): AgentFanQueue["scenari
   const texts = Array.isArray(scenario.texts) ? scenario.texts.map(String) : null;
   return {
     action: typeof scenario.action === "string" ? scenario.action : "auto",
+    condition: typeof scenario.condition === "string" ? scenario.condition : null,
     sendMode: typeof scenario.sendMode === "string" ? scenario.sendMode : "one",
     templates: typeof scenario.templates === "string" ? scenario.templates : null,
     texts,
@@ -153,11 +152,18 @@ async function select(
   if (input.fans !== undefined) {
     const found = await resolveFanQueueRefs(db, { pageId: page.id, platform: page.platform, refs: input.fans.map((one) => one.ref) });
     const seen = new Set<number>();
+    const conditions = new Map<number, string>();
     const list: Array<{ fanId: number; why: string | null; text: string | null }> = [];
     let notFound = 0;
     for (const one of input.fans) {
       const fanId = found.get(one.ref);
       if (fanId === undefined) { notFound += 1; continue; }
+      if (one.condition) {
+        const previous = conditions.get(fanId);
+        if (!previous || one.condition === "blocked" || (previous === "on_return" && one.condition === "on_request")) {
+          conditions.set(fanId, one.condition);
+        }
+      }
       if (seen.has(fanId)) continue;
       seen.add(fanId);
       list.push({ fanId, why: one.why ?? null, text: one.text ?? null });
@@ -165,6 +171,7 @@ async function select(
     const selection = await selectFanQueueFans(db, {
       pageId: page.id, platform: page.platform, now, filter: fanQueueListFilter(), siblingPageIds: [], list, exceptQueueId: input.exceptQueueId,
     });
+    for (const fan of selection.fans) fan.condition = conditions.get(fan.fanId);
     return { selection, ruleText: describeFanQueueList(list.length), notFound };
   }
   const rule = input.rule ?? {};
@@ -256,7 +263,7 @@ export async function createFanQueue(
   const who = body.distribution === "people" ? assignees(fans.length, people, split) : fans.map(() => null);
   const added = await insertFanQueueItems(db, {
     queueId, pageId: page.id, now,
-    items: fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: who[i] ?? null })),
+    items: fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, condition: fan.condition, assigneeUserId: who[i] ?? null })),
   });
   const queue = await getFanQueue(db, queueId);
   return { queue: (await queuesWire(app, db, [queue!], now))[0]!, replayed: false, added };
@@ -272,7 +279,7 @@ async function queuesWire(app: AppContext, db: Database, queues: readonly FanQue
     countFanQueueDay(db, { queueIds: ids, dayStart: startOfBusinessDay(now) }),
   ]);
   return queues.map((queue) => {
-    const c = counts.get(queue.id) ?? { pending: 0, leased: 0, sent: 0, skipped: 0, dropped: 0 };
+    const c = counts.get(queue.id)!;
     const mine = day.filter((row) => row.queueId === queue.id);
     return {
       queueId: queue.id,
@@ -405,6 +412,11 @@ export async function updateFanQueueForAgent(
   });
   // A finished queue lets its fans go: other queues may take them.
   if (body.status === "done") await dropPendingFanQueueItems(db, { queueId: queue.id, keepFanIds: null, reason: "queue_done", now });
+  else if (people) {
+    for (const userId of queue.people) {
+      if (!people.includes(userId)) await releaseFanQueueLeases(db, { queueId: queue.id, userId, now });
+    }
+  }
   return (await queuesWire(app, db, [(await getFanQueue(db, queue.id))!], now))[0]!;
 }
 
@@ -423,7 +435,7 @@ export async function appendFanQueueForAgent(
   const who = queue.distribution === "people" ? assignees(selection.fans.length, people, null) : selection.fans.map(() => null);
   const added = await insertFanQueueItems(db, {
     queueId: queue.id, pageId: queue.pageId, now,
-    items: selection.fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: who[i] ?? null })),
+    items: selection.fans.map((fan, i) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, condition: fan.condition, assigneeUserId: who[i] ?? null })),
   });
   const [wire] = await queuesWire(app, db, [(await getFanQueue(db, queue.id))!], now);
   return { added, excluded: excludedOf(selection, notFound), queue: wire! };
@@ -442,6 +454,8 @@ async function upkeep(db: Database, queue: FanQueueRow, now: Date): Promise<FanQ
   if (queue.endsAt !== null && queue.endsAt <= now) {
     await db.transaction(async (transaction) => {
       const tx = transaction as unknown as Database;
+      const current = await getFanQueue(tx, queue.id, { forUpdate: true });
+      if (!current?.endsAt || current.status === "done" || current.endsAt > now) return;
       await updateFanQueue(tx, { queueId: queue.id, status: "done", now });
       await dropPendingFanQueueItems(tx, { queueId: queue.id, keepFanIds: null, reason: "queue_done", now });
     });
@@ -450,8 +464,16 @@ async function upkeep(db: Database, queue: FanQueueRow, now: Date): Promise<FanQ
   if (queue.kind === "campaign") {
     const left = (await countFanQueueItems(db, [queue.id])).get(queue.id);
     // Every fan of it is done with: nobody waits, nobody holds one.
-    if (left !== undefined && left.pending + left.leased === 0) {
-      await updateFanQueue(db, { queueId: queue.id, status: "done", now });
+    if (left !== undefined && left.pending + left.leased + left.uncertain === 0) {
+      await db.transaction(async (transaction) => {
+        const tx = transaction as unknown as Database;
+        const current = await getFanQueue(tx, queue.id, { forUpdate: true });
+        if (!current || current.status === "done") return;
+        const remaining = (await countFanQueueItems(tx, [queue.id])).get(queue.id)!;
+        if (remaining.pending + remaining.leased + remaining.uncertain === 0) {
+          await updateFanQueue(tx, { queueId: queue.id, status: "done", now });
+        }
+      });
       return (await getFanQueue(db, queue.id))!;
     }
   }
@@ -461,14 +483,14 @@ async function upkeep(db: Database, queue: FanQueueRow, now: Date): Promise<FanQ
       const tx = transaction as unknown as Database;
       // The row lock makes one taker refill; the others find it refilled.
       const locked = await getFanQueue(tx, queue.id, { forUpdate: true });
-      if (locked === null || locked.refilledOn === today) return;
+      if (locked === null || locked.status !== "active" || locked.refilledOn === today) return;
       const page = { id: locked.pageId, label: locked.pageLabel, platform: locked.platform };
       const { selection } = await select(tx, { page, rule: locked.rule as FanQueueRule, fans: undefined, now, exceptQueueId: locked.id });
       const keep = selection.fans.map((fan) => fan.fanId);
       await dropPendingFanQueueItems(tx, { queueId: locked.id, keepFanIds: keep, reason: "no_longer_fits", now });
       await insertFanQueueItems(tx, {
         queueId: locked.id, pageId: locked.pageId, now,
-        items: selection.fans.map((fan) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, assigneeUserId: null })),
+        items: selection.fans.map((fan) => ({ fanId: fan.fanId, fanRef: fan.fanRef, why: fanQueueWhy(fan, now, page.platform), text: fan.listText, condition: fan.condition, assigneeUserId: null })),
       });
       await updateFanQueue(tx, { queueId: locked.id, refilledOn: today, now });
     });
@@ -492,9 +514,6 @@ async function clientPage(app: AppContext, principal: HumanAuthPrincipal, pageLa
   return { id: page.id, label: page.label, platform: page.platform };
 }
 
-/** A person may work a pool queue open to all (no people) or naming them, and a people queue naming them. */
-const mayWork = (queue: FanQueueRow, userId: number) => queue.people.length === 0 ? queue.distribution === "pool" : queue.people.includes(userId);
-
 function templatesOf(queues: readonly FanQueueRow[]) {
   const own = queues.flatMap((queue) => {
     const texts = Array.isArray(queue.scenario.texts) ? queue.scenario.texts.map(String) : [];
@@ -503,8 +522,8 @@ function templatesOf(queues: readonly FanQueueRow[]) {
   return [...ONLINE_TEMPLATES.map((one) => ({ ...one })), ...own];
 }
 
-async function todayOf(db: Database, queueIds: readonly number[], userId: number, now: Date) {
-  const day = await countFanQueueDay(db, { queueIds, dayStart: startOfBusinessDay(now) });
+async function todayOf(db: Database, queueIds: readonly number[], userId: number, now: Date, includeReservations = false) {
+  const day = await countFanQueueDay(db, { queueIds, dayStart: startOfBusinessDay(now), includeReservations });
   const out = new Map<number, { mine: number; page: number }>();
   for (const id of queueIds) out.set(id, { mine: 0, page: 0 });
   for (const row of day) {
@@ -527,7 +546,7 @@ export async function readClientFanQueues(
   const queues: FanQueueRow[] = [];
   for (const queue of listed) {
     const fresh = await upkeep(app.db, queue, now);
-    if (fresh.status !== "done") queues.push(fresh);
+    if (fresh.status !== "done" && mayWork(fresh, me)) queues.push(fresh);
   }
   const ids = queues.map((queue) => queue.id);
   const [today, available, answered] = await Promise.all([
@@ -535,10 +554,18 @@ export async function readClientFanQueues(
     countFanQueueAvailable(app.db, { queueIds: ids, userId: me, now }),
     listFanQueueAnswered(app.db, { pageId: page.id, userId: me, now, hours: ANSWERED_HOURS }),
   ]);
+  const receipts = await listPendingFanQueueReceipts(app.db, {
+    queueIds: ids.filter((id) => available.get(id)?.uncertain), pageId: page.id, userId: me,
+  });
   return {
     pageLabel: page.label,
     queues: queues.map((queue) => ({
       queueId: queue.id,
+      revision: queue.revision,
+      endsAt: iso(queue.endsAt),
+      pastDeadline: available.get(queue.id)?.pastDeadline ?? 0,
+      uncertain: available.get(queue.id)?.uncertain ?? 0,
+      pendingReceipts: receipts.get(queue.id) ?? [],
       name: queue.name,
       goal: queue.goal,
       kind: queue.kind,
@@ -580,15 +607,17 @@ export async function readClientFanQueues(
 function itemWire(
   item: FanQueueItemRow,
   row: OnlineCandidateRow,
+  check: ClientFanQueueItem["check"],
   context: { queue: FanQueueRow; now: Date; until: Date; mass: { count: number; lastAt: Date | null } | undefined },
 ): ClientFanQueueItem {
   const decision = decideOnline(row, { now: context.now, others: null });
   const { act, templateId } = fanQueueItemAct(context.queue.scenario as unknown as FanQueueScenario, row, { now: context.now, rank: item.rank, others: null });
   return {
     itemId: item.id,
+    check,
     queueId: item.queueId,
     why: item.why,
-    text: item.text,
+    text: check.blockedBy ? null : item.text,
     leaseUntil: context.until.toISOString(),
     templateId,
     followedAt: iso(row.followerSince),
@@ -622,16 +651,6 @@ function itemWire(
   };
 }
 
-async function othersTalking(app: AppContext, pageId: number, me: number, now: Date): Promise<Map<string, OthersTalking>> {
-  const authors = await listRecentPageAuthors(app.db, { pageId, now, minutes: IN_CONVERSATION_MINUTES, lostMinutes: CLIENT_ACTIVITY_LOST_MINUTES });
-  const others = new Map<string, OthersTalking>();
-  for (const fan of inConversationOf(authors, me)) {
-    const chatters = fan.chatters.filter((chatter) => !chatter.isMe);
-    if (chatters.length > 0) others.set(fan.fanRef, { names: chatters.map((chatter) => chatter.name), lastSentAt: new Date(chatters[0]!.lastSentAt) });
-  }
-  return others;
-}
-
 async function workable(app: AppContext, page: FanQueuePage, queueId: number, me: number, now: Date): Promise<FanQueueRow> {
   const found = await getFanQueue(app.db, queueId);
   if (found === null || found.pageId !== page.id || !mayWork(found, me)) throw new NotFoundError("Not found");
@@ -645,14 +664,24 @@ export async function takeClientFanQueue(
 ): Promise<ClientFanQueueTakeResponse> {
   const page = await clientPage(app, principal, input.pageLabel);
   const me = principal.user.id;
-  const now = new Date();
-  const until = new Date(now.getTime() + FAN_QUEUE_LEASE_MINUTES * 60_000);
-  const queue = await workable(app, page, input.queueId, me, now);
-  const others = await othersTalking(app, page.id, me, now);
-  // A live conversation is the chatter's call in a queue that says so (scenario.chatterDecides).
-  const chatterDecides = queue.scenario.chatterDecides === true;
-  const result = await app.db.transaction(async (transaction) => {
+  await workable(app, page, input.queueId, me, new Date());
+  // A legacy tab cannot acquire or renew a task. The signal has to come
+  // from that tab, never from a recently upgraded background on its behalf.
+  return app.db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
+    const queue = await getFanQueue(tx, input.queueId, { forUpdate: true });
+    if (!queue || queue.pageId !== page.id || !mayWork(queue, me)) throw new NotFoundError("Not found");
+    const now = new Date();
+    const until = new Date(now.getTime() + FAN_QUEUE_LEASE_MINUTES * 60_000);
+    const today = (await todayOf(tx, [queue.id], me, now)).get(queue.id)!;
+    if (!input.body.checked || queue.status !== "active" || (queue.endsAt && queue.endsAt <= now)) {
+      return {
+        queueId: queue.id, items: [], left: [], pending: 0, dropped: 0, today, serverNow: now.toISOString(),
+        stopped: !input.body.checked ? "update_required" : queue.status === "paused" ? "paused" : "done",
+        results: await countFanQueueOwnResults(tx, { queueId: queue.id, pageId: page.id, userId: me }),
+      };
+    }
+    const others = await othersTalking(tx, page.id, me, now);
     await expireFanQueueLeases(tx, { queueId: queue.id, now });
     const held = await renewFanQueueLeases(tx, { queueId: queue.id, userId: me, until, now });
     // A portion stays in hand for hours: the fans of it answer to what Hub knows now, as they did when handed out.
@@ -667,7 +696,7 @@ export async function takeClientFanQueue(
       const waits: Array<{ id: number; until: Date }> = [];
       for (const item of held) {
         const talking = others.get(item.fanRef) ?? null;
-        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: talking, platform: page.platform, chatterDecides });
+        const judged = judgeAssignment(queue, item, byFan.get(item.fanId), now, talking);
         if (judged.kind === "go") mine.push(item);
         else if (judged.kind === "drop") {
           drops.push({ id: item.id, reason: judged.reason });
@@ -680,21 +709,19 @@ export async function takeClientFanQueue(
       await dropFanQueueItems(tx, { items: drops, now });
       await deferFanQueueItems(tx, { items: waits, now });
     }
-    const today = (await todayOf(tx, [queue.id], me, now)).get(queue.id)!;
+    const attempts = (await todayOf(tx, [queue.id], me, now, true)).get(queue.id)!;
     const leasedNow = (await countFanQueueItems(tx, [queue.id])).get(queue.id)?.leased ?? 0;
     let stopped: FanQueueStop | null = null;
     let need = Math.max(0, input.body.count - mine.length);
-    if (queue.status === "paused") { stopped = "paused"; need = 0; }
-    if (queue.status === "done") { stopped = "done"; need = 0; }
     // The person's own portion first (it is what they read), then the page's limit for the day.
     if (need > 0 && queue.perPerson !== null && !input.body.more) {
-      const room = queue.perPerson - today.mine - mine.length;
+      const room = queue.perPerson - attempts.mine - mine.length;
       if (room <= 0) { stopped = "portion_done"; need = 0; } else need = Math.min(need, room);
     }
     // The page's limit brakes a batch. Past the person's own portion («Ещё 10») a queue written one by one goes on.
     const pastPortion = input.body.more && queue.scenario.sendMode !== "batch";
     if (need > 0 && queue.dailyLimit !== null && !pastPortion) {
-      const room = queue.dailyLimit - today.page - leasedNow;
+      const room = queue.dailyLimit - attempts.page - leasedNow;
       if (room <= 0) { stopped = "limit_reached"; need = 0; } else need = Math.min(need, room);
     }
     const taken: FanQueueItemRow[] = [];
@@ -715,7 +742,7 @@ export async function takeClientFanQueue(
       const go: FanQueueItemRow[] = [];
       for (const item of picked) {
         looked.push(item.id);
-        const judged = judgeFanQueueItem(item, byFan.get(item.fanId), { now, others: others.get(item.fanRef) ?? null, platform: page.platform, chatterDecides });
+        const judged = judgeAssignment(queue, item, byFan.get(item.fanId), now, others.get(item.fanRef) ?? null);
         if (judged.kind === "drop") drops.push({ id: item.id, reason: judged.reason });
         else if (judged.kind === "wait") waits.push({ id: item.id, until: judged.until });
         else go.push(item);
@@ -724,39 +751,27 @@ export async function takeClientFanQueue(
       await deferFanQueueItems(tx, { items: waits, now });
       dropped += drops.length;
       const lease = go.slice(0, need);
-      await leaseFanQueueItems(tx, { itemIds: lease.map((item) => item.id), userId: me, until, now });
-      taken.push(...lease);
+      taken.push(...await leaseFanQueueItems(tx, { itemIds: lease.map((item) => item.id), userId: me, until, now }));
       need -= lease.length;
     }
     const portion = [...mine, ...taken].sort((a, b) => a.rank - b.rank);
     const pending = (await countFanQueueAvailable(tx, { queueIds: [queue.id], userId: me, now })).get(queue.id)?.pending ?? 0;
     if (stopped === null && portion.length < input.body.count && pending === 0) stopped = "empty";
-    return { portion, today, pending, dropped, stopped, left };
-  });
-  const fanIds = result.portion.map((item) => item.fanId);
-  const [facts, mass, results] = await Promise.all([
-    fanIds.length === 0 ? Promise.resolve([]) : listOnlineCandidates(app.db, {
+    const fanIds = portion.map((item) => item.fanId);
+    const facts = !fanIds.length ? [] : await listOnlineCandidates(tx, {
       pageId: page.id, platform: page.platform, now, minutes: 0, onlineRefs: [], limit: fanIds.length, fanIds,
-    }),
-    countFanQueueMassMessages(app.db, { pageId: page.id, fanIds, now, days: MASS_DAYS }),
-    countFanQueueOwnResults(app.db, { queueId: queue.id, pageId: page.id, userId: me }),
-  ]);
-  const byFan = new Map(facts.map((row) => [row.fanId, row]));
-  const items = result.portion.flatMap((item) => {
-    const row = byFan.get(item.fanId);
-    return row === undefined ? [] : [itemWire(item, row, { queue, now, until, mass: mass.get(item.fanId) })];
+    });
+    const byFan = new Map(facts.map((row) => [row.fanId, row]));
+    const checks = await assignmentChecks(tx, queue, portion, byFan, now);
+    const mass = await countFanQueueMassMessages(tx, { pageId: page.id, fanIds, now, days: MASS_DAYS });
+    const items = portion.flatMap((item) => {
+      const row = byFan.get(item.fanId);
+      const check = checks.get(item.id);
+      return !row || !check ? [] : [itemWire(item, row, check, { queue, now, until, mass: mass.get(item.fanId) })];
+    });
+    const results = await countFanQueueOwnResults(tx, { queueId: queue.id, pageId: page.id, userId: me });
+    return { queueId: queue.id, items, stopped, today, pending, dropped, left, results, serverNow: now.toISOString() };
   });
-  return {
-    queueId: queue.id,
-    items,
-    stopped: result.stopped,
-    today: result.today,
-    pending: result.pending,
-    dropped: result.dropped,
-    left: result.left,
-    results,
-    serverNow: now.toISOString(),
-  };
 }
 
 export async function completeClientFanQueueItem(
@@ -767,23 +782,39 @@ export async function completeClientFanQueueItem(
 ): Promise<ClientFanQueueItemDoneResponse> {
   const page = await clientPage(app, principal, input.pageLabel);
   const me = principal.user.id;
-  const now = new Date();
   const body = input.body;
   const producer = producerOf(request, principal);
-  const { state, queueId } = await app.db.transaction(async (transaction) => {
+  const completed = await app.db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
-    const item = await findLeasedFanQueueItem(tx, { itemId: input.itemId, pageId: page.id, userId: me });
-    if (item === null) {
-      // The send's own report got here first and closed the fan: this one only says what it was written with.
-      const noted = body.outcome !== "sent" ? null : await noteFanQueueSendAct(tx, {
-        itemId: input.itemId, pageId: page.id, userId: me, act: body.act ?? null, templateId: body.templateId ?? null, now,
+    if (body.outcome === "sent" && !body.attempt) {
+      // An old card can only annotate a send already recorded independently
+      // by the chat. It cannot consume a lease or acknowledge a reservation.
+      const noted = await noteFanQueueSendAct(tx, {
+        itemId: input.itemId, pageId: page.id, userId: me, act: body.act ?? null, templateId: body.templateId ?? null, now: new Date(),
       });
-      if (noted === null) throw new ConflictError("The fan is not in your portion", { reason: "fan_queue_item_not_leased" });
-      return { state: "sent" as const, queueId: noted.queueId };
+      if (noted === null) staleAssignment("fan_queue_item_not_leased");
+      return { state: "sent", queueId: noted.queueId };
     }
+    const receipt = body.attempt ? await lockFanQueueAttempt(tx, {
+      pageId: page.id, userId: me, itemId: input.itemId, attempt: body.attempt,
+      allowLateProof: body.outcome === "sent" && !body.uncertain,
+    }) : null;
+    const starting = body.outcome === "begin" || body.outcome === "skipped";
+    if (starting ? body.check?.itemId !== input.itemId : !receipt) staleAssignment();
+    const held = starting && body.check ? await checkAssignment(tx, principal, page.id, body.check, {
+      skip: body.outcome === "skipped", batch: body.batch === true, act: body.act,
+    }) : null;
+    const item = held?.item ?? receipt?.item;
+    if (!item) staleAssignment();
+    const now = held?.at ?? new Date();
+    const act = receipt?.act ?? body.act ?? null;
+    const templateId = receipt ? receipt.templateId : body.templateId ?? null;
     const payload = {
       pageLabel: page.label, queueId: item.queueId, itemId: item.id, fanRef: item.fanRef, outcome: body.outcome,
-      act: body.act ?? null, templateId: body.templateId ?? null, skipReason: body.skipReason ?? null, uncertain: body.uncertain ?? false,
+      act, templateId, skipReason: body.skipReason ?? null, uncertain: body.uncertain ?? false,
+      attempt: body.attempt ?? null, version: held?.current.version ?? null, condition: held?.current.condition ?? null,
+      ...(body.platformMessageId && { platformMessageId: body.platformMessageId }),
+      evidence: held?.current.condition === "on_return" ? held.current.evidence[0]?.ref ?? null : body.check?.evidence ?? null,
       at: now.toISOString(),
     };
     const journaled = await insertObservation(tx, {
@@ -799,13 +830,28 @@ export async function completeClientFanQueueItem(
       observedAt: now,
       actorPrincipalId: me,
     });
-    if (body.outcome === "sent") {
-      // A send whose outcome is not known counts as went and is never sent again.
+    if (receipt) {
+      const rejected = body.outcome === "rejected";
       const state = await completeFanQueueItem(tx, {
-        itemId: item.id, userId: me, now, observationId: journaled.observationId, outcome: "sent",
-        act: body.act ?? null, templateId: body.templateId ?? null, reason: body.uncertain ? "uncertain" : null, notBefore: null,
+        itemId: item.id, userId: me, now, doneAt: receipt.at, receipt: body.platformMessageId,
+        // A late platform receipt can prove an uncertain attempt sent.
+        // The reservation remains consumed and its original key stays unique.
+        observationId: !rejected && body.uncertain && body.attempt ? body.attempt : journaled.observationId,
+        outcome: rejected ? "dropped" : body.uncertain ? "uncertain" : "sent", act, templateId,
+        reason: rejected ? "send_rejected" : body.uncertain ? "uncertain" : null, notBefore: null,
       });
       return { state, queueId: item.queueId };
+    }
+    if (!held) staleAssignment();
+    if (body.outcome === "begin") {
+      // Consume the lease before replying to the tab. Only the matching
+      // confirmation can mark this sent. No ticket is reissued on a retry.
+      const attempt = journaled.observationId;
+      await completeFanQueueItem(tx, {
+        itemId: item.id, userId: me, now, observationId: attempt, outcome: "uncertain",
+        act, templateId, reason: "awaiting_receipt", notBefore: null,
+      });
+      return { state: "reserved", queueId: item.queueId, attempt };
     }
     if (body.skipReason === "dismiss") {
       // «Не предлагать» is the team's mark, the one «Онлайн» reads.
@@ -814,23 +860,24 @@ export async function completeClientFanQueueItem(
         act: null, templateId: null, reason: "fan_queue", attemptedAt: now, observationId: journaled.observationId,
       });
     }
-    const later = body.skipReason === "later";
+    const notBefore = new Date(now.getTime() + FAN_QUEUE_LATER_DAYS * DAY);
+    const later = body.skipReason === "later" && (!held.queue.endsAt || notBefore < held.queue.endsAt);
     const state = await completeFanQueueItem(tx, {
       itemId: item.id, userId: me, now, observationId: journaled.observationId,
-      outcome: later ? "later" : "skipped", act: null, templateId: null, reason: body.skipReason ?? null,
-      notBefore: later ? new Date(now.getTime() + FAN_QUEUE_LATER_DAYS * DAY) : null,
+      outcome: later ? "later" : "skipped", act: null, templateId: null,
+      reason: !later && body.skipReason === "later" ? "past_deadline" : body.skipReason ?? null,
+      notBefore: later ? notBefore : null,
     });
     return { state, queueId: item.queueId };
   });
-  const today = (await todayOf(app.db, [queueId], me, now)).get(queueId)!;
-  return { itemId: input.itemId, state, today, serverNow: now.toISOString() };
+  const now = new Date();
+  const today = (await todayOf(app.db, [completed.queueId], me, now)).get(completed.queueId)!;
+  return { itemId: input.itemId, state: completed.state, today, serverNow: now.toISOString(),
+    ...("attempt" in completed ? { attempt: completed.attempt } : {}) };
 }
 
-/**
- * A person's own sends from the chat, as the extension reported them (client-send-attributions.ts): each one to a fan of
- * a queue they work is the queue's work, written with what the report says. The window's card reports its sends too
- * (`completeClientFanQueueItem`): whichever comes first closes the fan, the other changes nothing but what it says.
- */
+/** A spontaneous chat counts only toward an unscripted conversation task.
+ * A specific assignment is completed by its own reservation and receipt. */
 export async function countOwnSendsInFanQueues(
   db: Database,
   input: {
@@ -855,7 +902,7 @@ export async function countOwnSendsInFanQueues(
     // A fan's open item first (one at most), then the newest he was dropped from.
     const order = [...items].sort((a, b) => Number(a.state === "dropped") - Number(b.state === "dropped") || b.id - a.id);
     for (const item of order) {
-      if (closed.has(item.fanRef)) continue;
+      if (closed.has(item.fanRef) || !fanQueuePolicy(item, item).chatCounts) continue;
       const send = input.sends
         .filter((one) => one.fanRef === item.fanRef && fanQueueOwnSendCounts(item, byFan.get(item.fanId), one.observedAt))
         // A dropped fan: only a send from before the drop is the one the re-check saw (with room for the client's clock).

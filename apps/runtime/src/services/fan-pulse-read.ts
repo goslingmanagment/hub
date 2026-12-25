@@ -1,4 +1,4 @@
-import { pulseOlderIncoming, pulseOlderOutgoing, pulseTalks, type Database, type PulseBurst, type PulseChat, type PulseRead } from "@agency_hub_core/db";
+import { pulseOlderIncoming, pulseOlderOutgoing, pulseTalks, type ContactFragment, type Database, type PulseBurst, type PulseChat, type PulseRead } from "@agency_hub_core/db";
 
 import { midnightOf } from "./fan-pulse-metrics.ts";
 import { contactHistoryStart } from "./fan-pulse-report.ts";
@@ -6,7 +6,8 @@ import { contactHistoryStart } from "./fan-pulse-report.ts";
 /** The chats' personal tails and the last words before them for a missing side or a continuing silence. */
 export async function readTalks(db: Pick<Database, "execute">, page: number, conversations: readonly string[], bursts: readonly PulseBurst[],
   read: PulseRead, complete: ReadonlySet<string>): Promise<{
-  talks: PulseChat[]; older: { conversation: string; at: Date }[]; olderOut: { conversation: string; at: Date; author: string | null }[];
+  talks: PulseChat[]; older: { conversation: string; at: Date; fragment: ContactFragment | null }[];
+  olderOut: { conversation: string; at: Date; author: string | null; fragments: ContactFragment[] }[];
 }> {
   let talks = await pulseTalks(db, page, conversations, bursts, read);
   // In busy chats the usual row limit can cut through both the cadence and the report windows.
@@ -23,7 +24,7 @@ export async function readTalks(db: Pick<Database, "execute">, page: number, con
     return conversations.filter((one) => !found.has(one));
   };
   // With no fan reply in the tail, a previous attempt just outside it can still
-  // distinguish a second retry from a first. Only the time and sender are needed.
+  // distinguish a second retry from a first. The list reads the last time and sender, the reader a bounded series.
   const quiet = missing("in");
   const prior = [...new Set([...quiet, ...missing("out")])];
   return { talks, older: await pulseOlderIncoming(db, page, quiet, read), olderOut: await pulseOlderOutgoing(db, page, prior, read) };

@@ -10,7 +10,7 @@ import {
   type ClientFanLinkDecideResponse,
 } from "@agency_hub_core/contracts";
 import {
-  changeFanFact,
+  changeFanFact, contactEntries, visibleContact,
   findCardFan,
   findFanFact,
   isPersonOnPage,
@@ -29,6 +29,7 @@ import {
 
 import type { AppContext } from "../bootstrap.ts";
 import { canAccessPage, requireApiKeyUser, type HumanAuthPrincipal } from "./auth.ts";
+import { reactivationScope } from "./fan-sources.ts";
 import { requireClientGrantedPage } from "./client-switches.ts";
 import { ClientFeatureDisabledError, ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { extensionCardCustoms } from "./custom-orders/extension.ts";
@@ -98,6 +99,25 @@ const accountOf = (fan: CardFan) => ({
   gone: fan.gone,
 });
 
+/** A linked account never supplies a claim or a link into a different person's conversation. */
+async function workboardContact(app: AppContext, principal: HumanAuthPrincipal, page: number, member: number, at: Date):
+Promise<ClientFanCardResponse["contact"]> {
+  const { scope } = await reactivationScope(app, principal);
+  if (scope && !scope.includes(page)) return;
+  const fan = await visibleContact(app.db, page, member, at);
+  if (!fan) return;
+  const entries = await contactEntries(app.db, page, [fan], { asOf: at });
+  const held = entries.find((e) => e.slot === "holder" && e.active);
+  const boundary = entries.find((e) => e.slot === "boundary" && e.active);
+  return {
+    member, held: !!held, mine: held?.page === page && held.holder === principal.user.id,
+    holder: held?.page === page ? held.name ?? null : null,
+    restriction: boundary && boundary.page !== page ? "restricted" : boundary?.condition ?? null,
+    remindOn: entries.find((e) => e.slot === "remind" && e.author === principal.user.id)?.day ?? null,
+    teamDay: fan.teamDay,
+  };
+}
+
 async function cardOf(
   app: AppContext,
   principal: HumanAuthPrincipal,
@@ -127,11 +147,14 @@ async function cardOf(
     personIds, askedPageId: input.pageId === undefined ? null : input.pageId, now,
   });
   const personSet = new Set(personIds);
+  const contact = principal.authMethod === "device_token" && input.pageId !== undefined && !input.fan.gone
+    ? await workboardContact(app, principal, input.pageId, input.fan.id, now) : undefined;
 
   return {
     pageLabel: input.pageLabel,
     fanRef: input.fanRef,
     known: true,
+    ...(contact && { contact }),
     accounts: person.map((fan, index) => ({ ...accountOf(fan), linkedBy: index === 0 ? null : fan.linkedByUsername })),
     pages: pages.filter((row) => personSet.has(row.fanId)).map((row) => pageOf(row, fans, principal)),
     suggestions: suggestions.map((suggestion) => ({

@@ -16,7 +16,7 @@ const words = (e: PulseEvent) => (e[10] ?? "").replace(/<[^>]{1,120}>/gu, " ").r
 
 /** A calendar day in the board's time zone, always anchored to the utterance.
  * A bare ordinal is accepted only this month. Never roll a past date into next month. */
-function dayOf(at: number, label: string) {
+export function dayOf(at: number, label: string) {
   const local = dayIndex(at) * DAY;
   const day = new Date(local);
   const index = Math.max(weekday.indexOf(label), russian.indexOf(label));
@@ -38,6 +38,12 @@ function connected(text: string, date: RegExpMatchArray, trigger: RegExp) {
   const start = trigger.exec(part);
   if (start && /^(?:\s|,|please|again|back|is|will be|on|in the morning|пожалуйста|будет|ещё раз)*$/iu.test(part.slice(start.index + start[0].length))) return true;
   return /^(?:\s|,|please|пожалуйста)*$/iu.test(part) && trigger.test(after.split(/[.!?…;]/u)[0] ?? "");
+}
+
+/** Only a date tied to a request in the same sentence can raise a personal reminder. */
+export function contactRequest(text: string, match: RegExpMatchArray, later: string[]) {
+  return request.test(text) && !uncertain.test(text) && !cancelled.test(text) && connected(text, match, request)
+    && !later.some((words) => cancelled.test(words));
 }
 
 /** Read the fan's own timing, including a direct answer to a payday question.

@@ -88,8 +88,8 @@ describe("the hint of a fan's queue", () => {
     fanQueueHint,
   } as never));
 
-  it("reaches Hi and Ping, and a prompt without one is the released one", () => {
-    for (const feature of ["ping", "hi-greeting"] as const) {
+  it("keeps the task context through Reply and Fix while leaving ordinary chats alone", () => {
+    for (const feature of ["ping", "hi-greeting", "fast-reply", "improve-draft"] as const) {
       expect(hinted(feature, "he left after the price rise, be warm")).toContain("<outreach_note>");
       expect(hinted(feature, "he left after the price rise, be warm")).toContain("he left after the price rise, be warm");
       expect(hinted(feature, undefined)).not.toContain("outreach_note");

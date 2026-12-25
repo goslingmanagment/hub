@@ -95,6 +95,34 @@ export const fanPulseDateBodySchema = teamDate.extend({ conversation: z.string()
 export const fanPulseDateResultSchema = z.object({ revision: count });
 export type FanPulseDateBody = z.infer<typeof fanPulseDateBodySchema>;
 export type FanPulseDate = z.infer<typeof teamDate>;
+
+/** A checked line of the archive. The stamp changes with its contents, not its place on the screen. */
+const source = z.strictObject({ ref: z.string().min(1).max(128), stamp: z.string().regex(/^[a-f0-9]{32}$/) });
+const memo = z.string().trim().min(1).max(200);
+const day = z.iso.date();
+export const contactBodySchema = z.strictObject({
+  conversation: z.string().min(1).max(128),
+  tail: z.string().regex(/^[a-f0-9]{16}$/),
+  revision: teamDate.shape.revision,
+  change: z.discriminatedUnion("slot", [
+    z.strictObject({ slot: z.literal("holder"), to: z.union([z.literal("me"), intId, z.null()]) }),
+    z.strictObject({ slot: z.literal("remind"), day: day.nullable() }),
+    z.strictObject({ slot: z.literal("seen"), basis: z.string().regex(/^[a-z0-9|._-]{1,512}$/i).nullable(), elapsedMs: count.max(3_600_000).optional() }),
+    z.strictObject({
+      slot: z.literal("boundary"),
+      rule: z.union([
+        z.strictObject({ condition: z.enum(["stop", "initiative"]), source, memo }),
+        z.strictObject({ condition: z.literal("pause"), day, memo }),
+      ]).nullable(),
+    }),
+    z.strictObject({
+      slot: z.enum(["topic", "nuance", "event", "promise"]),
+      // Clearing a correction restores the reading. With a source but no text this dismisses just that suggestion.
+      note: z.strictObject({ source, memo: memo.nullable(), day: day.nullable() }).nullable(),
+    }),
+  ]),
+});
+export type ContactBody = z.infer<typeof contactBodySchema>;
 const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   /** The team's name for the fan on this page only. */
@@ -173,6 +201,10 @@ const message = z.object({
 export const fanPulseHistorySchema = z.object({
   member: intId, before: z.string().nullable(), asOf: isoTimestamp,
   messages: z.array(message.extend({
+    /** In the contact reader only, for a line a team note can refer to. */
+    source: source.optional(),
+    activity: z.enum(["auto", "task"]).optional(),
+    ref: z.string().optional(),
     /** Present when the reader can see the captured body of a deleted line. Its kind stays "deleted". */
     originalKind: message.shape.kind.exclude(["deleted", "pending"]).optional(),
   })),

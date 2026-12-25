@@ -1,11 +1,13 @@
 import {
+  contactAuthors, contactEntries, type ContactFragment, type ContactRecord,
   pulseBusyPagesAt, pulseChatAt, pulseChatsOfHours, pulseContactsAt, pulseFacts, pulseHandAt, pulseHands, pulseHeldLines, pulseKeysOf, pulseLastLines, pulseLinkFans, pulseMemberAt,
   pulseMembers, pulseOperationAt, pulsePostFans, pulseQueued, pulseStandingKeys, pulseTails, pulseTaskAt, pulseTasks, pulseThreadFans, pulseWrittenBy,
   PULSE_TALK_DAYS, readDmLiveAhead,
   type PulseAccount, type PulseChat, type PulseFacts, type PulseMember, type PulseRead, type PulseTask, type PulseTouched, type WbMark,
 } from "@agency_hub_core/db";
-import { FAN_PULSE_QUEUES, meaningfulAlias, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, meaningfulAlias, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type ContactSignal, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
 
+import { contactComplete, contactForViewer, contactSignals } from "../../services/fan-contact-signals.ts";
 import { peerWeekBounds, pulseShare, type PulseShare } from "../../services/fan-pulse-calibration.ts";
 import { DAY, HOUR, midnightOf } from "../../services/fan-pulse-metrics.ts";
 import { readTalks } from "../../services/fan-pulse-read.ts";
@@ -42,6 +44,7 @@ interface PulseStored {
   /** What is different for the reader. */
   patch: PulseReaders<Partial<Fan>>;
   tally: PulseTally;
+  reading?: { signal: ContactSignal; entries: ContactRecord[]; peers: number[] };
 }
 
 const touching = (table: string, what: (mark: WbMark) => Omit<PulseTouched, "page"> | null): WbTableInput => ({
@@ -68,11 +71,11 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 6,
+  schema: 7,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"),
-    byFan("fan_pulse_dates"), byFan("fan_pulse_reviews"), byFan("fan_queue_items"), byFan("custom_orders"), byFan("payment_reversals"),
+    byFan("fan_contact_entries"), byFan("fan_pulse_dates"), byFan("fan_pulse_reviews"), byFan("fan_queue_items"), byFan("custom_orders"), byFan("payment_reversals"),
     byRef("client_send_attributions"), byRef("client_send_custody"), byRef("client_fan_leases"), byRef("client_outreach_fans"),
     byThread("fansly_dm_head_debt"), byThread("page_dm_thread_unavailability"), byThread("page_dm_message_sync_health"),
     { table: "fans", keysOf: (marks, db) => pulseStandingKeys(db, { fans: idsOf(marks) }) },
@@ -111,10 +114,20 @@ export const pulseKind: WbKind<PulseStored, null> = {
           (pageId === null || ref === null ? [] : [{ page: pageId, post: ref, since: new Date(Math.max(at?.getTime() ?? 0, oldest)) }]))));
       },
     },
-    { table: "people", keysOf: async (marks, db) => pulseKeysOf(db, await pulseWrittenBy(db, { persons: idsOf(marks), logins: [] })) },
+    { table: "people", keysOf: async (marks, db) => pulseKeysOf(db, [
+      ...await pulseWrittenBy(db, { persons: idsOf(marks), logins: [] }), ...await contactAuthors(db, { persons: idsOf(marks) }),
+    ]) },
+    ...["person_working_pages", "team_roles", "user_page_assignments", "users"].map((table): WbTableInput => ({
+      table, keysOf: async (marks, db) => pulseKeysOf(db, await contactAuthors(db, {
+        persons: idsOf(marks), logins: marks.flatMap((m) => m.userId ?? []),
+      })),
+    })),
     {
       table: "person_logins",
-      keysOf: async (marks, db) => pulseKeysOf(db, await pulseWrittenBy(db, { persons: idsOf(marks), logins: marks.flatMap((mark) => mark.userId ?? []) })),
+      keysOf: async (marks, db) => {
+        const who = { persons: idsOf(marks), logins: marks.flatMap((mark) => mark.userId ?? []) };
+        return pulseKeysOf(db, [...await pulseWrittenBy(db, who), ...await contactAuthors(db, who)]);
+      },
     },
     {
       rows: "burst",
@@ -128,7 +141,10 @@ export const pulseKind: WbKind<PulseStored, null> = {
     return rows;
   },
   allKeys: (db) => pulseStandingKeys(db),
-  forViewer: ({ doc, pageId }, viewer) => ({ ...doc.fan, ...forReader(doc.patch, pageId!, viewer) }),
+  forViewer: ({ doc, pageId }, viewer) => ({
+    ...doc.fan, ...forReader(doc.patch, pageId!, viewer),
+    ...(doc.reading && { reading: contactForViewer(doc.reading.signal, doc.reading.entries, doc.reading.peers, pageId!, viewer) }),
+  }),
 };
 
 async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now: Date): Promise<WbComputed<PulseStored, null>[]> {
@@ -156,6 +172,12 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const lines = new Map((await pulseLastLines(db, page, platform, chats, bursts, read)).map((line) => [line.member, line]));
   const tails = new Map((await pulseTails(db, page, platform, chats, read)).map(({ member, tail }) => [member, tail]));
 
+  const entries = new Map<number, ContactRecord[]>();
+  for (const e of await contactEntries(db, page, chats, read)) entries.set(e.member, [...entries.get(e.member) ?? [], e]);
+  const fragments = new Map<string, ContactFragment[]>();
+  for (const { conversation, fragment } of older) if (fragment) fragments.set(conversation, [fragment]);
+  for (const sent of olderOut) fragments.set(sent.conversation, [...fragments.get(sent.conversation) ?? [], ...sent.fragments]);
+  const gone = new Set(read.live?.gone);
   const talkOf = new Map(talks.map((talk) => [talk.conversation, talk]));
   const olderOf = new Map(older.map((one) => [one.conversation, new Date(one.at)]));
   const olderOutOf = new Map(olderOut.map((one) => [one.conversation, one]));
@@ -163,6 +185,16 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
     const known = facts.get(member.member);
     if (known === undefined) return [];
     const line = lines.get(member.member);
+    const prior = (fragments.get(known.conversation ?? "") ?? []).filter((fragment) => !gone.has(fragment[0]));
+    // In a dormant chat even the last mailing can predate the normal history window.
+    // The preview has its original reference and kind. It must not replace either personal turn.
+    if (line && new Date(line.at).getTime() < now.getTime() - PULSE_TALK_DAYS * DAY &&
+      !gone.has(line.ref) && !prior.some(([ref]) => ref === line.ref)) {
+      const side = line.activity ?? line.kind;
+      if (side === "mass" || side === "auto" || side === "task" || side === "fundraiser") {
+        prior.push([line.ref, new Date(line.at).getTime(), side, line.sender, line.text, line.media, null]);
+      }
+    }
     return [{
       member, facts: known, task: tasks.get(member.member) ?? { lastTask: null, confirmation: null, similarPostAt: null },
       chat: known.conversation === null ? undefined : talkOf.get(known.conversation),
@@ -171,6 +203,10 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
       last: line === undefined ? null
         : { at: new Date(line.at).toISOString(), kind: line.kind, sender: line.sender, media: line.media, text: pulsePreviewText(line.text) },
       tail: tails.get(member.member),
+      evidence: {
+        older: prior,
+        entries: entries.get(member.member) ?? [],
+      },
     }];
   });
   const senders = new Map(readings.map((one) => [one.member.member, loginsOf(one, now.getTime())]));
@@ -199,6 +235,7 @@ export interface FanReading {
   olderOut: { at: Date | string; author: string | null } | null;
   last: WbPulseLine | null;
   tail: string | undefined;
+  evidence?: { older: ContactFragment[]; entries: ContactRecord[] };
 }
 
 const NOBODY = { logins: new Set<number>(), elsewhere: false, otherContact: null };
@@ -249,6 +286,16 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   const variants = [fan, ...[patch, ...(patch.beside?.answers ?? [])].flatMap(({ base, own }) =>
     [base, ...own.map(({ value }) => value)])];
   const contacts = [fan.lastIn, fan.lastOut, ...variants.map((v) => v.otherContact?.at)];
+  const readable = fan.account === "seen" && fan.hasChat && facts.visible && !facts.unavailable && (!fan.access || fan.access.issue === "permission");
+  const reading = readable && one.evidence && {
+    signal: contactSignals({
+      fragments: [...one.evidence.older, ...chat?.fragments ?? []].sort((a, b) => a[1] - b[1]),
+      events: chat?.events ?? [], task: one.task, complete: contactComplete(facts, chat, now.getTime()), custom: facts.custom,
+      instructions: facts.instructions, ...(facts.uncertainAt && { uncertain: new Date(facts.uncertainAt).toISOString() }),
+    }, now.getTime()),
+    entries: one.evidence.entries,
+    peers: facts.contacts.filter(([, at]) => at > Math.max(Date.parse(fan.lastIn ?? "") || 0, Date.parse(fan.lastOut ?? "") || 0)).map(([id]) => id),
+  };
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
@@ -256,7 +303,7 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
       fan: {
         ...fan, alias: meaningfulAlias(facts.alias) ?? undefined,
         ...(member.avatar != null && fan.account === "seen" && { avatar: member.avatar }), last, tail,
-      }, patch,
+      }, patch, ...(reading && { reading }),
       tally: {
         ...placeOf(member), chat: fan.hasChat, seen: fan.account === "seen", queues,
         share: pulseShare(account, chat, midnight), contacts: contactTries(account, chat, fan, midnight), peerWeeks: facts.peerWeeks,

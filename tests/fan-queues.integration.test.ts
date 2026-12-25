@@ -104,10 +104,12 @@ async function create(body: Record<string, unknown>) {
   return agentFanQueueSchema.parse(response.json());
 }
 async function take(who: string, queueId: number, body: Record<string, unknown> = {}) {
-  const response = await client(who, "POST", `/api/v1/client/pages/lora-1/fan-queues/${queueId}/take`, body);
+  const response = await client(who, "POST", `/api/v1/client/pages/lora-1/fan-queues/${queueId}/take`, { checked: true, ...body });
   expect(response.statusCode, response.body).toBe(200);
   return clientFanQueueTakeResponseSchema.parse(response.json());
 }
+const check = ({ itemId, queueId, check: { version } }: Awaited<ReturnType<typeof take>>["items"][number]) =>
+  ({ itemId, queueId, version });
 const done = (who: string, itemId: number, body: Record<string, unknown>) =>
   client(who, "POST", `/api/v1/client/pages/lora-1/fan-queues/items/${itemId}/done`, body);
 /** The extension's report of a send it saw go in the chat. */
@@ -251,7 +253,9 @@ describe("fan queues", () => {
 
     // Max sends all three: his portion (3) is done.
     for (const item of maxPortion.items) {
-      const sent = await done("max", item.itemId, { outcome: "sent", act: "template", templateId: item.templateId });
+      const start = await done("max", item.itemId, { outcome: "begin", check: check(item), batch: true, act: "template", templateId: item.templateId });
+      expect(start.statusCode, start.body).toBe(200);
+      const sent = await done("max", item.itemId, { outcome: "sent", attempt: start.json().attempt, act: "template", templateId: item.templateId });
       expect(sent.statusCode, sent.body).toBe(200);
       expect(sent.json()).toMatchObject({ state: "sent" });
     }
@@ -265,10 +269,10 @@ describe("fan queues", () => {
 
     // Vanya: «Не предлагать» marks the fan for the team; «Позже» puts the other back for three days.
     const [first, second] = vanyaPortion.items;
-    expect((await done("vanya", first!.itemId, { outcome: "skipped", skipReason: "dismiss" })).json()).toMatchObject({ state: "skipped" });
+    expect((await done("vanya", first!.itemId, { outcome: "skipped", skipReason: "dismiss", check: check(first!) })).json()).toMatchObject({ state: "skipped" });
     expect((await q("select action from online_attempts where fan_id = $1 order by id desc limit 1", [fanIds.get(first!.fanRef)])).rows[0].action)
       .toBe("dismissed");
-    expect((await done("vanya", second!.itemId, { outcome: "skipped", skipReason: "later" })).json()).toMatchObject({ state: "pending" });
+    expect((await done("vanya", second!.itemId, { outcome: "skipped", skipReason: "later", check: check(second!) })).json()).toMatchObject({ state: "pending" });
     const later = await q("select state, not_before > now() + interval '2 days' as later from fan_queue_items where id = $1", [second!.itemId]);
     expect(later.rows[0]).toEqual({ state: "pending", later: true });
 
@@ -426,5 +430,100 @@ describe("fan queues", () => {
     expect(byRef.get("8401")).toMatchObject({ why: draft.why, text: draft.text });
     expect(byRef.get("8402")).toMatchObject({ text: null });
     expect((await edit([{ ...next, expectedText: draft.text }])).statusCode).toBe(409); // now leased
+  });
+
+  it("reserves each send once, invalidates the portion on edits and accepts only its receipt after closure", async (context) => {
+    if (!testDb) return context.skip();
+    const fans = [{ ref: "8501" }, { ref: "8502" }, { ref: "8503" }];
+    for (const { ref } of fans) await follower(ref);
+    const { queueId } = await create({
+      name: "One task", goal: "Review first", fans, scenario: { action: "own" }, requestedBy: "dima", idempotencyKey: "single-attempt",
+    });
+    const edit = (body: Record<string, unknown>) => agent("PATCH", `/api/v1/agent/fan-queues/${queueId}`, { requestedBy: "dima", ...body });
+    const legacy = await client("max", "POST", `/api/v1/client/pages/lora-1/fan-queues/${queueId}/take`, {});
+    expect(legacy.json()).toMatchObject({ items: [], stopped: "update_required" });
+    const start = (item: Awaited<ReturnType<typeof take>>["items"][number]) =>
+      done("max", item.itemId, { outcome: "begin", act: "own", check: check(item) });
+    const before = (await take("max", queueId)).items[0]!;
+    expect((await edit({ goal: "Different instructions" })).statusCode).toBe(200);
+    expect((await start(before)).statusCode).toBe(409);
+    const [first, second, third] = (await take("max", queueId)).items;
+    await fanWrote(third!.fanRef, 0);
+    expect((await start(third!)).statusCode).toBe(409);
+    const starts = await Promise.all([start(first!), start(first!)]);
+    expect(starts.map((one) => one.statusCode).sort()).toEqual([200, 409]);
+    const { attempt } = starts.find((one) => one.statusCode === 200)!.json();
+    const closed = await edit({ status: "done" });
+    expect(closed.json().counts).toMatchObject({ leased: 0, pending: 0, dropped: 2, uncertain: 1, sent: 0 });
+    expect((await start(second!)).statusCode).toBe(409);
+    const confirm = (who: string) => done(who, first!.itemId, { outcome: "sent", act: "own", attempt, platformMessageId: "777101" });
+    expect((await confirm("vanya")).statusCode).toBe(409);
+    expect((await confirm("max")).json()).toMatchObject({ state: "sent", today: { mine: 1, page: 1 } });
+    expect((await q("select receipt_message_ref from fan_queue_items where id=$1", [first!.itemId])).rows[0].receipt_message_ref).toBe("777101");
+    expect((await confirm("max")).statusCode).toBe(409);
+  });
+
+  it("keeps a personal message separate and a conditional task locked until a recent incoming is selected", async (context) => {
+    if (!testDb) return context.skip();
+    await follower("8601");
+    const { queueId } = await create({
+      name: "Specific request", fans: [{ ref: "8601", condition: "on_request", text: "Here it is" }],
+      scenario: { action: "own" }, requestedBy: "dima", idempotencyKey: "specific-request",
+    });
+    const held = (await take("max", queueId)).items[0]!;
+    expect(held.check).toMatchObject({ condition: "on_request", blockedBy: "waiting", chatCounts: false, evidence: [] });
+    await sentFromChat("max", held.fanRef, "hand");
+    expect((await done("max", held.itemId, { outcome: "sent", act: "own" })).statusCode).toBe(409);
+    await fanWrote(held.fanRef, 0);
+    await q("update message_archive set text_plain = 'where is the link?' where account_id = $1 and conversation_ref = $2", [page, `9${held.fanRef}`]);
+    const fresh = (await take("max", queueId)).items[0]!;
+    const begin = (evidence?: string) => done("max", fresh.itemId, { outcome: "begin", act: "own", check: { ...check(fresh), evidence } });
+    expect(fresh.check.evidence).toMatchObject([{ text: "where is the link?" }]);
+    expect((await begin()).statusCode).toBe(409);
+    expect((await begin("unrelated")).statusCode).toBe(409);
+    const { attempt } = (await begin(fresh.check.evidence[0]!.ref)).json();
+    expect((await done("max", fresh.itemId, { outcome: "sent", act: "own", attempt, uncertain: true })).json())
+      .toMatchObject({ state: "uncertain", today: { mine: 0, page: 0 } });
+    expect((await take("max", queueId)).items).toEqual([]);
+    expect((await begin(fresh.check.evidence[0]!.ref)).statusCode).toBe(409);
+    const summary = async (who: string) => clientFanQueuesResponseSchema.parse(
+      (await client(who, "GET", "/api/v1/client/pages/lora-1/fan-queues")).json(),
+    ).queues.find((queue) => queue.queueId === queueId);
+    expect(await summary("max")).toMatchObject({ uncertain: 1, pendingReceipts: [{ fanRef: "8601" }] });
+    expect(await summary("vanya")).toMatchObject({ uncertain: 0, pendingReceipts: [] });
+    // ChatSpace can provide a late matching receipt and echo. This closes
+    // the original attempt, with no second reservation or send.
+    const proof = () => done("max", fresh.itemId, { outcome: "sent", act: "own", attempt });
+    expect((await proof()).json()).toMatchObject({ state: "sent", today: { mine: 1, page: 1 } });
+    expect((await proof()).statusCode).toBe(409);
+  });
+
+  it("revokes a moved or expired lease, and refuses an impossible deferral without changing the saved date", async (context) => {
+    if (!testDb) return context.skip();
+    await follower("8701");
+    const { queueId } = await create({
+      name: "Deadline", fans: [{ ref: "8701" }], scenario: { action: "own" },
+      distribution: "people", people: ["max"], requestedBy: "dima", idempotencyKey: "lease-recheck",
+      endsAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    });
+    const start = (who: string, item: Awaited<ReturnType<typeof take>>["items"][number]) =>
+      done(who, item.itemId, { outcome: "begin", act: "own", check: check(item) });
+    const first = (await take("max", queueId)).items[0]!;
+    const moved = await agent("PATCH", `/api/v1/agent/fan-queues/${queueId}`, { requestedBy: "dima", move: { from: "max", to: "vanya" } });
+    expect(moved.json().counts).toMatchObject({ pending: 1, leased: 0 });
+    expect((await start("max", first)).statusCode).toBe(409);
+    const second = (await take("vanya", queueId)).items[0]!;
+    await q("update fan_queue_items set lease_until=now() - interval '1 minute' where id=$1", [second.itemId]);
+    expect((await start("vanya", second)).statusCode).toBe(409);
+    const current = (await take("vanya", queueId)).items[0]!;
+    expect(current.check.version).not.toBe(second.check.version);
+    expect((await start("vanya", second)).statusCode).toBe(409);
+    const laterThanEnd = new Date(Date.now() + 24 * 60 * 60_000);
+    await q("update fan_queue_items set not_before=$2 where id=$1", [current.itemId, laterThanEnd]);
+    expect((await start("vanya", current)).statusCode).toBe(409);
+    expect((await take("vanya", queueId)).items).toEqual([]);
+    const summary = await agent("GET", `/api/v1/agent/fan-queues/${queueId}`);
+    expect(summary.json().counts).toMatchObject({ pastDeadline: 1, leased: 0 });
+    expect((await q("select not_before from fan_queue_items where id=$1", [current.itemId])).rows[0].not_before).toEqual(laterThanEnd);
   });
 });

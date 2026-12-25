@@ -63,7 +63,7 @@ Keep it varied, the way a real person texts:
 
 ## Your Task
 
-{nowLine}{draftMediaSection}{toneInstructions}
+{nowLine}{draftMediaSection}{fanQueueHintSection}{toneInstructions}
 {splitReplyInstructions}
 Write the next reply from the model to the fan. Stay in character. Keep it short, like a real text. Output only the message text, in the fan's language (English by default).
 Before you send: reread it as the fan would. If any line restates his situation, explains, or reassures, cut it.
@@ -130,7 +130,7 @@ GOOD: "ооо привет красавчик, спасибо за подпис�
 
 ## Your Task
 
-{nowLine}{draftMediaSection}{improveTask}
+{nowLine}{draftMediaSection}{fanQueueHintSection}{improveTask}
 `;
 
 export const HELP_ME_TEMPLATE = `You are a coaching assistant for a OnlyFans agency chatter. The chatter pressed "Help" in the middle of a live conversation: they need a fast read of the situation and two ready-to-send options for the next message. Analyze the conversation below and give exactly that.

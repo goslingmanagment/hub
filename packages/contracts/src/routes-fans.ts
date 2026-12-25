@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import {
   fanPulsePagesSchema, fanPulseListQuerySchema, fanPulseListSchema, fanPulseHistorySchema, fanPulsePreviewsQuerySchema, fanPulsePreviewsSchema,
-  fanPulseDateBodySchema, fanPulseDateResultSchema,
+  contactBodySchema, fanPulseDateBodySchema, fanPulseDateResultSchema,
 } from "./fan-pulse.ts";
 import { fanSourceBoardSchema, fanSourceHoldBodySchema, fanSourceHoldResultSchema, fanSourceHistorySchema, fanSourceSchema, fanSourceViewSchema } from "./fan-sources.ts";
 import { errorResponseSchema, intId, isoTimestamp, pageParamsSchema } from "./primitives.ts";
@@ -76,13 +76,25 @@ export const fanRouteSchemas = {
   fanPulseHistory: {
     auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "One authorized spender’s archived conversation, newest slice first",
     params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
-    querystring: z.object({ before: z.string().regex(/^[1-9]\d{0,17}$/).optional() }),
+    querystring: z.object({
+      before: z.string().regex(/^[1-9]\d{0,17}$/).optional(),
+      contact: z.literal("1").optional(), focus: z.string().min(1).max(128).optional(),
+    }),
     response: { 200: fanPulseHistorySchema, ...readErrors, 503: errorResponseSchema },
   },
   fanPulseDate: {
     auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "Schedule or close a shared review of a spender chat. Never sends a message.",
     params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
     body: fanPulseDateBodySchema, response: { 200: fanPulseDateResultSchema, ...readErrors, 409: errorResponseSchema },
+  },
+  fanContact: {
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "Record one versioned contact decision for this reader or the team. No send.",
+    params: pageParamsSchema.extend({ member: z.string().regex(/^[1-9]\d{0,14}$/) }),
+    body: contactBodySchema, response: { 200: fanPulseDateResultSchema, ...readErrors, 409: errorResponseSchema },
+  },
+  fanContactHands: {
+    auth: { kind: "any-session", scope: "page" }, tags: ["fans"], summary: "Team members currently able to take a conversation on this page",
+    params: pageParamsSchema, response: { 200: z.object({ hands: z.array(z.object({ id: intId, name: z.string() })) }), ...readErrors },
   },
   fanSources: {
     auth: { kind: "any-session" }, tags: ["fans"], summary: "Reviewed traffic links on pages the reader leads or works with an explicit grant",

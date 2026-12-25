@@ -5,9 +5,11 @@ import type { OnlineCandidateRow } from "@agency_hub_core/db";
 
 import {
   fanQueueActOfSend,
+  fanQueueAllows,
   fanQueueFilterOf,
   fanQueueItemAct,
   fanQueueOwnSendCounts,
+  fanQueuePolicy,
   judgeFanQueueItem,
 } from "../apps/runtime/src/services/fan-queue-rules.ts";
 
@@ -19,6 +21,36 @@ import {
 const NOW = new Date(Date.UTC(2026, 9, 29, 15, 0));
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
 const QUEUED = { createdAt: minutesAgo(24 * 60) };
+
+describe("a condition belongs to the task", () => {
+  const task = { scenario: { action: "own" }, goal: null };
+  const fan = { condition: null, text: null, why: null };
+  it("recognizes legacy instructions and keeps the tighter rule across the fan and the queue", () => {
+    expect(fanQueuePolicy(task, { ...fan, why: "НЕ ПИСАТЬ. Причина в переписке." }).condition).toBe("blocked");
+    expect(fanQueuePolicy(task, { ...fan, why: "Если он просил не писать, пропусти" }).condition).toBeNull();
+    expect(fanQueuePolicy(task, { ...fan, why: "Только если сам вернётся" }).condition).toBe("on_return");
+    const request = { ...task, goal: "Только если он сам попросит ссылку" };
+    expect(fanQueuePolicy(request, { ...fan, condition: "on_return" })).toEqual({ condition: "on_request", chatCounts: false });
+    expect(fanQueuePolicy(request, { ...fan, condition: "blocked" }).condition).toBe("blocked");
+    expect(fanQueuePolicy({ ...task, scenario: { condition: "on_request" } }, fan).condition).toBe("on_request");
+    expect(fanQueuePolicy(task, fan).chatCounts).toBe(true);
+    expect(fanQueuePolicy(task, { ...fan, text: "A specific message" }).chatCounts).toBe(false);
+    expect(fanQueuePolicy({ ...task, goal: "A specific goal" }, fan).chatCounts).toBe(false);
+  });
+  it("requires a real incoming for a return and a chosen text for a link, never a batch", () => {
+    const incoming = { condition: "on_return", blockedBy: null, evidence: [{ ref: "one", text: "hello" }] };
+    expect(fanQueueAllows({ ...incoming, evidence: [] }, undefined, false)).toBe(false);
+    expect(fanQueueAllows(incoming, undefined, false)).toBe(true);
+    expect(fanQueueAllows(incoming, undefined, true)).toBe(false);
+    const request = { ...incoming, condition: "on_request", evidence: [{ ref: "one", text: "could you send it?" }, { ref: "two", text: " " }] };
+    expect(fanQueueAllows(request, undefined, false)).toBe(false);
+    expect(fanQueueAllows(request, "other", false)).toBe(false);
+    expect(fanQueueAllows(request, "two", false)).toBe(false);
+    expect(fanQueueAllows(request, "one", true)).toBe(false);
+    expect(fanQueueAllows({ ...request, blockedBy: "stop" }, "one", false)).toBe(false);
+    expect(fanQueueAllows(request, "one", false)).toBe(true);
+  });
+});
 
 const row = (over: Partial<OnlineCandidateRow> = {}): OnlineCandidateRow => ({
   fanId: 1, fanRef: "8001", conversationRef: null, username: "mikedalt", displayName: "Mike Dalton", alias: null,

@@ -52,6 +52,7 @@ export interface FanQueueFilter {
 }
 
 export interface FanQueueCandidate {
+  condition?: string | undefined;
   fanId: number;
   fanRef: string;
   username: string | null;
@@ -250,7 +251,7 @@ export async function selectFanQueueFans(
     ),
     queued as (
       select distinct i.fan_id from fan_queue_items i
-      where i.page_id = ${page} and i.state in ('pending', 'leased')
+      where i.page_id = ${page} and i.state in ('pending', 'leased', 'uncertain')
         ${input.exceptQueueId === null ? sql`` : sql`and i.queue_id <> ${input.exceptQueueId}`}
     ),
     notes as (
@@ -371,6 +372,7 @@ export async function findFanQueuePerson(
 // ── queues ─────────────────────────────────────────────────────────────────
 
 export interface FanQueueRow {
+  revision: string;
   id: number;
   pageId: number;
   pageLabel: string;
@@ -399,7 +401,7 @@ export interface FanQueueRow {
 }
 
 const QUEUE_COLUMNS = sql`
-  q.id, q.page_id, p.label as page_label, p.platform, q.name, q.goal, q.kind, q.status, q.rule, q.rule_text, q.scenario,
+  q.id, q.xmin::text as revision, q.page_id, p.label as page_label, p.platform, q.name, q.goal, q.kind, q.status, q.rule, q.rule_text, q.scenario,
   q.distribution, q.people, coalesce((select array_agg(u.username order by u.username) from users u where u.id = any(q.people)), '{}') as people_names,
   q.per_person, q.daily_limit, q.ends_at, q.refilled_on::text as refilled_on, q.requested_by_user_id, rb.username as requested_by,
   q.created_by_agent_key_id, q.created_at, q.paused_at, pb.username as paused_by, q.finished_at`;
@@ -410,6 +412,7 @@ const QUEUE_FROM = sql`
   left join users pb on pb.id = q.paused_by_user_id`;
 
 type QueueDbRow = {
+  revision: string;
   id: string | number; page_id: string | number; page_label: string; platform: string; name: string; goal: string | null; kind: string;
   status: string; rule: Record<string, unknown> | null; rule_text: string | null; scenario: Record<string, unknown>; distribution: string;
   people: Array<string | number> | null; people_names: string[] | null; per_person: number | null; daily_limit: number | null;
@@ -420,6 +423,7 @@ type QueueDbRow = {
 
 function queueOf(row: QueueDbRow): FanQueueRow {
   return {
+    revision: row.revision,
     id: Number(row.id),
     pageId: Number(row.page_id),
     pageLabel: row.page_label,
@@ -551,41 +555,42 @@ export async function insertFanQueueItems(
   db: Database,
   input: {
     queueId: number; pageId: number; now: Date;
-    items: ReadonlyArray<{ fanId: number; fanRef: string; why: string | null; text?: string | null; assigneeUserId: number | null }>;
+    items: ReadonlyArray<{ fanId: number; fanRef: string; why: string | null; text?: string | null; condition?: string | undefined; assigneeUserId: number | null }>;
   },
 ): Promise<number> {
   if (input.items.length === 0) return 0;
   const result = await db.execute<{ n: string | number }>(sql`
     with start as (select coalesce(max(rank), 0) as r from fan_queue_items where queue_id = ${input.queueId}),
     rows as (
-      select x.fan_id, x.fan_ref, nullif(x.why, '') as why, nullif(x.text, '') as text, nullif(x.assignee, 0) as assignee, x.ord
+      select x.fan_id, x.fan_ref, nullif(x.why, '') as why, nullif(x.text, '') as text, nullif(x.condition, '') as condition, nullif(x.assignee, 0) as assignee, x.ord
       from unnest(${ids(input.items.map((item) => item.fanId))}, ${sql.param(input.items.map((item) => item.fanRef))}::text[],
         ${sql.param(input.items.map((item) => item.why ?? ""))}::text[], ${sql.param(input.items.map((item) => item.text ?? ""))}::text[],
-        ${ids(input.items.map((item) => item.assigneeUserId ?? 0))})
-        with ordinality as x(fan_id, fan_ref, why, text, assignee, ord)
+        ${sql.param(input.items.map((item) => item.condition ?? ""))}::text[], ${ids(input.items.map((item) => item.assigneeUserId ?? 0))})
+        with ordinality as x(fan_id, fan_ref, why, text, condition, assignee, ord)
     ),
     added as (
-      insert into fan_queue_items (queue_id, page_id, fan_id, fan_ref, rank, why, text, assignee_user_id, state, created_at, updated_at)
-      select ${input.queueId}, ${input.pageId}, r.fan_id, r.fan_ref, (select r from start) + r.ord::int, r.why, r.text, r.assignee, 'pending',
+      insert into fan_queue_items (queue_id, page_id, fan_id, fan_ref, rank, why, text, send_condition, assignee_user_id, state, created_at, updated_at)
+      select ${input.queueId}, ${input.pageId}, r.fan_id, r.fan_ref, (select r from start) + r.ord::int, r.why, r.text, r.condition, r.assignee, 'pending',
         ${ts(input.now)}, ${ts(input.now)}
       from rows r
       order by r.ord
-      on conflict (page_id, fan_id) where state in ('pending', 'leased') do nothing
+      on conflict (page_id, fan_id) where state in ('pending', 'leased', 'uncertain') do nothing
       returning 1
     )
     select count(*) as n from added`);
   return Number(result.rows[0]?.n ?? 0);
 }
 
-/** Pending items no longer in a standing queue's rule, and all pending items of a finished queue, leave it. */
+/** A finished queue lets go of every unstarted item, even in an open tab. A reservation is never released. */
 export async function dropPendingFanQueueItems(
   db: Database,
   input: { queueId: number; keepFanIds: readonly number[] | null; reason: string; now: Date },
 ): Promise<number> {
   const result = await db.execute<{ n: string | number }>(sql`
     with gone as (
-      update fan_queue_items set state = 'dropped', reason = ${input.reason}, done_at = ${ts(input.now)}, updated_at = ${ts(input.now)}
-      where queue_id = ${input.queueId} and state = 'pending'
+      update fan_queue_items set state = 'dropped', reason = ${input.reason}, done_at = ${ts(input.now)}, updated_at = ${ts(input.now)},
+        leased_to_user_id = null, lease_until = null
+      where queue_id = ${input.queueId} and (state = 'pending' or (state = 'leased' and ${input.keepFanIds === null}))
         ${input.keepFanIds === null ? sql`` : sql`and not (fan_id = any(${ids(input.keepFanIds)}))`}
       returning 1
     )
@@ -595,17 +600,24 @@ export async function dropPendingFanQueueItems(
 
 export interface FanQueueCounts {
   pending: number; leased: number; sent: number; skipped: number; dropped: number;
+  uncertain: number; pastDeadline: number; inactiveLeases: number;
 }
 
 export async function countFanQueueItems(db: Database, queueIds: readonly number[]): Promise<Map<number, FanQueueCounts>> {
   const out = new Map<number, FanQueueCounts>();
   if (queueIds.length === 0) return out;
-  const result = await db.execute<{ queue_id: string | number; state: string; n: string | number }>(sql`
-    select queue_id, state, count(*) as n from fan_queue_items where queue_id = any(${ids(queueIds)}) group by 1, 2`);
-  for (const id of queueIds) out.set(id, { pending: 0, leased: 0, sent: 0, skipped: 0, dropped: 0 });
+  const result = await db.execute<{ queue_id: string | number; state: string; n: string | number; past: string | number }>(sql`
+    select i.queue_id,
+      case when i.state = 'leased' and (q.status = 'done' or q.ends_at <= now()) then 'inactiveLeases'
+           when i.state = 'leased' and (i.lease_until <= now() or i.not_before > now()) then 'pending'
+           when i.state = 'sent' and i.reason = 'uncertain' then 'uncertain' else i.state end as state,
+      count(*) as n, count(*) filter (where i.state in ('pending','leased') and i.not_before >= q.ends_at) as past
+    from fan_queue_items i join fan_queues q on q.id = i.queue_id where i.queue_id = any(${ids(queueIds)}) group by 1, 2`);
+  for (const id of queueIds) out.set(id, { pending: 0, leased: 0, sent: 0, skipped: 0, dropped: 0, uncertain: 0, pastDeadline: 0, inactiveLeases: 0 });
   for (const row of result.rows) {
     const counts = out.get(Number(row.queue_id))!;
     if (row.state in counts) counts[row.state as keyof FanQueueCounts] = Number(row.n);
+    counts.pastDeadline += Number(row.past);
   }
   return out;
 }
@@ -613,12 +625,13 @@ export async function countFanQueueItems(db: Database, queueIds: readonly number
 /** Sends and skips of the day (from `dayStart`) per queue and person. */
 export async function countFanQueueDay(
   db: Database,
-  input: { queueIds: readonly number[]; dayStart: Date },
+  input: { queueIds: readonly number[]; dayStart: Date; includeReservations?: boolean },
 ): Promise<Array<{ queueId: number; userId: number; username: string; sent: number; skipped: number }>> {
   if (input.queueIds.length === 0) return [];
   const result = await db.execute<{ queue_id: string | number; user_id: string | number; username: string; sent: string | number; skipped: string | number }>(sql`
     select i.queue_id, i.done_by_user_id as user_id, u.username,
-      count(*) filter (where i.state = 'sent') as sent, count(*) filter (where i.state = 'skipped' or (i.state = 'pending' and i.reason = 'later')) as skipped
+      count(*) filter (where ${input.includeReservations ? sql`i.state in ('sent','uncertain')` : sql`i.state = 'sent' and i.reason is distinct from 'uncertain'`}) as sent,
+      count(*) filter (where i.state = 'skipped' or (i.state = 'pending' and i.reason = 'later')) as skipped
     from fan_queue_items i
     join users u on u.id = i.done_by_user_id
     where i.queue_id = any(${ids(input.queueIds)}) and i.done_at >= ${ts(input.dayStart)}
@@ -628,24 +641,59 @@ export async function countFanQueueDay(
   }));
 }
 
+/** After a tab reload the operator needs to know which chat to verify. No
+ * drafts or links here, only their own attempts in queues they can still read. */
+export async function listPendingFanQueueReceipts(
+  db: Database,
+  input: { queueIds: readonly number[]; pageId: number; userId: number },
+) {
+  const out = new Map<number, Array<{ fanRef: string; username: string | null; at: string }>>();
+  if (!input.queueIds.length) return out;
+  const result = await db.execute<{ queue_id: string | number; fan_ref: string; username: string | null; done_at: Date | string }>(sql`
+    select i.queue_id, i.fan_ref, f.username, i.done_at
+    from fan_queue_items i
+    join fan_queues q on q.id = i.queue_id and q.page_id = i.page_id
+    join users u on u.id = i.done_by_user_id and u.deleted_at is null
+    join page_fans p on p.platform_account_id = i.page_id and p.fan_id = i.fan_id
+    join fans f on f.id = p.fan_id and f.deleted_detected_at is null
+    where i.queue_id = any(${ids(input.queueIds)}) and i.page_id = ${input.pageId}
+      and i.done_by_user_id = ${input.userId} and i.done_at is not null
+      and (i.state = 'uncertain' or (i.state = 'sent' and i.reason = 'uncertain'))
+      and q.status in ('active', 'paused') and ((q.distribution = 'pool' and cardinality(q.people) = 0) or u.id = any(q.people))
+      and (u.role = 'owner' or exists (select 1 from user_page_assignments a where a.user_id = u.id and a.platform_account_id = i.page_id))
+    order by i.done_at desc, i.id desc`);
+  for (const row of result.rows) {
+    const id = Number(row.queue_id);
+    const rows = out.get(id) ?? [];
+    rows.push({ fanRef: row.fan_ref, username: row.username, at: new Date(row.done_at).toISOString() });
+    out.set(id, rows);
+  }
+  return out;
+}
+
 /** What a person may still be handed per queue: the pool's pending (pool) or their own (people), past `not_before`. */
 export async function countFanQueueAvailable(
   db: Database,
   input: { queueIds: readonly number[]; userId: number; now: Date },
-): Promise<Map<number, { pending: number; leasedToMe: number }>> {
-  const out = new Map<number, { pending: number; leasedToMe: number }>();
+): Promise<Map<number, { pending: number; leasedToMe: number; pastDeadline: number; uncertain: number }>> {
+  const out = new Map<number, { pending: number; leasedToMe: number; pastDeadline: number; uncertain: number }>();
   if (input.queueIds.length === 0) return out;
-  const result = await db.execute<{ queue_id: string | number; pending: string | number; mine: string | number }>(sql`
+  const result = await db.execute<{ queue_id: string | number; pending: string | number; mine: string | number; past: string | number; uncertain: string | number }>(sql`
     select i.queue_id,
-      count(*) filter (where (i.state = 'pending' or (i.state = 'leased' and i.lease_until < ${ts(input.now)}))
+      count(*) filter (where (i.state = 'pending' or (i.state = 'leased' and i.lease_until <= ${ts(input.now)}))
+        and (i.not_before is null or i.not_before <= ${ts(input.now)})
         and (q.distribution = 'pool' or i.assignee_user_id = ${input.userId})) as pending,
-      count(*) filter (where i.state = 'leased' and i.leased_to_user_id = ${input.userId} and i.lease_until >= ${ts(input.now)}) as mine
+      count(*) filter (where i.state = 'leased' and i.leased_to_user_id = ${input.userId} and i.lease_until > ${ts(input.now)}
+        and (i.not_before is null or i.not_before <= ${ts(input.now)})) as mine,
+      count(*) filter (where i.state in ('pending','leased') and i.not_before >= q.ends_at and (q.distribution = 'pool' or i.assignee_user_id = ${input.userId})) as past,
+      count(*) filter (where (i.state = 'uncertain' or (i.state = 'sent' and i.reason = 'uncertain')) and i.done_by_user_id = ${input.userId}) as uncertain
     from fan_queue_items i
     join fan_queues q on q.id = i.queue_id
     where i.queue_id = any(${ids(input.queueIds)})
     group by 1`);
-  for (const id of input.queueIds) out.set(id, { pending: 0, leasedToMe: 0 });
-  for (const row of result.rows) out.set(Number(row.queue_id), { pending: Number(row.pending), leasedToMe: Number(row.mine) });
+  for (const id of input.queueIds) out.set(id, { pending: 0, leasedToMe: 0, pastDeadline: 0, uncertain: 0 });
+  for (const row of result.rows) out.set(Number(row.queue_id), { pending: Number(row.pending), leasedToMe: Number(row.mine),
+    pastDeadline: Number(row.past), uncertain: Number(row.uncertain) });
   return out;
 }
 
@@ -657,13 +705,14 @@ export async function moveFanQueueItems(
   const result = await db.execute<{ n: string | number }>(sql`
     with picked as (
       select id from fan_queue_items
-      where queue_id = ${input.queueId} and state = 'pending' and assignee_user_id = ${input.fromUserId}
+      where queue_id = ${input.queueId} and state in ('pending', 'leased') and assignee_user_id = ${input.fromUserId}
       order by rank
       ${input.count === null ? sql`` : sql`limit ${input.count}`}
       for update skip locked
     ),
     moved as (
-      update fan_queue_items i set assignee_user_id = ${input.toUserId}, updated_at = ${ts(input.now)}
+      update fan_queue_items i set assignee_user_id = ${input.toUserId}, updated_at = ${ts(input.now)},
+        state = 'pending', leased_to_user_id = null, lease_until = null
       from picked where i.id = picked.id
       returning 1
     )
@@ -674,6 +723,9 @@ export async function moveFanQueueItems(
 // ── portions ───────────────────────────────────────────────────────────────
 
 export interface FanQueueItemRow {
+  condition: string | null;
+  leaseGeneration: number;
+  notBefore: Date | null;
   id: number;
   queueId: number;
   pageId: number;
@@ -684,13 +736,14 @@ export interface FanQueueItemRow {
   /** The asker's message for the fan, sent as it is; null: none. */
   text: string | null;
   assigneeUserId: number | null;
-  state: "pending" | "leased" | "sent" | "skipped" | "dropped";
+  state: "pending" | "leased" | "sent" | "skipped" | "dropped" | "uncertain";
   leasedToUserId: number | null;
   leaseUntil: Date | null;
   createdAt: Date;
 }
 
 type ItemDbRow = {
+  send_condition: string | null; lease_generation: number; not_before: Date | string | null;
   id: string | number; queue_id: string | number; page_id: string | number; fan_id: string | number; fan_ref: string; rank: number;
   why: string | null; text: string | null; assignee_user_id: string | number | null; state: string; leased_to_user_id: string | number | null;
   lease_until: Date | string | null; created_at: Date | string;
@@ -698,6 +751,9 @@ type ItemDbRow = {
 
 function itemOf(row: ItemDbRow): FanQueueItemRow {
   return {
+    condition: row.send_condition,
+    leaseGeneration: row.lease_generation,
+    notBefore: toDate(row.not_before),
     id: Number(row.id),
     queueId: Number(row.queue_id),
     pageId: Number(row.page_id),
@@ -714,14 +770,16 @@ function itemOf(row: ItemDbRow): FanQueueItemRow {
   };
 }
 
-const ITEM_COLUMNS = sql`id, queue_id, page_id, fan_id, fan_ref, rank, why, text, assignee_user_id, state, leased_to_user_id, lease_until, created_at`;
+const ITEM_COLUMNS = sql`id, queue_id, page_id, fan_id, fan_ref, rank, why, text, send_condition, assignee_user_id, state,
+  leased_to_user_id, lease_generation, lease_until, not_before, created_at`;
 
 /** Portions nobody touched for their lease go back to the queue (the lazy expiry). */
 export async function expireFanQueueLeases(db: Database, input: { queueId: number; now: Date }): Promise<number> {
   const result = await db.execute<{ n: string | number }>(sql`
     with expired as (
       update fan_queue_items set state = 'pending', leased_to_user_id = null, lease_until = null, updated_at = ${ts(input.now)}
-      where queue_id = ${input.queueId} and state = 'leased' and lease_until < ${ts(input.now)}
+      where queue_id = ${input.queueId} and state = 'leased'
+        and (lease_until <= ${ts(input.now)} or not_before > ${ts(input.now)})
       returning 1
     )
     select count(*) as n from expired`);
@@ -760,11 +818,13 @@ export async function pickPendingFanQueueItems(
 export async function leaseFanQueueItems(
   db: Database,
   input: { itemIds: readonly number[]; userId: number; until: Date; now: Date },
-): Promise<void> {
-  if (input.itemIds.length === 0) return;
-  await db.execute(sql`
-    update fan_queue_items set state = 'leased', leased_to_user_id = ${input.userId}, lease_until = ${ts(input.until)}, updated_at = ${ts(input.now)}
-    where id = any(${ids(input.itemIds)})`);
+): Promise<FanQueueItemRow[]> {
+  if (input.itemIds.length === 0) return [];
+  const result = await db.execute<ItemDbRow>(sql`
+    update fan_queue_items set state = 'leased', leased_to_user_id = ${input.userId}, lease_until = ${ts(input.until)},
+      lease_generation = lease_generation + 1, updated_at = ${ts(input.now)}
+    where id = any(${ids(input.itemIds)}) and state = 'pending' returning ${ITEM_COLUMNS}`);
+  return result.rows.map(itemOf);
 }
 
 export async function dropFanQueueItems(
@@ -807,9 +867,10 @@ export async function completeFanQueueItem(
   db: Database,
   input: {
     itemId: number; userId: number; now: Date; observationId: number;
-    outcome: "sent" | "skipped" | "dropped" | "later"; act: string | null; templateId: string | null; reason: string | null; notBefore: Date | null;
+    outcome: "sent" | "skipped" | "dropped" | "later" | "uncertain"; act: string | null; templateId: string | null; reason: string | null; notBefore: Date | null;
     /** When it happened, if not now: a send's own moment. */
     doneAt?: Date;
+    receipt?: string | undefined;
   },
 ): Promise<FanQueueItemRow["state"]> {
   // «Позже»: the fan waits in the queue again; who put him off and when stay on the row for the day's count.
@@ -818,12 +879,27 @@ export async function completeFanQueueItem(
     update fan_queue_items set state = ${state}, leased_to_user_id = null, lease_until = null,
       done_at = ${ts(input.doneAt ?? input.now)}, done_by_user_id = ${input.userId}, act = ${input.act}, template_id = ${input.templateId},
       reason = ${input.reason}, not_before = ${input.notBefore === null ? null : input.notBefore.toISOString()}::timestamptz,
-      observation_id = ${input.observationId}, updated_at = ${ts(input.now)}
+      observation_id = ${input.observationId}, receipt_message_ref = ${input.receipt ?? null}, updated_at = ${ts(input.now)}
     where id = ${input.itemId}`);
   return state;
 }
 
-/** The asker's hint for the AI (`scenario.hint`) of a fan the person holds in a portion; null — none. Hi and Ping read it. */
+/** A receipt belongs to one reservation, including after the queue closed. */
+export async function lockFanQueueAttempt(
+  db: Database,
+  input: { itemId: number; pageId: number; userId: number; attempt: number; allowLateProof: boolean },
+): Promise<{ item: FanQueueItemRow; at: Date; act: string; templateId: string | null } | null> {
+  const result = await db.execute<ItemDbRow & { done_at: Date; act: string; template_id: string | null }>(sql`
+    select ${ITEM_COLUMNS}, done_at, act, template_id from fan_queue_items
+    where id = ${input.itemId} and page_id = ${input.pageId} and done_by_user_id = ${input.userId}
+      and observation_id = ${input.attempt} and state = 'uncertain'
+      and (reason = 'awaiting_receipt' or (${input.allowLateProof} and reason = 'uncertain'))
+    for update`);
+  const row = result.rows[0];
+  return row ? { item: itemOf(row), at: new Date(row.done_at), act: row.act, templateId: row.template_id } : null;
+}
+
+/** The asker's hint on an active, unexpired lease. */
 export async function findHeldFanQueueHint(
   db: Database,
   input: { pageId: number; fanRef: string; userId: number },
@@ -833,7 +909,7 @@ export async function findHeldFanQueueHint(
     from fan_queue_items i
     join fan_queues q on q.id = i.queue_id
     where i.page_id = ${input.pageId} and i.fan_ref = ${input.fanRef} and i.state = 'leased' and i.leased_to_user_id = ${input.userId}
-      and q.status = 'active'
+      and q.status = 'active' and i.lease_until > now() and (q.ends_at is null or q.ends_at > now())
     limit 1`);
   const hint = result.rows[0]?.hint ?? null;
   return hint === null || hint.trim() === '' ? null : hint;
@@ -844,6 +920,8 @@ export const FAN_QUEUE_SENT_FROM_CHAT = "chat";
 
 export interface FanQueueOwnSendItem extends FanQueueItemRow {
   doneAt: Date | null;
+  goal: string | null;
+  scenario: Record<string, unknown>;
 }
 
 /**
@@ -857,18 +935,21 @@ export async function findFanQueueItemsForOwnSends(
 ): Promise<FanQueueOwnSendItem[]> {
   if (input.fanRefs.length === 0) return [];
   const me = input.userId;
-  const result = await db.execute<ItemDbRow & { done_at: Date | string | null }>(sql`
-    select i.id, i.queue_id, i.page_id, i.fan_id, i.fan_ref, i.rank, i.why, i.text, i.assignee_user_id, i.state, i.leased_to_user_id, i.lease_until, i.created_at, i.done_at
+  const result = await db.execute<ItemDbRow & { done_at: Date | string | null; goal: string | null; scenario: Record<string, unknown> }>(sql`
+    select i.id, i.queue_id, i.page_id, i.fan_id, i.fan_ref, i.rank, i.why, i.text, i.assignee_user_id, i.state, i.leased_to_user_id,
+      i.lease_until, i.created_at, i.done_at, i.not_before, i.send_condition, i.lease_generation, q.goal, q.scenario
     from fan_queue_items i
     join fan_queues q on q.id = i.queue_id
-    where i.page_id = ${input.pageId} and i.fan_ref = any(${sql.param([...input.fanRefs])}::text[]) and q.status <> 'done'
+    where i.page_id = ${input.pageId} and i.fan_ref = any(${sql.param([...input.fanRefs])}::text[]) and q.status = 'active'
+      and (q.ends_at is null or q.ends_at > now()) and (i.not_before is null or i.not_before <= now())
+      and ((q.distribution='pool' and cardinality(q.people)=0) or ${me} = any(q.people))
       and (
-        (i.state = 'leased' and i.leased_to_user_id = ${me})
+        (i.state = 'leased' and i.leased_to_user_id = ${me} and i.lease_until > now())
         or ((i.state = 'pending' or (i.state = 'dropped' and i.reason = 'messaged'))
           and (i.assignee_user_id = ${me} or (q.distribution = 'pool' and (cardinality(q.people) = 0 or ${me} = any(q.people)))))
       )
     for update of i`);
-  return result.rows.map((row) => ({ ...itemOf(row), doneAt: toDate(row.done_at) }));
+  return result.rows.map((row) => ({ ...itemOf(row), doneAt: toDate(row.done_at), goal: row.goal, scenario: row.scenario }));
 }
 
 /**
@@ -962,7 +1043,7 @@ export async function listFanQueueAnswered(
     with sent as (
       select i.id, i.queue_id, i.fan_id, i.fan_ref, i.done_at, i.act, i.template_id
       from fan_queue_items i
-      where i.page_id = ${input.pageId} and i.state = 'sent' and i.done_by_user_id = ${input.userId}
+      where i.page_id = ${input.pageId} and i.state = 'sent' and i.reason is distinct from 'uncertain' and i.done_by_user_id = ${input.userId}
         and i.done_at > ${ts(input.now)} - make_interval(hours => ${input.hours})
     ),
     chat as (
@@ -984,7 +1065,7 @@ export async function listFanQueueAnswered(
     join lateral (
       select m.occurred_at, m.text_plain from message_archive m
       where m.account_id = ${input.pageId} and m.conversation_ref = coalesce(c.ref, s.fan_ref) and not m.is_sent_by_me
-        and m.deleted_at is null and m.occurred_at > s.done_at
+        and m.sender_role = 'fan' and m.deleted_at is null and m.content_pending is not true and m.occurred_at > s.done_at
       order by m.occurred_at desc limit 1
     ) ans on true
     -- Answered already: the page wrote after the fan's answer.
@@ -1011,7 +1092,7 @@ export async function countFanQueueOwnResults(
   const result = await db.execute<{ sent: string | number; answered: string | number; spent: string | number }>(sql`
     with sent as (
       select i.fan_id, i.done_at from fan_queue_items i
-      where i.queue_id = ${input.queueId} and i.state = 'sent' and i.done_by_user_id = ${input.userId}
+      where i.queue_id = ${input.queueId} and i.state = 'sent' and i.reason is distinct from 'uncertain' and i.done_by_user_id = ${input.userId}
     ),
     judged as (
       select
@@ -1050,7 +1131,7 @@ export async function listFanQueueResults(
     with sent as (
       select i.page_id, i.fan_id, i.fan_ref, i.done_at, i.done_by_user_id
       from fan_queue_items i
-      where i.queue_id = ${input.queueId} and i.state = 'sent'
+      where i.queue_id = ${input.queueId} and i.state = 'sent' and i.reason is distinct from 'uncertain'
         and i.done_at >= ${ts(input.from)} and i.done_at < ${ts(input.to)}
     ),
     judged as (

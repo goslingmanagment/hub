@@ -1,3 +1,4 @@
+import type { ContactReading } from "./contact.ts";
 import type { FAN_PULSE_QUEUES } from "../../spender-retention.ts";
 
 export type WbPulseQueue = (typeof FAN_PULSE_QUEUES)[number];
@@ -103,4 +104,6 @@ export interface WbPulseDoc extends Omit<WbPulseFan, "rank" | "seenAt" | "priori
   otherContact: WbPulseOtherContact | null;
   score: number;
   last: WbPulseLine | null;
+  /** Only the contact view reads this. Never part of the text-free roster. */
+  reading?: ContactReading | undefined;
 }

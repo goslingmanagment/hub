@@ -1,15 +1,14 @@
 import { infiniteQueryOptions, replaceEqualDeep, useQuery, type InfiniteData } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import type { FanPulseHistory, FanPulseList, FanPulsePreview } from "@agency_hub_core/contracts";
+import type { FanPulseHistory, FanPulsePreview } from "@agency_hub_core/contracts";
 import { fanPulseListBuilder, fanPulsePreviewsBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { useAnswer } from "@/shared/rows/useBuilt";
 import { conversationEnd } from "./conversationEnd.js";
 import { figuresOf } from "./figures.js";
-import { collections, type Collection, type Row } from "./model.js";
+import { collections, type Collection, type PulseBoard, type Row } from "./model.js";
 
 /** A page's list, everyone in it at once. */
-export type PulseBoard = Omit<FanPulseList, "next">;
 const everyone: WbBuilder<{ pageLabel: string }, PulseBoard | null> = fanPulseListBuilder;
 
 /** Every conversation of a page's fans that was read begins with this key; the desk drops them all when it is left. */

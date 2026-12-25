@@ -33,6 +33,7 @@ import { avatarRouteSchemas } from "./routes-avatars.ts";
 import { agentDoorRouteSchemas } from "./agent-doors.ts";
 import { ownerAgentRouteSchemas } from "./owner-agent.ts";
 import { agentTeamRouteSchemas } from "./agent-team.ts";
+import { fanQueueCheckSchema } from "./fan-queues.ts";
 import { fanQueueRouteSchemas } from "./routes-fan-queues.ts";
 import { outreachRouteSchemas } from "./routes-outreach.ts";
 import { chatterStatsRouteSchemas } from "./routes-chatter-stats.ts";
@@ -2688,6 +2689,8 @@ export const aiFeatureStreamBodySchema = z.object({
   // the rewrite adapts it into a personal message for this one fan, the content
   // itself attached by the client. Any other feature refuses it with a 400.
   draftPurpose: z.literal("outreach").optional(),
+  // Only for the card of an assignment. A private chat has no campaign context.
+  fanQueue: fanQueueCheckSchema.optional(),
   isRegeneration: z.boolean().optional(),
   chatterQuestion: z.string().min(1).max(2_000).optional(),
   coachHistory: z

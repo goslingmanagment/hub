@@ -106,7 +106,8 @@ export const fanQueueRouteSchemas = {
     auth: { kind: "apiKey", scope: "page" }, tags: ["client"],
     summary: "Take a portion of a fan queue: the caller's untouched items first (their lease renewed), then the next ones, each"
       + " re-checked against what Hub knows now",
-    description: "Database only. A fan who wrote, bought, was written to personally since he was queued, cannot be reached or is"
+    description: "Database only. A tab must send checked=true and reserve before sending. Older tabs receive no assignments."
+      + " A fan who wrote, bought, was written to personally since he was queued, cannot be reached or is"
       + " marked «Не предлагать» leaves the queue with the reason; one another chatter is talking to, or written to within 48"
       + " hours, or from «Онлайн», a queue or an outreach within 21 days without an answer, waits. A portion is the caller's for 30 minutes,"
       + " renewed by each take; an expired one goes back to the queue. `stopped` says why nothing more came: the queue is"
@@ -118,9 +119,10 @@ export const fanQueueRouteSchemas = {
   },
   clientFanQueueItemDone: {
     auth: { kind: "apiKey", scope: "page" }, tags: ["client"],
-    summary: "Report a fan of the caller's portion: sent (with what) or skipped (why); journaled first",
-    description: "Database only. The item must be in the caller's portion (else 409 `fan_queue_item_not_leased`). A send whose"
-      + " outcome is not known counts as sent. «Позже» puts the fan back in 3 days; «Не предлагать» also marks him for the team,"
+    summary: "Reserve one send from a current assignment, report its outcome or skip the fan. Journaled first",
+    description: "Database only. Begin checks the version, lease, channel, latest messages and conditions. The reservation"
+      + " survives a closed queue and an unknown outcome is never retried. «Позже» returns the fan in 3 days if the queue"
+      + " will still be open. «Не предлагать» also marks him for the team,"
       + " as «Онлайн» does; «Не подходит» and «Уже общаемся» take him out of the queue.",
     params: clientFanQueueItemParamsSchema,
     body: clientFanQueueItemDoneBodySchema,

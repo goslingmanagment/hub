@@ -33,6 +33,8 @@ const subjects: [NonNullable<FanPulseRow["topic"]>, RegExp][] = [
   ["plans", /\b(?:plans?|weekend|tomorrow|birthday|party|holiday)\b|(?:выходн|завтра|план[ыа])/iu],
 ];
 
+/** The contact view uses the same vocabulary, before any priority or eligibility rules. */
+export const contactPatterns = { subjects, budget, permission, complaint, escalates, prompt, close, reaction, withdrawn, offer };
 const words = (e: PulseEvent) => normalize(e[10] ?? "");
 // A bare "how much" in the middle of a compliment is not a request.
 const amountOrDuration = /(?:^|[.!?:,]\s*|\b(?:so|also|and|but|btw|hey|wondering|curious) )how (?:much|long)\b|\bhow (?:much|long) (?:is|are|do|does|did|would|will|can|for|until|till)\b/iu;

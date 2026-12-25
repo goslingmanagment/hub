@@ -50,6 +50,7 @@ const kindServices = [
   "client-online-rules.ts",
   "custom-orders/docs.ts",
   "custom-orders/leaders.ts",
+  "fan-contact-signals.ts",
   "fan-pulse-calibration.ts",
   "fan-pulse-contact.ts",
   "fan-pulse-context.ts",
