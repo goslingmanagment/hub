@@ -2,7 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { unbindPendingDeliveriesOfShifts, updateReportDeliveries } from "./sale-claims.ts";
-import { STANDING_SALE, sendBeforeSale } from "./sale-facts-cut.ts";
+import { STANDING_SALE, lastSentBefore, sendsBeforeSales } from "./sale-facts-cut.ts";
 import type { Database } from "../client.ts";
 
 // The shift report as an object of Hub (0400; ecosystem plan 2026-11-12,
@@ -1023,21 +1023,19 @@ export async function listHandinLastWrites(
   if (input.sales.length === 0) return new Map();
   // The same moment, the same tie-break and the owner passed over as the rule reads the last writer by
   // (`listSaleLastWriters`): the «почему» agrees with the rule.
-  const send = sendBeforeSale(sql`make_interval(days => ${input.days})`);
   const result = await db.execute<Row>(sql`
-    select s.id as transaction_id, w.user_id, w.sent_at
-    from unnest(
-      ${sql.param(input.sales.map((sale) => String(sale.transactionId)))}::bigint[],
-      ${sql.param(input.sales.map((sale) => String(sale.pageId)))}::bigint[],
-      ${sql.param(input.sales.map((sale) => sale.fanRef))}::text[],
-      ${sql.param(input.sales.map((sale) => sale.at.toISOString()))}::timestamptz[]
-    ) as s(id, page_id, fan_ref, at)
-    join lateral (
-      select a.user_id, ${send.sentAt} as sent_at from ${send.from}
-      where ${send.where}
-        and not ${isOwnerLogin(sql`a.user_id`)}
-      order by ${send.sentAt} desc, a.observed_at desc, a.platform_message_id desc limit 1
-    ) w on true`);
+    with sales as (
+      select * from unnest(
+        ${sql.param(input.sales.map((sale) => String(sale.transactionId)))}::bigint[],
+        ${sql.param(input.sales.map((sale) => String(sale.pageId)))}::bigint[],
+        ${sql.param(input.sales.map((sale) => sale.fanRef))}::text[],
+        ${sql.param(input.sales.map((sale) => sale.at.toISOString()))}::timestamptz[]
+      ) as s(id, page_id, fan_ref, at)
+    ),
+    ${sendsBeforeSales(sql`make_interval(days => ${input.days})`)}
+    select distinct on (w.sale_id) w.sale_id as transaction_id, w.user_id, w.sent_at
+    from sent_before w where not ${isOwnerLogin(sql`w.user_id`)}
+    order by ${lastSentBefore()}`);
   return new Map(result.rows.map((row) => [num(row.transaction_id), { userId: num(row.user_id), at: date(row.sent_at) }]));
 }
 

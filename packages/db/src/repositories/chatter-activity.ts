@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
-import { sendBeforeSale } from "./sale-facts-cut.ts";
+import { lastSentBefore, sendsBeforeSales } from "./sale-facts-cut.ts";
 
 // The activity of a chatter in the chat extension (0306, Chat Memory week 1):
 // raw SQL over chatter_activity_minutes and chatter_activity_instances. The
@@ -85,13 +85,16 @@ export async function recordChatterActivityBeat(db: Database, input: ChatterActi
   });
 }
 
-export interface ChatterActivityMinuteRow {
+/**
+ * What a login did on a page of a window, minute by minute, packed: a row of the answer. The open minutes
+ * (`listChatterActivityMinutes`) — each its number since the epoch, doubled, plus one for an active one; the messages
+ * (`countAuthoredSendsByMinute`) — a minute's number since the epoch, then its count. In any order. A window of everyone's
+ * is tens of thousands of minutes: taking them apart row by row was most of the time of every read of the shifts.
+ */
+export interface PackedActivity {
   userId: number;
-  username: string;
   pageId: number;
-  pageLabel: string;
-  minute: Date;
-  input: boolean;
+  packed: number[];
 }
 
 /** Every page's label by id (a few dozen rows): deleted, test and model-less pages too. */
@@ -101,7 +104,7 @@ async function pageLabels(db: Database): Promise<Map<number, string>> {
 }
 
 /** Every login's username by id (a few hundred rows). */
-async function usernames(db: Database): Promise<Map<number, string>> {
+export async function listLoginNames(db: Database): Promise<Map<number, string>> {
   const result = await db.execute<{ id: string | number; username: string }>(sql`select id, username from users`);
   return new Map(result.rows.map((row) => [Number(row.id), row.username]));
 }
@@ -114,7 +117,7 @@ export interface ActivityNames {
 
 /** The names of the activity's rows: one read of them serves every window read with it. Two reads in turn (`db` may be a transaction). */
 export async function readActivityNames(db: Database): Promise<ActivityNames> {
-  return { labels: await pageLabels(db), usernames: await usernames(db) };
+  return { labels: await pageLabels(db), usernames: await listLoginNames(db) };
 }
 
 /** A read's condition on its logins: one (`userId`), some (`userIds`), or everyone's. */
@@ -125,47 +128,37 @@ function personOf(column: SQL, input: { userId?: number; userIds?: readonly numb
 }
 
 /**
- * The pages a read names, as ids: "all" is every page there is (`pageLabels`), so the statement keeps to the
- * (page_id, minute) indexes instead of scanning the window of everyone's rows.
+ * The pages a read names, as ids: "all" is every page there is, so the statement keeps to the (page_id, minute) indexes
+ * instead of scanning the window of everyone's rows.
  */
-function pageIdsOf(pages: "all" | readonly number[], labels: ReadonlyMap<number, string>): string[] {
-  return (pages === "all" ? [...labels.keys()] : pages).map(String);
-}
+const pageIdsOf = (pages: "all" | readonly number[]) => (pages === "all" ? sql`array(select id from pages)` : sql`${sql.param(pages.map(String))}::bigint[]`);
 
-/**
- * The minutes of the pages in scope (`all` — every page) in [from, to), ordered by person and minute. The usernames
- * and labels come from their own small reads, not a join: the minutes' statement is an index scan by page and minute.
- *
- * The statement answers a row per login and page, its minutes packed in one text: a window of everyone's is tens of
- * thousands of minutes, and taking them apart row by row was most of the time of every read of the shifts.
- */
+/** The minutes of the pages in scope in [from, to): an index scan by page and minute. */
 export async function listChatterActivityMinutes(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
-  /** Read already, for this window and others. */
-  known?: ActivityNames,
-): Promise<ChatterActivityMinuteRow[]> {
+): Promise<PackedActivity[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
-  const named = known ?? await readActivityNames(db);
-  const person = personOf(sql`m.user_id`, input);
   const result = await db.execute<PackedRow>(sql`
     select m.user_id, m.page_id, ${PACKED_MINUTES} as packed
     from chatter_activity_minutes m
-    where m.page_id = any(${sql.param(pageIdsOf(input.pages, named.labels))}::bigint[])
+    where m.page_id = any(${pageIdsOf(input.pages)})
       and m.minute >= ${input.from.toISOString()}::timestamptz and m.minute < ${input.to.toISOString()}::timestamptz
-      ${person}
+      ${personOf(sql`m.user_id`, input)}
     group by m.user_id, m.page_id`);
-  return unpackMinutes(packedOf(result.rows), named);
+  return result.rows.map(packedOf);
 }
 
 type PackedRow = { user_id: string | number; page_id: string | number; packed: string };
 
-/** The minutes `m` as one text: a minute is its number since the epoch, doubled, plus one for an active one. */
-const PACKED_MINUTES = sql.raw("'[' || string_agg(((date_part('epoch', m.minute) / 60)::int * 2 + m.input::int)::text, ',') || ']'");
+const packedOf = (row: PackedRow): PackedActivity => ({ userId: Number(row.user_id), pageId: Number(row.page_id), packed: JSON.parse(row.packed) as number[] });
 
-const packedOf = (rows: readonly PackedRow[]) =>
-  rows.map((row) => ({ userId: Number(row.user_id), pageId: Number(row.page_id), minutes: JSON.parse(row.packed) as number[] }));
+/** The minutes `m`, and the counted minutes `s`, as one text (`PackedActivity`). */
+const PACKED_MINUTES = sql.raw("'[' || string_agg(((date_part('epoch', m.minute) / 60)::int * 2 + m.input::int)::text, ',') || ']'");
+const PACKED_SENDS = sql.raw("'[' || string_agg(s.minute::text || ',' || s.sends::text, ',') || ']'");
+/** The minute of the message `a`. */
+const SEND_MINUTE = sql.raw("floor(date_part('epoch', a.observed_at) / 60)::int");
 
 /** A stretch of a login's activity, [from, to). */
 export interface ActivitySpan {
@@ -174,139 +167,69 @@ export interface ActivitySpan {
   to: Date;
 }
 
+const spansSql = (spans: readonly ActivitySpan[]) => sql`unnest(
+  ${sql.param(spans.map((span) => String(span.userId)))}::bigint[], ${sql.param(spans.map((span) => span.from.toISOString()))}::timestamptz[],
+  ${sql.param(spans.map((span) => span.to.toISOString()))}::timestamptz[]) as w(user_id, t_from, t_to)`;
+
 /**
- * The minutes and messages of these logins, each in its own spans (whole minutes, no two of a login's overlapping), every
- * page: what `listChatterActivityMinutes` and `countAuthoredSendsByMinute` read of one window for everybody. One probe of
- * the primary key a login, page and span. In turn: the caller holds one connection.
+ * The minutes of these logins, each in its own spans (whole minutes, no two of a login's overlapping), every page: what
+ * `listChatterActivityMinutes` reads of one window for everybody. One probe of the primary key a login, page and span.
  */
-export async function listActivityOfSpans(
-  db: Database, spans: readonly ActivitySpan[], named: ActivityNames,
-): Promise<{ minutes: ChatterActivityMinuteRow[]; sends: AuthoredSendMinuteRow[] }> {
-  if (spans.length === 0) return { minutes: [], sends: [] };
-  const asked = sql`unnest(
-    ${sql.param(spans.map((span) => String(span.userId)))}::bigint[], ${sql.param(spans.map((span) => span.from.toISOString()))}::timestamptz[],
-    ${sql.param(spans.map((span) => span.to.toISOString()))}::timestamptz[]) as w(user_id, t_from, t_to)`;
-  const minutes = await db.execute<PackedRow>(sql`
+export async function listMinutesOfSpans(db: Database, spans: readonly ActivitySpan[]): Promise<PackedActivity[]> {
+  if (spans.length === 0) return [];
+  const result = await db.execute<PackedRow>(sql`
     select w.user_id, p.id as page_id, ${PACKED_MINUTES} as packed
-    from ${asked}
-    cross join unnest(${sql.param(pageIdsOf("all", named.labels))}::bigint[]) as p(id)
+    from ${spansSql(spans)}
+    cross join pages p
     -- offset 0: probes of the key. Joined flat, the planner reads the whole table for a handful of logins.
     cross join lateral (
       select n.minute, n.input from chatter_activity_minutes n
       where n.user_id = w.user_id and n.page_id = p.id and n.minute >= w.t_from and n.minute < w.t_to
       offset 0) m
     group by w.user_id, p.id`);
-  const sends = await db.execute<PackedRow>(sql`
+  return result.rows.map(packedOf);
+}
+
+/** Their messages by the minute, the same way: what `countAuthoredSendsByMinute` reads. */
+export async function countSendsOfSpans(db: Database, spans: readonly ActivitySpan[]): Promise<PackedActivity[]> {
+  if (spans.length === 0) return [];
+  const result = await db.execute<PackedRow>(sql`
     select s.user_id, s.page_id, ${PACKED_SENDS} as packed
     from (
       select w.user_id, a.page_id, ${SEND_MINUTE} as minute, count(*) as sends
-      from ${asked}
+      from ${spansSql(spans)}
       cross join lateral (
         select c.page_id, c.observed_at from client_send_attributions c
         where c.user_id = w.user_id and c.observed_at >= w.t_from and c.observed_at < w.t_to
         offset 0) a
       group by 1, 2, 3) s
     group by s.user_id, s.page_id`);
-  return { minutes: unpackMinutes(packedOf(minutes.rows), named), sends: unpackSends(sends.rows, named.labels) };
-}
-
-/**
- * The minutes of packed rows (`listChatterActivityMinutes`), ordered by person, minute and page. (user_id, minute,
- * page_id) is the primary key reordered, so no two tie. Pure.
- */
-export function unpackMinutes(
-  packed: ReadonlyArray<{ userId: number; pageId: number; minutes: readonly number[] }>,
-  named: ActivityNames,
-): ChatterActivityMinuteRow[] {
-  const pageIds = [...new Set(packed.map((row) => row.pageId))].sort((a, b) => a - b);
-  const rankOf = new Map(pageIds.map((pageId, rank) => [pageId, rank]));
-  const byUser = new Map<number, Array<(typeof packed)[number]>>();
-  for (const row of packed) {
-    const known = byUser.get(row.userId);
-    if (known === undefined) byUser.set(row.userId, [row]);
-    else known.push(row);
-  }
-  const rows: ChatterActivityMinuteRow[] = [];
-  for (const userId of [...byUser.keys()].sort((a, b) => a - b)) {
-    const pages = byUser.get(userId)!;
-    // One number a minute, its page's place and its mark in the lowest digits: sorted as numbers, not by a comparator.
-    const keys = new Float64Array(pages.reduce((count, page) => count + page.minutes.length, 0));
-    let at = 0;
-    for (const page of pages) {
-      const rank = rankOf.get(page.pageId)!;
-      for (const minute of page.minutes) {
-        keys[at] = Math.floor(minute / 2) * pageIds.length * 2 + rank * 2 + minute % 2;
-        at += 1;
-      }
-    }
-    keys.sort();
-    // Both are foreign keys: a minute always has its login and its page.
-    const username = named.usernames.get(userId) ?? "";
-    for (const key of keys) {
-      const pageId = pageIds[Math.floor(key / 2) % pageIds.length]!;
-      rows.push({
-        userId,
-        username,
-        pageId,
-        pageLabel: named.labels.get(pageId) ?? "",
-        minute: new Date(Math.floor(key / (pageIds.length * 2)) * MINUTE_MS),
-        input: key % 2 === 1,
-      });
-    }
-  }
-  return rows;
-}
-
-export interface AuthoredSendMinuteRow {
-  userId: number;
-  pageId: number;
-  pageLabel: string;
-  minute: Date;
-  sends: number;
-}
-
-/** The minute of the message `a`, and the counted minutes `s` as one text: the minute's number since the epoch, its count. */
-const SEND_MINUTE = sql.raw("floor(date_part('epoch', a.observed_at) / 60)::int");
-const PACKED_SENDS = sql.raw("'[' || string_agg(s.minute::text || ',' || s.sends::text, ',') || ']'");
-
-function unpackSends(rows: readonly PackedRow[], labels: ReadonlyMap<number, string>): AuthoredSendMinuteRow[] {
-  return rows.flatMap((row) => {
-    const [userId, pageId] = [Number(row.user_id), Number(row.page_id)];
-    const pageLabel = labels.get(pageId) ?? "";
-    const packed = JSON.parse(row.packed) as number[];
-    return Array.from({ length: packed.length / 2 }, (_, index) => ({
-      userId, pageId, pageLabel, minute: new Date(packed[index * 2]! * MINUTE_MS), sends: packed[index * 2 + 1]!,
-    }));
-  });
+  return result.rows.map(packedOf);
 }
 
 /** Messages with an author per person, page and minute, on the pages in scope, in [from, to). */
 export async function countAuthoredSendsByMinute(
   db: Database,
   input: { from: Date; to: Date; pages: "all" | readonly number[]; userId?: number; userIds?: readonly number[] | undefined },
-  known?: Pick<ActivityNames, "labels">,
-): Promise<AuthoredSendMinuteRow[]> {
+): Promise<PackedActivity[]> {
   if (input.pages !== "all" && input.pages.length === 0) return [];
   if (input.userIds !== undefined && input.userIds.length === 0) return [];
-  const labels = known?.labels ?? await pageLabels(db);
-  const person = personOf(sql`a.user_id`, input);
-  // A row per login and page, its minutes packed as the activity's are.
   const result = await db.execute<PackedRow>(sql`
     select s.user_id, s.page_id, ${PACKED_SENDS} as packed
     from (
       select a.user_id, a.page_id, ${SEND_MINUTE} as minute, count(*) as sends
       from client_send_attributions a
-      where a.page_id = any(${sql.param(pageIdsOf(input.pages, labels))}::bigint[])
+      where a.page_id = any(${pageIdsOf(input.pages)})
         and a.observed_at >= ${input.from.toISOString()}::timestamptz and a.observed_at < ${input.to.toISOString()}::timestamptz
-        ${person}
+        ${personOf(sql`a.user_id`, input)}
       group by 1, 2, 3) s
     group by s.user_id, s.page_id`);
-  return unpackSends(result.rows, labels);
+  return result.rows.map(packedOf);
 }
 
 /**
  * Who last wrote to each sale's fan on its page before it, within `hours`, by
- * the sale's id (the message's time as `sendBeforeSale` reads it); the owner's
+ * the sale's id (the message's time as `sendsBeforeSales` reads it); the owner's
  * messages are passed over (`isOwnerLogin`): the chatter who wrote before the
  * owner stepped in is the last. A sale with no such message is left out.
  */
@@ -315,24 +238,19 @@ export async function listSaleLastWriters(
   input: { sales: ReadonlyArray<{ transactionId: number; pageId: number; fanRef: string; at: Date }>; hours: number },
 ): Promise<Map<number, number>> {
   if (input.sales.length === 0) return new Map();
-  const send = sendBeforeSale(sql`make_interval(hours => ${input.hours})`);
   const result = await db.execute<{ transaction_id: string | number; user_id: string | number }>(sql`
-    select s.id as transaction_id, w.user_id
-    from unnest(
-      ${sql.param(input.sales.map((sale) => String(sale.transactionId)))}::bigint[],
-      ${sql.param(input.sales.map((sale) => String(sale.pageId)))}::bigint[],
-      ${sql.param(input.sales.map((sale) => sale.fanRef))}::text[],
-      ${sql.param(input.sales.map((sale) => sale.at.toISOString()))}::timestamptz[]
-    ) as s(id, page_id, fan_ref, at)
-    join lateral (
-      select a.user_id
-      from ${send.from}
-      where ${send.where}
-        and not ${isOwnerLogin(sql`a.user_id`)}
-      -- Two sends of one moment: the later the client saw, then the later id (a stable answer, read after read).
-      order by ${send.sentAt} desc, a.observed_at desc, a.platform_message_id desc
-      limit 1
-    ) w on true`);
+    with sales as (
+      select * from unnest(
+        ${sql.param(input.sales.map((sale) => String(sale.transactionId)))}::bigint[],
+        ${sql.param(input.sales.map((sale) => String(sale.pageId)))}::bigint[],
+        ${sql.param(input.sales.map((sale) => sale.fanRef))}::text[],
+        ${sql.param(input.sales.map((sale) => sale.at.toISOString()))}::timestamptz[]
+      ) as s(id, page_id, fan_ref, at)
+    ),
+    ${sendsBeforeSales(sql`make_interval(hours => ${input.hours})`)}
+    select distinct on (w.sale_id) w.sale_id as transaction_id, w.user_id
+    from sent_before w where not ${isOwnerLogin(sql`w.user_id`)}
+    order by ${lastSentBefore()}`);
   return new Map(result.rows.map((row) => [Number(row.transaction_id), Number(row.user_id)]));
 }
 

@@ -43,7 +43,7 @@ const RULE_FROM = new Date(SALE_RULE.since);
 const AUTHORS_FROM = new Date(SALE_RULE.authorsPendingFrom);
 /** A purchase, its unlock and its receipt are told apart by minutes: a neighbour past midnight competes too. */
 const NEAR = 10 * MINUTE;
-/** A send is reported within half an hour of its message (`sendBeforeSale`). */
+/** A send is reported within half an hour of its message (`sendsBeforeSales`). */
 const REPORT_SLACK = 35 * MINUTE;
 const LAST_WRITER = SALE_LAST_WRITER_HOURS * HOUR;
 /** The page's messages of the two hours before a sale, a mass one told by its whole clock hour (`saleGaps`). */

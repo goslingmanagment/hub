@@ -82,7 +82,7 @@ async function readSends(
   }>(sql`
     select a.page_id, a.platform, a.platform_message_id as ref, a.conversation_ref, a.fan_ref, a.composed_with, a.edited, a.observed_at,
       m.message_ref is not null as in_archive,
-      a.platform = 'fansly' and exists (
+      m.message_ref is null and a.platform = 'fansly' and exists (
         select 1 from dm_live_messages l where l.page_id = a.page_id and l.platform_message_id = a.platform_message_id) as in_socket,
       m.deleted_at is not null as deleted${flags}
     from client_send_attributions a

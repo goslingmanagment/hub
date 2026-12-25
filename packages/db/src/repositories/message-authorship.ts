@@ -1,3 +1,4 @@
+import { isAutomatedText } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
@@ -14,8 +15,9 @@ import type { Database } from "../client.ts";
 // (platform, page, platform message id). «In a shift»: some chatter had the
 // extension open on the page in the message's minute (chatter_activity_minutes).
 // An automated message (a welcome after a follow: no author, its text opens like one of the pages' automated texts)
-// is nobody's personal message: the caller names those texts (`automatedTexts`, told by apps/runtime
-// automated-texts.ts `isAutomatedText` among `listAutomatedTextCandidates`), and they are left out.
+// is nobody's personal message, and is left out: over a long window the caller names those texts (`automatedTexts`, told by
+// apps/runtime automated-texts.ts `isAutomatedText` among `listAutomatedTextCandidates`), over the hours before a sale the
+// few messages without an author are each asked by itself (`listDirectSends`).
 
 /**
  * How much of a message's text the automated-text rule reads: far more than its 40-character opening, and exactly what
@@ -162,32 +164,46 @@ function mayOpenSql(input: AutomatedOpenings): SQL {
   return sql`${ascii}${unicode ? sql` or c.text ~ '[^\\x00-\\x7f]'` : sql``}`;
 }
 
-type DirectWindow = { from: Date; to: Date; pages: readonly number[]; burstMinFans: number; automatedTexts?: readonly string[] };
+interface DirectRules { burstMinFans: number; automatedTexts?: readonly string[] }
+
+/** The whole clock hours of [since, until): a mass message is told by its hour. */
+const hourOf = (since: SQL) => sql`date_trunc('hour', ${since})`;
+const hourAfter = (until: SQL) => sql`date_trunc('hour', ${until} - interval '1 microsecond') + interval '1 hour'`;
 
 /**
- * The CTEs of the pages' personal messages (`personal`). Read whole clock hours for burst classification even on a
- * short sliding window. `withInShift`: the column `in_shift` too, a probe of the activity minutes per message.
+ * The CTEs of the pages' personal messages (`personal`): of the pages in one window, or of each stretch (no two of a page
+ * within one clock hour). Read whole clock hours for burst classification even on a short sliding window. `withInShift`:
+ * the column `in_shift` too, a probe of the activity minutes per message.
  *
  * The bursts and Hub's own OnlyFans sends are left out by `not coalesce(… in (…), false)`: the same answer as a
- * correlated `not exists`, a null included, and a hashed set the planner cannot turn into a loop per message.
+ * correlated `not exists`, a null included, and a hashed set the planner cannot turn into a loop per message. The few
+ * messages of stretches find their author among the reports of the same hours, and one missing there is looked for by itself
+ * (a report says the client's time), as each is for its command: the planner cannot tell how few they are ("offset 0") and
+ * would read both tables whole.
  */
-function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly string[], withInShift: boolean): SQL {
-  const pages = sql`any(${sql.param([...pageIds])}::bigint[])`;
+function directOutgoing(
+  input: DirectRules, place: { pageIds: readonly string[]; from: Date; to: Date } | { stretches: readonly PageStretch[] }, withInShift: boolean,
+): SQL {
+  const stretches = "stretches" in place;
+  const pages = stretches ? sql`` : sql`any(${sql.param([...place.pageIds])}::bigint[])`;
+  const since = stretches ? sql`s.since` : sql`${place.from.toISOString()}::timestamptz`;
+  const until = stretches ? sql`s.until` : sql`${place.to.toISOString()}::timestamptz`;
+  const commands = sql`cmd.kind in ('send_text_message_v1','send_media_message_v1','send_message_v2')`;
   return sql`
     with outgoing as materialized (
       select m.account_id as page_id, m.platform, m.message_ref, m.fan_native_id, m.occurred_at, m.conversation_ref,
         md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|'
           || jsonb_array_length(m.media_metadata)::text) as shape,
-        ${automatedTextSql("m", input.automatedTexts)} as automated_text
-      from message_archive m
+        ${stretches ? automatedTextPrefixSql("m") : automatedTextSql("m", input.automatedTexts)} as ${stretches ? sql`text` : sql`automated_text`},
+        m.occurred_at >= ${since} and m.occurred_at < ${until} as asked
+      from ${stretches ? sql`${stretchesSql(place.stretches)} join message_archive m on m.account_id = s.page_id` : sql`message_archive m`}
       where m.is_sent_by_me
-        and m.occurred_at >= date_trunc('hour', ${input.from.toISOString()}::timestamptz)
-        and m.occurred_at < date_trunc('hour', ${input.to.toISOString()}::timestamptz - interval '1 microsecond') + interval '1 hour'
+        and m.occurred_at >= ${hourOf(since)} and m.occurred_at < ${hourAfter(until)}
         and coalesce(m.message_type, 1) <> 2
         -- A deleted Fansly stub that never got its content (no text, media or price) is not a send of anyone.
         and not (m.deleted_at is not null and m.content_pending and coalesce(m.text_plain, '') = ''
           and jsonb_array_length(m.media_metadata) = 0 and coalesce(m.price_mills, 0) = 0)
-        and m.account_id = ${pages}
+        ${stretches ? sql`` : sql`and m.account_id = ${pages}`}
         -- One of our pages writing to another (a video handed to its vault) is no work with a fan.
         and not coalesce((m.platform, m.fan_native_id) in (
           select own.platform, own.external_page_id from pages own where own.external_page_id is not null
@@ -199,6 +215,12 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
       group by 1, 2, 3
       having count(distinct conversation_ref) >= ${input.burstMinFans}
     ),
+    ${stretches ? sql`reported as materialized (
+      select a.* from ${stretchesSql(place.stretches)} cross join lateral (
+        select a.platform, a.page_id, a.platform_message_id from client_send_attributions a
+        where a.page_id = s.page_id and a.observed_at >= ${hourOf(since)} - interval '1 hour' and a.observed_at < ${hourAfter(until)} + interval '1 hour'
+        offset 0) a
+    ),` : sql``}
     candidates as materialized (
       -- The attribution's primary key is (platform, page_id, platform_message_id): one row at most.
       select o.*, a.platform_message_id is not null as authored${withInShift ? sql`,
@@ -207,19 +229,27 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
           where c.page_id = o.page_id and c.minute = date_trunc('minute', o.occurred_at)
         ) as in_shift` : sql``}
       from outgoing o
-      left join client_send_attributions a
-        on a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref
-      where o.occurred_at >= ${input.from.toISOString()}::timestamptz and o.occurred_at < ${input.to.toISOString()}::timestamptz
-        and not (o.automated_text and a.platform_message_id is null)
+      ${stretches ? sql`left join (select distinct r.platform, r.page_id, r.platform_message_id from reported r) r
+        on r.platform = o.platform and r.page_id = o.page_id and r.platform_message_id = o.message_ref
+      left join lateral (
+        select r.platform_message_id where r.platform_message_id is not null
+        union all
+        select x.platform_message_id from client_send_attributions x
+        where r.platform_message_id is null and x.platform = o.platform and x.page_id = o.page_id and x.platform_message_id = o.message_ref
+      ) a on true` : sql`left join client_send_attributions a
+        on a.platform = o.platform and a.page_id = o.page_id and a.platform_message_id = o.message_ref`}
+      where o.asked
+        ${stretches ? sql`` : sql`and not (o.automated_text and a.platform_message_id is null)`}
         and not coalesce((o.page_id, o.shape, date_trunc('hour', o.occurred_at)) in (select b.page_id, b.shape, b.hour from bursts b), false)
     ),
     personal as (
       select c.* from candidates c
-      where (c.platform <> 'onlyfans' or not coalesce((c.page_id, c.message_ref) in (
+      where (c.platform <> 'onlyfans' or ${stretches ? sql`not exists (
+        select 1 from ofapi_commands cmd where cmd.page_id = c.page_id and cmd.platform_message_id = c.message_ref and ${commands} offset 0
+      )` : sql`not coalesce((c.page_id, c.message_ref) in (
         select cmd.page_id, cmd.platform_message_id from ofapi_commands cmd
-        where cmd.page_id = ${pages} and cmd.platform_message_id is not null
-          and cmd.kind in ('send_text_message_v1','send_media_message_v1','send_message_v2')
-      ), false)) and (c.authored or not exists (
+        where cmd.page_id = ${pages} and cmd.platform_message_id is not null and ${commands}
+      ), false)`}) and (c.authored or not exists (
         select 1 from page_dm_threads th join page_subscriptions sub
           on sub.platform_account_id = th.platform_account_id and sub.fan_id = th.fan_id
         where th.platform_account_id = c.page_id and th.platform_conversation_id = c.conversation_ref
@@ -229,17 +259,39 @@ function directOutgoing(input: Omit<DirectWindow, "pages">, pageIds: readonly st
     )`;
 }
 
-export async function listDirectSends(db: Database, input: DirectWindow) {
-  if (!input.pages.length) return [];
-  const messages = await db.execute<{ page_id: string; message_ref: string; fan_native_id: string | null; occurred_at: Date; authored: boolean }>(sql`
-    ${directOutgoing(input, input.pages.map(String), false)}
-    select page_id, message_ref, fan_native_id, occurred_at, authored from personal order by occurred_at, message_ref`);
-  return messages.rows.map((row) => ({
+const HOUR_MS = 3_600_000;
+
+/** The stretches as they are read: those of a page within one clock hour are one. Pure. */
+export function apartByHour(stretches: readonly PageStretch[]): PageStretch[] {
+  const out: PageStretch[] = [];
+  for (const one of [...stretches].sort((a, b) => a.pageId - b.pageId || a.from.getTime() - b.from.getTime())) {
+    const last = out.at(-1);
+    if (last?.pageId === one.pageId && Math.floor(one.from.getTime() / HOUR_MS) <= Math.floor((last.to.getTime() - 1) / HOUR_MS)) {
+      if (one.to > last.to) last.to = one.to;
+    } else out.push({ ...one });
+  }
+  return out;
+}
+
+/**
+ * The pages' personal messages of the stretches, oldest first; of two stretches within one hour, what is between them too.
+ * `openings` — how the pages' automated messages open (`autoOpenings` of `listAllAutomatedTexts`): one without an author
+ * that opens so is nobody's, asked of the message as it is now.
+ */
+export async function listDirectSends(db: Database, input: { stretches: readonly PageStretch[]; burstMinFans: number; openings: readonly string[] }) {
+  if (input.stretches.length === 0) return [];
+  const messages = await db.execute<{
+    page_id: string; message_ref: string; fan_native_id: string | null; occurred_at: Date; authored: boolean; text: string | null;
+  }>(sql`
+    ${directOutgoing(input, { stretches: apartByHour(input.stretches) }, false)}
+    select page_id, message_ref, fan_native_id, occurred_at, authored, case when not authored then text end as text
+    from personal order by occurred_at, message_ref`);
+  return messages.rows.filter((row) => row.text === null || !isAutomatedText(row.text, input.openings)).map((row) => ({
     pageId: Number(row.page_id), id: row.message_ref, fan: row.fan_native_id, at: new Date(row.occurred_at).getTime(), authored: row.authored,
   }));
 }
 
-export async function listInputMinutes(db: Database, input: Pick<DirectWindow, "from" | "to" | "pages">) {
+export async function listInputMinutes(db: Database, input: { from: Date; to: Date; pages: readonly number[] }) {
   if (!input.pages.length) return [];
   const active = await db.execute<{ page_id: string; minute: Date; user_id: string; person_id: string | null; code: string | null; name: string }>(sql`
     select a.page_id, a.minute, a.user_id, p.id as person_id, p.code, coalesce(p.display_name, u.username) as name
@@ -285,7 +337,7 @@ export async function listPageAuthorshipDays(
     page_id: string | number; page_label: string; platform: string; day: string; personal: string | number; authored: string | number;
     in_shift: string | number; in_shift_authored: string | number;
   }>(sql`
-    ${directOutgoing(input, pageIds, true)}
+    ${directOutgoing(input, { pageIds, from: input.from, to: input.to }, true)}
     select x.*, p.label as page_label, p.platform
     from (
       select page_id, to_char(occurred_at at time zone 'Europe/Moscow', 'YYYY-MM-DD') as day,

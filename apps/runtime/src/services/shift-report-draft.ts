@@ -1,4 +1,4 @@
-import type { AgentTeamSale, ShiftReportBody, ShiftReportLineFacts, ShiftReportStatement } from "@agency_hub_core/contracts";
+import type { ShiftReportBody, ShiftReportLineFacts, ShiftReportStatement } from "@agency_hub_core/contracts";
 import {
   ensureHandin,
   findHandinByShift,
@@ -41,6 +41,7 @@ import {
 import { reportContentHash, reportLineHash, type ReportContentLine } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
+import type { RuleTeamSale } from "./agent-team-sales.ts";
 import type { AgentAuthPrincipal, HumanAuthPrincipal } from "./auth.ts";
 import { ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from "./errors.ts";
 import { readLedgerPayouts } from "./ledger-payouts.ts";
@@ -271,7 +272,7 @@ export interface DraftFacts {
   /** The shift's pages that hold sales, in the shift's order. */
   pages: string[];
   /** The live facts of the window's sales (the answer the rule read), by transaction; the works by ref. */
-  live: Map<number, AgentTeamSale>;
+  live: Map<number, RuleTeamSale>;
   works: Map<string, { userId: number; kind: string }>;
   /** A near sale's bought PPV sender, by transaction. */
   senders: Map<number, number>;

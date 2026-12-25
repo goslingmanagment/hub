@@ -64,17 +64,11 @@ export async function readAgentShiftReview(app: AppContext, scope: AgentPages, q
     }
   }
   if (found === null) throw new NotFoundError("The person has no shift at that time");
-  const { review, pagesLeftOut } = found;
-  for (const chat of review.chats) {
-    for (const message of chat.messages) {
-      if (!scope.texts) message.text = "";
-      if (message.mine !== null) {
-        message.mine.aiText = null;
-        message.mine.draft = null;
-      }
-    }
-  }
-  return { review, numbers: shiftAuditNumbers(review), texts: scope.texts, pagesLeftOut };
+  // On copies: a conversation of a review may be the one the next reader is given.
+  const review = { ...found.review, chats: found.review.chats.map((chat) => ({ ...chat, messages: chat.messages.map((message) => ({
+    ...message, text: scope.texts ? message.text : "", mine: message.mine === null ? null : { ...message.mine, aiText: null, draft: null },
+  })) })) };
+  return { review, numbers: shiftAuditNumbers(review), texts: scope.texts, pagesLeftOut: found.pagesLeftOut };
 }
 
 function pageByLabel(scope: AgentPages, label: string) {

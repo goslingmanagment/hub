@@ -45,6 +45,8 @@ export interface ScheduleRegistry {
   standing: readonly PersonScheduleSlotRow[];
   logins: ReadonlyArray<Pick<PersonLoginLink, "personId" | "userId">>;
   working: ReadonlyArray<Pick<PersonWorkingPageRow, "personId" | "pageId">>;
+  /** The swaps' one-day lines of these Moscow days, both ends among them (`listPersonDayLineRows`): a window inside them asks for none. */
+  days?: { from: string; to: string; rows: readonly PersonScheduleSlotRow[] };
 }
 
 /** The registry's part of a schedule: one read of it serves every window (`registryScheduleSpans`). Read through `db` in turn. */
@@ -55,20 +57,24 @@ export async function readScheduleRegistry(db: Database): Promise<ScheduleRegist
 /** The standing lines and the swaps' one-day lines of [from − 1 day, to] (Moscow days), read in turn. */
 async function registryLines(db: Database, { from, to }: { from: Date; to: Date }, known?: ScheduleRegistry): Promise<PersonScheduleSlotRow[]> {
   const standing = known?.standing ?? await listPersonScheduleSlotRows(db);
-  const days = await listPersonDayLineRows(db, { from: moscowDayOf(from.getTime() - DAY_MS), to: moscowDayOf(to.getTime()) });
+  const [first, last] = [moscowDayOf(from.getTime() - DAY_MS), moscowDayOf(to.getTime())];
+  const read = known?.days;
+  const days = read !== undefined && read.from <= first && last <= read.to
+    ? read.rows.filter(({ validFrom }) => validFrom !== null && first <= validFrom && validFrom <= last)
+    : await listPersonDayLineRows(db, { from: first, to: last });
   return [...standing, ...days];
 }
 
 /**
  * The people registry's schedule slots, read through `db` in turn: the standing lines and the swaps' one-day lines of the
- * window (0422) — who is scheduled on a day is both.
+ * window (0422) — who is scheduled on a day is both. `known` — the registry read already.
  */
-export function registrySlots(db: Database): SaleSlotProvider {
+export function registrySlots(db: Database, known?: ScheduleRegistry): SaleSlotProvider {
   return {
     slotsFor: async ({ from, to }) => {
-      const slots = await registryLines(db, { from, to });
+      const slots = await registryLines(db, { from, to }, known);
       if (slots.length === 0) return [];
-      return ruleSlotsOf({ slots, logins: await listPersonLoginLinks(db), from, to });
+      return ruleSlotsOf({ slots, logins: known?.logins ?? await listPersonLoginLinks(db), from, to });
     },
   };
 }

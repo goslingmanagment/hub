@@ -69,17 +69,29 @@ const FIX_PERSON_RE = /(?<!\p{L})(?:я|мне|меня|мной|мой|моя|м
 /** The fan spoken of. */
 const FIX_FAN_RE = /(?<!\p{L})(?:он|ему|его|него|нему|ним|она|ей|её|ее|ней|неё|нее|фану)(?!\p{L})/iu;
 
-/**
- * The matching blocks of two word lists, as Python's difflib finds them without
- * junk: the longest common run, then the same on each side of it. Pure.
- */
-function matchingBlockSizes(a: readonly string[], b: readonly string[]): number[] {
+/** One generation is compared to many messages. Keep its word index only as long as that input row lives. */
+function indexText(text: string) {
+  const words = wordsOf(text);
   const positions = new Map<string, number[]>();
-  b.forEach((word, index) => {
+  words.forEach((word, index) => {
     const list = positions.get(word);
     if (list) list.push(index);
     else positions.set(word, [index]);
   });
+  return { text, positions, length: words.length };
+}
+
+const generationWords = new WeakMap<ShiftReviewGenerationRow, ReturnType<typeof indexText>>();
+
+/**
+ * The matching blocks of two word lists, as Python's difflib finds them without
+ * junk: the longest common run, then the same on each side of it. Pure.
+ */
+function matchingBlockSizes(a: readonly string[], b: ReturnType<typeof indexText>): number[] {
+  // At (i, j), a run can only continue from (i - 1, j - 1). Stamping its end avoids allocating
+  // a new map for each word. Visit matches backwards so j - 1 still belongs to the previous row.
+  const ends = new Int32Array(b.length + 1);
+  const lengths = new Int32Array(b.length + 1);
   const sizes: number[] = [];
   const stack: Array<[number, number, number, number]> = [[0, a.length, 0, b.length]];
   while (stack.length > 0) {
@@ -87,21 +99,23 @@ function matchingBlockSizes(a: readonly string[], b: readonly string[]): number[
     let bestI = aLow;
     let bestJ = bLow;
     let best = 0;
-    let runs = new Map<number, number>();
+    ends.fill(-1, bLow, bHigh);
     for (let i = aLow; i < aHigh; i += 1) {
-      const next = new Map<number, number>();
-      for (const j of positions.get(a[i]!) ?? []) {
-        if (j < bLow) continue;
-        if (j >= bHigh) break;
-        const length = (runs.get(j - 1) ?? 0) + 1;
-        next.set(j, length);
-        if (length > best) {
+      const matches = b.positions.get(a[i]!);
+      if (matches === undefined) continue;
+      for (let k = matches.length - 1; k >= 0; k -= 1) {
+        const j = matches[k]!;
+        if (j >= bHigh) continue;
+        if (j < bLow) break;
+        const length = (ends[j] === i ? lengths[j]! : 0) + 1;
+        ends[j + 1] = i + 1;
+        lengths[j + 1] = length;
+        if (length > best || (length === best && bestI === i - length + 1)) {
           bestI = i - length + 1;
           bestJ = j - length + 1;
           best = length;
         }
       }
-      runs = next;
     }
     if (best === 0) continue;
     sizes.push(best);
@@ -111,9 +125,13 @@ function matchingBlockSizes(a: readonly string[], b: readonly string[]): number[
   return sizes;
 }
 
-/** The share of the sent words that come straight from `aiText` (runs of two words or more; one, for a short text), and the longest run of words the two texts share. Pure. */
-function aiMatchOf(sentWords: readonly string[], aiText: string): { share: number; longest: number } {
-  const aiWords = wordsOf(aiText);
+/** The share of the sent words that come straight from the generation (runs of two words or more; one, for a short text), and the longest run of words the two texts share. Pure. */
+function aiMatchOf(sentWords: readonly string[], generation: ShiftReviewGenerationRow): { share: number; longest: number } {
+  let aiWords = generationWords.get(generation);
+  if (aiWords?.text !== generation.completion) {
+    aiWords = indexText(generation.completion);
+    generationWords.set(generation, aiWords);
+  }
   if (sentWords.length === 0 || aiWords.length === 0) return { share: 0, longest: 0 };
   const short = sentWords.length <= SHORT_WORDS;
   const sizes = matchingBlockSizes(sentWords, aiWords);
@@ -171,7 +189,7 @@ export function originOf(message: MineInput, generations: readonly ShiftReviewGe
   let best: Match | null = null;
   let linked: Match | null = null;
   for (const generation of generations) {
-    const match = { ...aiMatchOf(words, generation.completion), generation };
+    const match = { ...aiMatchOf(words, generation), generation };
     const isLinked = generation.generationRef === message.linkedGeneration;
     if (isLinked) linked = match;
     if (best === null || match.share > best.share || (isLinked && match.share === best.share)) best = match;

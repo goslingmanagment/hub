@@ -5,7 +5,8 @@ import {
   type WbViewer, type WbWorkDoc, type WireRow,
 } from "@agency_hub_core/shared";
 
-import { standingWorkOfMinutes, workOfMinutes, type ActivityMinute, type SentMinute } from "../apps/runtime/src/services/chatter-work.ts";
+import type { SentMinute } from "../apps/runtime/src/services/chatter-work.ts";
+import { standingWorkOfMinutes, workOfMinutes, type ActivityMinute } from "./helpers/work-minutes.ts";
 
 // A piece of work in a row. What it is stands still between the data's changes: only `goesUntil` moves it, and the minutes
 // a screen shows are counted from its moments.

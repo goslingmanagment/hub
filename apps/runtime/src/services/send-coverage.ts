@@ -1,6 +1,6 @@
 import { MASS_SEND_MIN_CHATS } from "@agency_hub_core/contracts";
-import { listDirectSends, listInputMinutes, type Database } from "@agency_hub_core/db";
-import { readAutomatedSentTexts } from "./automated-texts.ts";
+import { listAllAutomatedTexts, listDirectSends, listInputMinutes, type Database, type PageStretch } from "@agency_hub_core/db";
+import { autoOpenings } from "./automated-texts.ts";
 import type { RuleSale } from "./sale-rule.ts";
 
 type Minute = Awaited<ReturnType<typeof listInputMinutes>>[number];
@@ -9,15 +9,15 @@ const people = (activity: Minute[]) => [...new Map(activity.map((m) => [m.person
 const MINUTE = 60_000;
 const LOOKBACK = 120 * MINUTE;
 
-async function directSends(db: Database, input: { pages: number[]; from: Date; to: Date }) {
-  const automatedTexts = await readAutomatedSentTexts(db, input);
-  return listDirectSends(db, { ...input, automatedTexts, burstMinFans: MASS_SEND_MIN_CHATS });
+/** The pages' direct sends of `stretches`; `automatedTexts` — `listAllAutomatedTexts`, read already. */
+async function directSends(db: Database, stretches: readonly PageStretch[], automatedTexts?: readonly string[]) {
+  return listDirectSends(db, { stretches, openings: autoOpenings(automatedTexts ?? await listAllAutomatedTexts(db)), burstMinFans: MASS_SEND_MIN_CHATS });
 }
 
 export async function sendCoverage(db: Database, pages: readonly { id: number; pageLabel: string }[], minutes: number, to = new Date()) {
   const from = new Date(to.getTime() - minutes * MINUTE);
   const window = { pages: pages.map((p) => p.id), from, to };
-  const messages = await directSends(db, window);
+  const messages = await directSends(db, window.pages.map((pageId) => ({ pageId, from, to })));
   const activity = await listInputMinutes(db, window);
   return {
     from: from.toISOString(), to: to.toISOString(),
@@ -58,7 +58,7 @@ function byPage<T extends { pageId: number; at: number }>(rows: readonly T[]): M
 
 // A gap is page-wide: more than half of the page's direct sends in the two hours before the sale have no author.
 // Neither a minute nor a suggested person is evidence of a message's author.
-export async function saleGaps(db: Database, sales: readonly Pick<RuleSale, "ref" | "occurredAt" | "pageId">[]) {
+export async function saleGaps(db: Database, sales: readonly Pick<RuleSale, "ref" | "occurredAt" | "pageId">[], automatedTexts?: readonly string[]) {
   const gaps = new Map<number, { missing: Send[]; active: Minute[]; suggestion: Minute | null }>();
   const scoped = sales.filter((s) => s.pageId !== null);
   if (!scoped.length) return gaps;
@@ -69,7 +69,8 @@ export async function saleGaps(db: Database, sales: readonly Pick<RuleSale, "ref
       from: new Date(Math.min(...times) - LOOKBACK), to: new Date(Math.max(...times) + 1),
     };
   };
-  const sends = new Map([...byPage(await directSends(db, windowOf(scoped)))].map(([pageId, page]) => {
+  const before = scoped.map(({ pageId, occurredAt }) => ({ pageId: pageId!, from: new Date(occurredAt - LOOKBACK), to: new Date(occurredAt + 1) }));
+  const sends = new Map([...byPage(await directSends(db, before, automatedTexts))].map(([pageId, page]) => {
     // missed[i]: how many of the page's first i sends have no author.
     const missed = [0];
     for (const send of page.rows) missed.push(missed.at(-1)! + (send.authored ? 0 : 1));

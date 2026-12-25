@@ -1,19 +1,15 @@
 import { saleGaps } from "./send-coverage.ts";
-import { CHATTER_SHIFT_END_IDLE_MINUTES, type AgentTeamSale, type AgentTeamSalesResponse, type AgentTeamWork } from "@agency_hub_core/contracts";
+import { CHATTER_SHIFT_END_IDLE_MINUTES } from "@agency_hub_core/contracts";
 import {
   completeSaleHomeRefreshDue,
   deleteVanishedSaleHomesInWindow,
-  listActiveSaleDecisions,
+  isTransactionHandle,
   listCurrentHandinVersions,
-  listCurrentReportsOfSales,
   listHandinsOfShifts,
-  listLoginPeople,
   listPostPotCodes,
-  listSaleClaims,
   listSaleHomeRefreshDue,
   listShiftRows,
   listUserLeaveFacts,
-  listSalePages,
   lockSaleHomeRefreshDay,
   readSaleHomeRefreshGeneration,
   upsertSaleHomes,
@@ -31,8 +27,9 @@ import {
 import type { AppContext } from "../bootstrap.ts";
 import { noteUnaskedDay } from "../workboard/days.ts";
 import { readAsProjector } from "../workboard/read.ts";
-import { readAgentTeamSalesFacts, type AgentTeamSalesFacts, type OngoingWork } from "./agent-team-sales.ts";
+import { readRuleTeamSales, type OngoingWork, type RuleTeamSale, type RuleTeamSales, type RuleTeamSalesFacts, type RuleTeamWork } from "./agent-team-sales.ts";
 import { dayOfWork, moscowDayOf } from "./chatter-shifts.ts";
+import { plainReads, type AnswerReads } from "./one-answer.ts";
 import { ruleDecisionOf, ruleMarksOf, type ClaimView, type ReportView } from "./sale-claim-rules.ts";
 import {
   LOGINS_ALONE,
@@ -48,7 +45,8 @@ import {
 } from "./sale-rule-screens.ts";
 import {
   SALE_RULE,
-  homesOfSales,
+  gapWouldMove,
+  homesAmong,
   type RuleMark,
   type RuleSale,
   type RuleWork,
@@ -113,7 +111,7 @@ export async function usersLeftAt(db: Database, userIds: readonly number[]): Pro
  * The works of an answer as the rule reads them. `pageIds` — the pages' ids by label: given, each work names the pages it
  * holds sales of (a PPV's sender's shift takes it only on a page of the sale's model). Pure.
  */
-export function ruleWorksOf(works: readonly AgentTeamWork[], pageIds?: ReadonlyMap<string, number>): RuleWork[] {
+export function ruleWorksOf(works: readonly RuleTeamWork[], pageIds?: ReadonlyMap<string, number>): RuleWork[] {
   return works.map((work) => ({
     ref: work.ref, userId: work.userId, kind: work.kind, startedAt: Date.parse(work.startedAt), endedAt: Date.parse(work.endedAt),
     ...(pageIds === undefined ? {} : {
@@ -126,7 +124,7 @@ export function ruleWorksOf(works: readonly AgentTeamWork[], pageIds?: ReadonlyM
 }
 
 /** The works of an answer as `CreditPiece` grouped by login, for `landShare`. Pure. */
-export function workPiecesOf(works: readonly AgentTeamWork[]): Map<number, CreditPiece[]> {
+export function workPiecesOf(works: readonly RuleTeamWork[]): Map<number, CreditPiece[]> {
   return piecesByUser(works.map((work): CreditPiece => ({
     userId: work.userId,
     work: {
@@ -153,30 +151,23 @@ export interface SaleRuleInput {
 }
 
 /**
- * The rule's inputs of the sales named, by sale ref: the newest versions of the reports holding them, their claims and
- * the owner's active decisions. A sale nobody said anything of and the owner never decided has none. `reports` — those
- * newest versions themselves (where a share's report day is read, `countedLinesOf`). `options.read` — the decisions and the
- * reports of exactly these sales, read already.
+ * The rule's inputs of the sales named, by sale ref, out of what is said of them (`read`): the newest versions of the
+ * reports holding them, their claims and the owner's active decisions. A sale nobody said anything of and the owner never
+ * decided has none. Pure.
  */
-export async function saleRuleInputs(
-  db: Database,
+export function saleRuleInputs(
   transactionIds: readonly number[],
-  options: { ignoreDecisionsOf?: readonly number[]; read?: Pick<AgentTeamSalesFacts, "decisions" | "reports"> } = {},
-): Promise<{ inputs: Map<string, SaleRuleInput>; reports: CurrentReport[] }> {
-  if (transactionIds.length === 0) return { inputs: new Map(), reports: [] };
-  const [reports, claimRows, stored] = await together(db, [
-    async () => options.read?.reports ?? await listCurrentReportsOfSales(db, transactionIds),
-    () => listSaleClaims(db, { transactionIds }),
-    async () => options.read?.decisions ?? await listActiveSaleDecisions(db, transactionIds),
-  ]);
+  read: Pick<RuleTeamSalesFacts, "decisions" | "reports" | "claims">,
+  options: { ignoreDecisionsOf?: readonly number[] | undefined } = {},
+): Map<string, SaleRuleInput> {
   // «По правилу» closes these sales' open questions too: the rule is read as it stands once they are closed.
   const ignored = new Set(options.ignoreDecisionsOf ?? []);
-  const claims = claimRows
+  const claims = read.claims
     .filter((claim) => !(claim.transactionId !== null && ignored.has(claim.transactionId) && (claim.state === "owner" || claim.state === "asked")));
-  const decisions = new Map(stored);
+  const decisions = new Map(read.decisions);
   // The rule as if these sales' decisions were not there («По правилу» over a move or a verdict reads it so).
   for (const id of options.ignoreDecisionsOf ?? []) decisions.delete(id);
-  const views: ReportView[] = reports.map((report) => ({
+  const views: ReportView[] = read.reports.map((report) => ({
     handinId: report.handinId, shiftId: report.shiftId, userId: report.userId, version: report.version, submittedAt: report.submittedAt.getTime(), lines: report.lines,
   }));
   const marks = ruleMarksOf({ reports: views, claims: claims as readonly ClaimView[] });
@@ -190,7 +181,7 @@ export async function saleRuleInputs(
     const input = out.get(String(sale)) ?? { marks: [], resolution: null, claimedBy: null, ownerNobody: false, ownerPot: null };
     out.set(String(sale), { ...input, ...ruleDecisionOf(decision) });
   }
-  return { inputs: out, reports };
+  return out;
 }
 
 /**
@@ -199,7 +190,7 @@ export async function saleRuleInputs(
  * which replace the answer's marks and split (the old shift-report tables, empty) when given. Pure.
  */
 export function ruleSalesOf(
-  sales: readonly AgentTeamSale[],
+  sales: readonly RuleTeamSale[],
   options: {
     pageIds: ReadonlyMap<string, number>;
     leftAt: ReadonlyMap<number, number>;
@@ -224,7 +215,7 @@ export function ruleSalesOf(
 }
 
 function ruleSaleOf(
-  sale: AgentTeamSale,
+  sale: RuleTeamSale,
   options: { pageIds: ReadonlyMap<string, number>; leftAt: ReadonlyMap<number, number>; claimedBy?: ReadonlyMap<string, number> },
 ): RuleSale {
   return ({
@@ -249,7 +240,7 @@ function ruleSaleOf(
 }
 
 /** The moment the answer's works are known up to: a PPV whose wait runs past it still waits (as the ledger reads it). Pure. */
-export const ruleNowOf = (answer: Pick<AgentTeamSalesResponse, "workTo">) => Date.parse(answer.workTo);
+export const ruleNowOf = (answer: Pick<RuleTeamSales, "workTo">) => Date.parse(answer.workTo);
 
 function findShiftRowForPiece(shiftRows: readonly ShiftRowRecord[], piece: CreditPiece): ShiftRowRecord | undefined {
   return shiftRows.find((one) => one.userId === piece.userId && (one.state === "going" || one.state === "closed")
@@ -261,7 +252,7 @@ function findShiftRowForPiece(shiftRows: readonly ShiftRowRecord[], piece: Credi
  * `landShare` function screens use (`homeCredit`). Pure.
  */
 export function saleHomeRowOf(input: {
-  sale: Pick<AgentTeamSale, "transactionRef" | "pageLabel" | "occurredAt" | "netMills">;
+  sale: Pick<RuleTeamSale, "transactionRef" | "pageLabel" | "occurredAt" | "netMills">;
   home: SaleHome;
   pageId: number;
   pieces: ReadonlyMap<number, readonly CreditPiece[]>;
@@ -381,7 +372,7 @@ export function saleHomeRowOf(input: {
 }
 
 /** Every person the answer names as a PPV's sender: whose leaving the rule needs to know. Pure. */
-export const sendersOf = (answer: Pick<AgentTeamSalesResponse, "sales">) =>
+export const sendersOf = (answer: Pick<RuleTeamSales, "sales">) =>
   [...new Set(answer.sales.flatMap((sale) => (sale.ppvSender === null ? [] : [sale.ppvSender.userId])))];
 
 /** Reads `versionReportDate` for every submitted hand-in of living shift rows, in turn (safe inside a tx). */
@@ -403,52 +394,59 @@ export async function readHandedInReportDates(db: Database, shiftRows: readonly 
 /**
  * The homes of every sale on every page in [from, to): the facts for that window, the rule on them (with person-login
  * mapping so multi-login shares resolve by person). `db` — a transaction (read in turn) or the pool
- * (independent reads at once).
+ * (independent reads at once); `reads` — an answer's own reads of it (one-answer.ts). `gaps` — of the sales a gap would move.
  */
 export async function computeSaleHomes(
   db: Database,
-  input: { from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[]; ignoreWordsOf?: number | undefined },
-): Promise<{ answer: AgentTeamSalesResponse; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>>; ongoing: OngoingWork[] }> {
+  input: {
+    from: Date; to: Date; now: Date; rule?: SaleRuleConfig; slots?: SaleSlotProvider; ignoreDecisionsOf?: readonly number[];
+    ignoreWordsOf?: number | undefined; reads?: AnswerReads | undefined;
+  },
+): Promise<{ answer: RuleTeamSales; homes: SaleHome[]; pageIds: Map<string, number>; logins: PeopleLogins; reports: CurrentReport[]; gaps: Awaited<ReturnType<typeof saleGaps>>; ongoing: OngoingWork[] }> {
   const rule = input.rule ?? SALE_RULE;
+  const reads = input.reads ?? plainReads(db, isTransactionHandle(db));
   const [pages, loginPeople] = await together(db, [
-    () => listSalePages(db),
-    () => listLoginPeople(db),
+    () => reads.salePages(),
+    () => reads.loginPeople(),
   ]);
   const pageIds = new Map(pages.map((page) => [page.label, page.id]));
   const modelOfPage = new Map(pages.map((page) => [page.id, page.modelSlug]));
   const logins = peopleLoginsOf(loginPeople);
-  const { answer, ...read } = await readAgentTeamSalesFacts(db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), loginPeople });
-  // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
-  const [leftAt, slots, { inputs, reports }] = await together(db, [
+  const { answer, ...read } = await readRuleTeamSales(
+    db, { from: input.from, to: input.to, now: input.now, pages: pages.map((page) => ({ id: page.id, label: page.label })), loginPeople }, reads,
+  );
+  const contributions = answer.sales.filter((sale) => sale.kind === "tip" && (sale.postTip || sale.campaign));
+  const [leftAt, slots, postPots] = await together(db, [
     () => usersLeftAt(db, sendersOf(answer)),
     () => (input.slots ?? NO_SLOTS).slotsFor({ from: new Date(answer.workFrom), to: new Date(answer.workTo) }),
-    () => saleRuleInputs(db, answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger),
-      { read, ...(input.ignoreDecisionsOf === undefined ? {} : { ignoreDecisionsOf: input.ignoreDecisionsOf }) }),
-  ]);
-  if (input.ignoreWordsOf !== undefined) inputs.delete(String(input.ignoreWordsOf));
-  const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
-  const contributions = sales.filter((s) => s.kind === "tip" && (s.postTip || s.campaign));
-  const [postPots, gaps] = await together(db, [
     async (): Promise<Awaited<ReturnType<typeof listPostPotCodes>>> => {
       if (contributions.length === 0) return new Map();
-      const claimed = reports.flatMap((report) => report.lines.flatMap((line) =>
+      const claimed = read.reports.flatMap((report) => report.lines.flatMap((line) =>
         line.transactionId !== null && (line.amountMills > 0 || line.disputed || line.claimedMills || line.statement)
           ? [line.transactionId] : []));
-      return await listPostPotCodes(db, contributions.map((s) => Number(s.ref)), claimed);
+      return await listPostPotCodes(db, contributions.map((sale) => Number(sale.transactionRef)), claimed);
     },
-    // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
-    () => saleGaps(db, sales.filter((s) => s.occurredAt >= SALE_RULE.authorsPendingFrom)),
   ]);
-  for (const sale of contributions) {
+  // What people said in their handed-in reports and what the owner decided, instead of the old shift-report tables.
+  const inputs = saleRuleInputs(answer.sales.map((sale) => Number(sale.transactionRef)).filter(Number.isSafeInteger), read, { ignoreDecisionsOf: input.ignoreDecisionsOf });
+  if (input.ignoreWordsOf !== undefined) inputs.delete(String(input.ignoreWordsOf));
+  const sales = ruleSalesOf(answer.sales, { pageIds, leftAt, inputs });
+  for (const sale of sales) {
     const code = postPots.get(Number(sale.ref));
     if (code !== undefined) sale.postPot = code;
   }
-  for (const sale of sales) sale.authorsPending = gaps.has(Number(sale.ref));
-  const homes = homesOfSales(
-    sales, ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
+  const homeFor = homesAmong(
+    ruleWorksOf(answer.works, pageIds), slots, ruleNowOf(answer), rule,
     { personOf: logins.personOf, modelOf: (pageId) => modelOfPage.get(pageId) ?? `page:${pageId}` },
   );
-  return { answer, homes, pageIds, logins, reports, gaps, ongoing: read.ongoing };
+  const homes = sales.map((sale) => homeFor(sale));
+  // A gap holds only a sale after ChatSpace 0.449's release: before it the sends' authors were never reported whole.
+  const unsure = sales.filter((sale, at) => sale.occurredAt >= SALE_RULE.authorsPendingFrom && gapWouldMove(homes[at]!));
+  const gaps = unsure.length === 0 ? new Map<number, never>() : await saleGaps(db, unsure, await reads.automatedTexts());
+  sales.forEach((sale, at) => {
+    if (gaps.has(Number(sale.ref))) homes[at] = homeFor({ ...sale, authorsPending: true });
+  });
+  return { answer, homes, pageIds, logins, reports: read.reports, gaps, ongoing: read.ongoing };
 }
 
 /**

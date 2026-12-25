@@ -7,6 +7,7 @@ import {
   insertPersonLogin,
   insertPersonRow,
   insertPersonScheduleSlot,
+  listCurrentReportsOfSales,
   listSaleHomes,
   listShiftRows,
   readSaleRuleSwitch,
@@ -19,7 +20,7 @@ import {
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
-import { countedLinesOf, registrySlots, saleRuleInputs, usersLeftAt } from "../apps/runtime/src/services/sale-homes.ts";
+import { countedLinesOf, registrySlots, usersLeftAt } from "../apps/runtime/src/services/sale-homes.ts";
 import { planShiftRows, reportDateOfShift } from "../apps/runtime/src/services/shift-rows.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
@@ -197,7 +198,7 @@ describe("the one rule's shadow tables", () => {
     // The sale's own shift handed it in at nothing; a later shift's report took it in («долёт»).
     const own = await handIn("2026-11-20 10:00", "2026-11-20 18:00", "2026-11-20", [line(0, null)]);
     const later = await handIn("2026-11-22 10:00", "2026-11-22 18:00", "2026-11-22", [line(24_000, null)]);
-    const { reports } = await saleRuleInputs(app.db, [sale]);
+    const reports = await listCurrentReportsOfSales(app.db, [sale]);
     expect(reports.map((report) => report.shiftId).sort()).toEqual([own, later].sort());
     expect(countedLinesOf(reports).get(sale)).toEqual([{ userId: chatter, shiftId: later, reportDate: "2026-11-22" }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);

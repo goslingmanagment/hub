@@ -77,14 +77,14 @@ export interface ReportedShiftWindow {
  */
 export async function listReportedShiftWindows(
   db: Database,
-  input: { userIds: readonly number[]; from: Date; to: Date },
+  input: { userIds: "all" | readonly number[]; from: Date; to: Date },
 ): Promise<Map<number, ReportedShiftWindow[]>> {
   const windows = new Map<number, ReportedShiftWindow[]>();
   if (input.userIds.length === 0) return windows;
   const result = await db.execute<Row>(sql`
     select s.user_id, s.started_at, s.ended_at
     from shifts s join shift_handins h on h.shift_id = s.id and h.user_id = s.user_id
-    where s.user_id = any(${ids(input.userIds)})
+    where ${input.userIds === "all" ? sql`true` : sql`s.user_id = any(${ids(input.userIds)})`}
       and s.started_at < ${input.to.toISOString()}::timestamptz and s.ended_at > ${input.from.toISOString()}::timestamptz
       and (
         (s.state in ('going', 'closed') and (h.current_version is not null or h.phase in (${goneSettledPhasesSql})))

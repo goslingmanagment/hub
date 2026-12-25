@@ -1,8 +1,15 @@
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { isTransactionHandle } from "../liveness-commit.ts";
+import type { ShiftReviewSendRow } from "./chatter-numbers.ts";
 import { AUTOMATED_TEXT_PREFIX_CHARS } from "./message-authorship.ts";
-import { broadcastCtesSql, mediaKeySql, notOwnAccountChatSql, notOwnAccountMessageSql, ppvBoughtSql, seenMessageSql } from "./shift-sql.ts";
+import {
+  ARCHIVED_COLUMNS, MICROS_PER_MS, byMoment, compareRefs, listOwnChats, listPageMessages, listPageSends, listSendsOfMessages, meaningfulText, messageOf, microsSql,
+  type MessageRow, type PageMessage, type PageSend,
+} from "./page-messages.ts";
+import { chatsOfShift, mailingRefs, type PageWindow } from "./shift-messages.ts";
+import { ppvBoughtSql } from "./shift-sql.ts";
 
 // The reads of Команда → «Разбор смены» (apps/runtime services/shift-review.ts):
 // the chats a chatter's shift touched with their messages, who sent each page
@@ -12,11 +19,8 @@ import { broadcastCtesSql, mediaKeySql, notOwnAccountChatSql, notOwnAccountMessa
 // A mass message is the one of chatter-numbers.ts: a Fansly mass message
 // (message_type 2), one text with the same price and files sent to
 // `burstMinChats` chats of the page or more in its clock hour, or a broadcast
-// with names (`broadcastCtesSql`: one file set at one price from one sender to
-// `burstMinChats` chats within an hour, but for a message with a live answer).
-// A Hi greeting (`composed_with` 'hi': sent with the button, from the page's
-// set to a new fan) never is and counts towards none, though the set's texts
-// repeat by design: it is the chatter's own work (owner, 2026-11-08).
+// with names: `mailingRefs` of shift-messages.ts, where the shift's chats are
+// told too.
 //
 // A reported send (client_send_attributions) the archive does not hold is
 // taken from the page's socket (dm_live_messages, Fansly) when the socket saw
@@ -29,9 +33,6 @@ import { broadcastCtesSql, mediaKeySql, notOwnAccountChatSql, notOwnAccountMessa
 // not `seen`: it brings in no chat and leaves no fan waiting. A deletion that
 // came before the message's content (a content_pending stub, no text) stays
 // only when seen: the quick ones are recalls, nothing to show.
-
-/** At least three characters that are no space, punctuation or control. */
-const THREE_CHARACTERS = Array.from({ length: 3 }, () => "[^[:space:][:punct:][:cntrl:]]").join("[[:space:][:punct:][:cntrl:]]*");
 
 export interface ShiftReviewMessageRow {
   pageId: number;
@@ -71,6 +72,45 @@ export interface ShiftReviewMessageRow {
   meaningful: boolean;
 }
 
+/** Per-page watch windows `[from, to)` of the pages the shift worked. */
+export type WorkedWindows = ReadonlyArray<{ pageId: number; from: Date; to: Date }>;
+
+export interface ShiftMessagesInput {
+  userId: number; pageIds: readonly number[]; workedPageIds: readonly number[]; from: Date; to: Date; horizonHours: number; burstMinChats: number;
+  /**
+   * The windows of the `worked` pages (incoming fan messages and inherited waits before `from` are filtered per page).
+   * When omitted, every page in `workedPageIds` uses `[input.from, input.to)`. Told later than the rest, the messages of
+   * `workedPageIds` are asked for without waiting.
+   */
+  workedWindows?: WorkedWindows | Promise<WorkedWindows>;
+  /** A message deleted sooner than this after it was sent is not seen. */
+  deletedUnseenSeconds: number;
+  /** A broadcast's message with this many words of its own or more is personal. */
+  broadcastOwnWords: number;
+  /**
+   * `authorless` — the text only of a page message without an author (an automated one is told by it), '' for the rest;
+   * `mine` — those and the person's own (where each came from: «ИИ без правки»): the shift's numbers read no other
+   * text. Absent — every text.
+   */
+  texts?: "all" | "authorless" | "mine";
+  /**
+   * A going shift's read (services/shift-live-facts.ts): the fans' messages the page's socket saw that the archive does not
+   * hold yet (Fansly's `dm_live_messages`, incoming, not deleted, not refused by its check), as the archive's would be
+   * read. Off by default: a closed shift's numbers read the archive alone.
+   */
+  liveIncoming?: boolean;
+  /** Chats read whatever their messages (a paid fan whose own last message is older than the horizon). */
+  extraChats?: ReadonlyArray<{ pageId: number; conv: string }>;
+  /** The logins' names, read already. */
+  usernames?: ReadonlyMap<number, string> | undefined;
+}
+
+/** The messages of a shift's chats, and the person's reported sends of it. */
+export interface ShiftMessages {
+  rows: ShiftReviewMessageRow[];
+  sends: ShiftReviewSendRow[];
+}
+
 /**
  * Every message, from `horizonHours` before the shift to its end, of the chats of
  * the shift's pages where, within [from, to), `userId` sent, and — on the pages
@@ -80,243 +120,253 @@ export interface ShiftReviewMessageRow {
  * of ours is no fan's and is left out. Oldest first; a reported send the archive
  * lacks comes from the page's socket (`unarchived`).
  */
-export async function listShiftReviewMessages(
-  db: Database,
-  input: {
-    userId: number; pageIds: readonly number[]; workedPageIds: readonly number[]; from: Date; to: Date; horizonHours: number; burstMinChats: number;
-    /**
-     * Per-page watch windows `[from, to)` for the `worked` pages (incoming fan messages and inherited waits before
-     * `from` are filtered per page). When omitted, every page in `workedPageIds` uses `[input.from, input.to)`.
-     */
-    workedWindows?: ReadonlyArray<{ pageId: number; from: Date; to: Date }>;
-    /** A message deleted sooner than this after it was sent is not seen. */
-    deletedUnseenSeconds: number;
-    /** A broadcast's message with this many words of its own or more is personal. */
-    broadcastOwnWords: number;
-    /**
-     * `authorless` — the text only of a page message without an author (an automated one is told by it), '' for the rest;
-     * `mine` — those and the person's own (where each came from: «ИИ без правки»): the shift's numbers read no other
-     * text. Absent — every text.
-     */
-    texts?: "all" | "authorless" | "mine";
-    /**
-     * A going shift's read (services/shift-live-facts.ts): the fans' messages the page's socket saw that the archive does not
-     * hold yet (Fansly's `dm_live_messages`, incoming, not deleted, not refused by its check), as the archive's would be
-     * read. Off by default: a closed shift's numbers read the archive alone.
-     */
-    liveIncoming?: boolean;
-    /** Chats read whatever their messages (a paid fan whose own last message is older than the horizon). */
-    extraChats?: ReadonlyArray<{ pageId: number; conv: string }>;
-  },
-): Promise<ShiftReviewMessageRow[]> {
-  if (input.pageIds.length === 0) return [];
-  const allTexts = input.texts === undefined || input.texts === "all";
-  const mineTexts = input.texts === "mine";
-  const pages = sql`${sql.param(input.pageIds.map(String))}::bigint[]`;
-  const windows = input.workedWindows ?? input.workedPageIds.map((pageId) => ({ pageId, from: input.from, to: input.to }));
-  const windowPageIds = sql`${sql.param(windows.map((window) => String(window.pageId)))}::bigint[]`;
-  const windowFroms = sql`${sql.param(windows.map((window) => window.from.toISOString()))}::timestamptz[]`;
-  const windowTos = sql`${sql.param(windows.map((window) => window.to.toISOString()))}::timestamptz[]`;
-  const from = sql`${input.from.toISOString()}::timestamptz`;
-  const to = sql`${input.to.toISOString()}::timestamptz`;
-  const horizon = sql`${from} - make_interval(hours => ${input.horizonHours})`;
-  const extraChats = input.extraChats ?? [];
-  // Rows with the shape of each send a burst may be of: one text with the same price and as many files.
-  const shaped = (rows: SQL) => sql`select m.*, case when m.sent and coalesce(m.message_type, 1) <> 2
-        then md5(coalesce(m.text_plain, '') || '|' || coalesce(m.price_mills, 0)::text || '|' || m.media::text) end as shape
-      from (${rows}) m`;
-  // A hashed set, whatever the planner makes of the rows of a statement's own parts: it knows nothing of them.
-  const among = (one: SQL, set: SQL) => sql`coalesce(${one} in (${set}), false)`;
-  const inBurst = (row: "p" | "q") => among(sql.raw(`(${row}.page_id, ${row}.shape, date_trunc('hour', ${row}.at))`), sql`select page_id, shape, hour from bursts`);
-  // The reported send of the message `pm` as `a`, by its primary key: "offset 0" keeps the planner from reading every report there is.
-  const reportedSend = sql`left join lateral (
-        select x.user_id, x.composed_with, x.priced from client_send_attributions x
-        where pm.sent and x.platform = pm.platform and x.page_id = pm.page_id and x.platform_message_id = pm.ref
-        offset 0
-      ) a on true`;
-  const result = await db.execute<{
-    page_id: string | number; platform: string; conv: string; ref: string; at: Date | string; sent: boolean; text: string | null;
-    price_mills: string | number | null; tip_mills: string | number | null; media: string | number; fan_native_id: string | null;
-    mass: boolean; author_id: string | number | null; author_name: string | null; bought: boolean | null; unarchived: boolean;
-    deleted_at: Date | string | null; hi: boolean; priced_hint: boolean; meaningful: boolean;
-  }>(sql`
-    with archived as materialized (${shaped(sql`
-      select m.account_id as page_id, m.platform, m.conversation_ref as conv, m.message_ref as ref, m.occurred_at as at,
-        m.is_sent_by_me as sent, m.message_type, m.text_plain, m.price_mills, m.is_tip, m.tip_amount_mills, m.fan_native_id,
-        case when jsonb_typeof(m.media_metadata) = 'array' then jsonb_array_length(m.media_metadata) else 0 end as media,
-        false as unarchived, m.deleted_at, ${seenMessageSql("m", input.deletedUnseenSeconds)} as seen,
-        case when m.is_sent_by_me and coalesce(m.message_type, 1) <> 2 then m.media_metadata end as files
-      from message_archive m
-      where m.account_id = any(${pages}) and m.conversation_ref is not null
-        and (not m.content_pending or ${seenMessageSql("m", input.deletedUnseenSeconds)})
-        and m.occurred_at > ${horizon} and m.occurred_at < ${to}
-        and ${notOwnAccountMessageSql("m")}`)}
-    ),
-    unarchived_sends as materialized (
-      select a.page_id, a.platform, a.platform_message_id, a.fan_ref
-      from client_send_attributions a
-      where a.platform = 'fansly' and a.page_id = any(${pages})
-        and a.observed_at > ${horizon} - interval '1 hour' and a.observed_at < ${to} + interval '1 hour'
-        -- Nearly every one is among those just read (a hashed set): the archive itself is asked of the rest alone.
-        and (a.page_id, a.platform, a.platform_message_id) not in (select page_id, platform, ref from archived)
-        and not exists (
-          select 1 from message_archive m where m.account_id = a.page_id and m.platform = a.platform and m.message_ref = a.platform_message_id)
-    ),
-    socket as materialized (${shaped(sql`
-      -- A reported send the archive has no row of (deleted or not): the socket's copy, deleted there or not.
-      select l.page_id, a.platform, l.platform_conversation_id as conv, l.platform_message_id as ref, l.created_at as at,
-        true as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
-        null::text as fan_native_id,
-        case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
-        true as unarchived, l.deleted_at,
-        l.deleted_at is null or l.deleted_at >= l.created_at + make_interval(secs => ${input.deletedUnseenSeconds}) as seen,
-        null::jsonb as files
-      from unarchived_sends a
-      -- The socket row of each send by its primary key; "offset 0" keeps the planner from turning this back into a hash
-      -- join over a scan of the whole socket table.
-      cross join lateral (
-        select x.page_id, x.platform_conversation_id, x.platform_message_id, x.created_at, x.message_type, x.content, x.attachments, x.deleted_at, x.is_sent_by_page
-        from dm_live_messages x
-        where x.page_id = a.page_id and x.platform_message_id = a.platform_message_id
-        offset 0
-      ) l
-      where l.is_sent_by_page and l.platform_conversation_id is not null
-        and l.created_at > ${horizon} and l.created_at < ${to}
-        and ${notOwnAccountChatSql({ pageId: "a.page_id", platform: "a.platform", conv: "l.platform_conversation_id", fan: "a.fan_ref" })}
-      ${input.liveIncoming === true ? sql`
-      union all
-      -- A going shift: a fan's message the page's socket saw that the archive does not hold yet. The predicate is the
-      -- partial index's of 0460 (incoming, with a time); the archive's row, once there, wins by its primary key.
-      select l.page_id, lp.platform, l.platform_conversation_id as conv, l.platform_message_id as ref, l.created_at as at,
-        false as sent, l.message_type, l.content as text_plain, null::bigint as price_mills, false as is_tip, null::bigint as tip_amount_mills,
-        l.sender_platform_user_id as fan_native_id,
-        case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media,
-        true as unarchived, l.deleted_at, true as seen, null::jsonb as files
-      from dm_live_messages l
-      join pages lp on lp.id = l.page_id and lp.platform = 'fansly'
-      where l.page_id = any(${pages}) and not l.is_sent_by_page and l.created_at is not null
-        and l.created_at > ${horizon} and l.created_at < ${to}
-        and l.deleted_at is null and l.confirm_outcome is distinct from 'not_found'
-        and l.platform_conversation_id is not null
-        and not exists (
-          select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)
-        and ${notOwnAccountChatSql({ pageId: "l.page_id", platform: "lp.platform", conv: "l.platform_conversation_id", fan: "l.sender_platform_user_id" })}` : sql``}`)}
-    ),
-    page_msgs as not materialized (
-      select * from archived union all select * from socket
-    ),
-    worked_windows as (
-      select * from unnest(${windowPageIds}, ${windowFroms}, ${windowTos}) as w(page_id, w_from, w_to)
-    ),
-    chats as materialized (
-      select pm.page_id, pm.conv
-      from page_msgs pm
-      join worked_windows w on w.page_id = pm.page_id
-      where pm.at >= w.w_from and pm.at < w.w_to and not pm.sent and pm.seen
-      union
-      select pm.page_id, pm.conv from page_msgs pm
-      where pm.sent and ${among(sql`(pm.page_id, pm.platform, pm.ref)`, sql`
-        select a.page_id, a.platform, a.platform_message_id from client_send_attributions a
-        where a.user_id = ${input.userId} and a.page_id = any(${pages}) and a.observed_at >= ${from} and a.observed_at < ${to}`)}
-      union
-      select page_id, conv from (
-        select pm.page_id, pm.conv, max(pm.at) filter (where pm.sent) as page_at, max(pm.at) filter (where not pm.sent) as fan_at
-        from page_msgs pm
-        join worked_windows w on w.page_id = pm.page_id
-        where pm.at < w.w_from and pm.seen and ${among(sql`(pm.page_id, pm.conv)`, sql`select page_id, conv from page_msgs where not sent`)}
-        group by 1, 2
-      ) last
-      where case when fan_at = page_at
-        -- Both wrote at one moment: the later is told by the ids.
-        then (select not pm.sent from page_msgs pm
-          where pm.page_id = last.page_id and pm.conv = last.conv and pm.at = last.fan_at and pm.seen order by pm.ref desc limit 1)
-        else fan_at > coalesce(page_at, '-infinity') end
-      ${extraChats.length === 0 ? sql`` : sql`
-      union
-      select x.page_id, x.conv
-      from unnest(${sql.param(extraChats.map((chat) => String(chat.pageId)))}::bigint[], ${sql.param(extraChats.map((chat) => chat.conv))}::text[])
-        as x(page_id, conv)`}
-    ),
-    picked as materialized (
-      select pm.*, ${mediaKeySql("pm.files")} as media_key,
-        a.user_id as author_id, a.composed_with is not distinct from 'hi' as hi, coalesce(a.priced, false) as priced_hint
-      from page_msgs pm
-      ${reportedSend}
-      where ${among(sql`(pm.page_id, pm.conv)`, sql`select page_id, conv from chats`)}
-    ),
-    bursts as materialized (
-      select page_id, shape, hour
-      from (
-        select distinct pm.page_id, pm.shape, date_trunc('hour', pm.at) as hour, pm.conv from page_msgs pm
-        where pm.shape is not null and not ${among(sql`(pm.page_id, pm.platform, pm.ref)`, sql`
-          select a.page_id, a.platform, a.platform_message_id from client_send_attributions a
-          where a.page_id = any(${pages}) and a.composed_with = 'hi'`)}
-      ) sends
-      group by 1, 2, 3
-      having count(conv) >= ${input.burstMinChats}
-    ),
-    -- A broadcast is told within the sends of one file set at one price on a page (and one sender): only the sets the
-    -- chats shown sent in a message nothing has told as mass yet are weighed — every chat of theirs.
-    weighed as materialized (
-      select distinct q.page_id, q.media, coalesce(q.price_mills, 0) as price, q.media_key from picked q
-      where q.media_key <> '' and not q.hi and not ${inBurst("q")}
-    ),
-    broadcast_msgs as (
-      select pm.*, a.user_id as author_id, a.composed_with is not distinct from 'hi' as hi
-      from (
-        -- The files are told by their ids only of the sends with as many of them at that price.
-        select s.*, ${mediaKeySql("s.files")} as media_key from page_msgs s
-        where s.files is not null and ${among(sql`(s.page_id, s.media, coalesce(s.price_mills, 0))`, sql`select page_id, media, price from weighed`)}
-        offset 0
-      ) pm
-      ${reportedSend}
-      where ${among(sql`(pm.page_id, pm.media_key, coalesce(pm.price_mills, 0))`, sql`select page_id, media_key, price from weighed`)}
-    ),
-    ${broadcastCtesSql("broadcast_msgs", { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords })}
-    select p.page_id, p.platform, p.conv, p.ref, p.at, p.sent,
-      case when ${allTexts}::boolean or (p.sent and p.author_id is null) or (${mineTexts}::boolean and p.sent and p.author_id = ${input.userId})
-        -- As much as the automated-text rule reads (message-authorship.ts): an automated message is told here by its text.
-        then left(p.text_plain, ${sql.raw(String(AUTOMATED_TEXT_PREFIX_CHARS))}) end as text,
-      case when p.sent and p.price_mills > 0 then p.price_mills end as price_mills,
-      case when not p.sent and p.is_tip and p.tip_amount_mills > 0 then p.tip_amount_mills end as tip_mills,
-      p.media, p.fan_native_id,
-      p.sent and not p.hi and (coalesce(p.message_type, 1) = 2 or ${inBurst("p")}
-        or ${among(sql`(p.page_id, p.ref)`, sql`select page_id, ref from broadcast_refs`)}) as mass,
-      p.author_id, u.username as author_name, p.unarchived, p.deleted_at, p.hi,
-      -- Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
-      p.sent and coalesce(p.price_mills, 0) <= 0 and p.priced_hint as priced_hint,
-      -- Before the text is hidden below: whether a page message says anything (a follow-up of a PPV, the rules').
-      -- Three characters that are none of these, whatever stands between them: the match ends at the third.
-      p.media > 0 or coalesce(p.text_plain, '') ~ ${THREE_CHARACTERS} as meaningful,
-      case when not (p.sent and (coalesce(p.price_mills, 0) > 0 or p.priced_hint)) then null
-        else ${ppvBoughtSql({ pageId: "p.page_id", platform: "p.platform", ref: "p.ref", conv: "p.conv", at: "p.at" })}
-      end as bought
-    from picked p
-    left join users u on u.id = p.author_id
-    order by p.page_id, p.conv, p.at, p.ref`);
-  const num = (value: string | number | null) => (value === null ? null : Number(value));
-  return result.rows.map((row) => ({
-    pageId: Number(row.page_id),
-    platform: row.platform,
-    conv: row.conv,
-    ref: row.ref,
-    at: new Date(row.at),
-    sent: row.sent,
-    text: row.text ?? "",
-    priceMills: num(row.price_mills),
-    tipMills: num(row.tip_mills),
-    media: Number(row.media),
-    fanNativeId: row.fan_native_id,
-    mass: row.mass,
-    authorId: num(row.author_id),
-    authorName: row.author_name,
-    bought: row.bought,
-    unarchived: row.unarchived,
-    deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
-    hi: row.hi === true,
-    pricedHint: row.priced_hint === true,
-    meaningful: row.meaningful === true,
-  }));
+export async function listShiftReviewMessages(db: Database, input: ShiftMessagesInput): Promise<ShiftReviewMessageRow[]> {
+  return (await readShiftMessages(db, input)).rows;
+}
+
+/** Around the window a report may be of a message of it: `observed_at` is the client's clock as the page confirmed the send. */
+const REPORT_SLACK_MS = 3_600_000;
+
+/**
+ * `listShiftReviewMessages`, and the person's reported sends of the shift (`listShiftReviewSends`) told by the same rows:
+ * `inSocket` is asked of the ones the archive lacks alone. The pages' rows are read whole and weighed in memory
+ * (shift-messages.ts).
+ */
+export async function readShiftMessages(db: Database, input: ShiftMessagesInput): Promise<ShiftMessages> {
+  const pageIds = [...new Set(input.pageIds)].sort((a, b) => a - b);
+  if (pageIds.length === 0) return { rows: [], sends: [] };
+  const [from, to] = [input.from.getTime() * MICROS_PER_MS, input.to.getTime() * MICROS_PER_MS];
+  const horizonAt = new Date(input.from.getTime() - input.horizonHours * 3_600_000);
+  const reported = { pageIds, from: new Date(horizonAt.getTime() - REPORT_SLACK_MS), to: new Date(input.to.getTime() + REPORT_SLACK_MS) };
+  const unseen = input.deletedUnseenSeconds * 1000 * MICROS_PER_MS;
+  const seen = (message: PageMessage) => message.deletedAt === null || message.deletedAt >= message.at + unseen;
+
+  // A page the shift did not work has chats of the shift only where the person sent: with no send of theirs its messages
+  // are nobody's question.
+  const asked = new Set([...input.workedPageIds, ...(input.extraChats ?? []).map((chat) => chat.pageId)]);
+  const messagesOn = (pages: readonly number[]) => listPageMessages(db, { pageIds: pages, from: horizonAt, to: input.to });
+  const [askedMessages, sendsOf, ownOf] = await inReads(db, [
+    () => messagesOn(pageIds.filter((pageId) => asked.has(pageId))),
+    () => listPageSends(db, reported),
+    () => listOwnChats(db, pageIds),
+  ]);
+  const isMine = (send: PageSend) => send.userId === input.userId && send.at >= from && send.at < to;
+  const workedWindows = await input.workedWindows;
+  const others = pageIds.filter((pageId) => !asked.has(pageId)
+    && (workedWindows?.some((one) => one.pageId === pageId) === true || sendsOf.get(pageId)?.some(isMine) === true));
+  const messagesOf = new Map([...askedMessages, ...await messagesOn(others)]);
+  const pageIdsRead = pageIds.filter((pageId) => asked.has(pageId) || others.includes(pageId));
+
+  // The two sides that are not among each other's rows: the reports of messages sent whose report is of another hour, and
+  // of the sends reported the archive's row of another hour, else the socket's copy.
+  const archivedOf = new Map(pageIdsRead.map((pageId) => [pageId, new Map(messagesOf.get(pageId)?.map((message) => [message.ref, message]))]));
+  const sendOf = new Map(pageIdsRead.map((pageId) => [pageId, new Map(sendsOf.get(pageId)?.map((send) => [send.ref, send]))]));
+  const unreported = pageIdsRead.flatMap((pageId) => (messagesOf.get(pageId) ?? [])
+    .filter((message) => message.sent && !sendOf.get(pageId)!.has(message.ref))
+    .map((message) => ({ pageId, platform: ownOf.get(pageId)?.platform ?? "", ref: message.ref })));
+  const unarchived = pageIdsRead.flatMap((pageId) => (sendsOf.get(pageId) ?? [])
+    .filter((send) => !archivedOf.get(pageId)!.has(send.ref)).map((send) => ({ pageId, ref: send.ref })));
+  const [lateSends, beside, incoming] = await inReads(db, [
+    () => listSendsOfMessages(db, unreported),
+    () => listMessagesOfSends(db, unarchived),
+    async () => (input.liveIncoming === true ? await listIncomingUnarchived(db, { pageIds: pageIdsRead, from: horizonAt, to: input.to }) : new Map<number, PageMessage[]>()),
+  ]);
+
+  const picked: Array<{ pageId: number; platform: string; message: PageMessage; send: PageSend | undefined; mass: boolean; unarchived: boolean }> = [];
+  for (const pageId of pageIdsRead) {
+    const own = ownOf.get(pageId);
+    if (own === undefined) continue;
+    const late = beside.get(pageId);
+    const reports = sendOf.get(pageId)!;
+    for (const send of lateSends.get(pageId) ?? []) reports.set(send.ref, send);
+    for (const message of late?.archived ?? []) archivedOf.get(pageId)!.set(message.ref, message);
+    // Archived as well as not: within the window, there to show, in a chat with a fan. A socket's copy of a send does not
+    // name its fan, the report does.
+    const held = (message: PageMessage, fan: string | null) => message.conv !== null && message.at > horizonAt.getTime() * MICROS_PER_MS && message.at < to
+      && (!message.pending || seen(message)) && !own.accounts.has(message.conv) && !own.threads.has(message.conv) && (fan === null || !own.accounts.has(fan));
+    const socket = new Set([
+      ...(late?.socket ?? []).filter((message) => held(message, reports.get(message.ref)?.fanRef ?? null)),
+      ...(incoming.get(pageId) ?? []).filter((message) => held(message, message.fanNativeId)),
+    ]);
+    const messages = (messagesOf.get(pageId) ?? []).filter((message) => held(message, message.fanNativeId));
+    const extra = (late?.archived ?? []).filter((message) => held(message, message.fanNativeId));
+    if (extra.length + socket.size > 0) {
+      messages.push(...extra, ...socket);
+      messages.sort(byMoment);
+    }
+    const window: PageWindow = { messages, sendOf: reports };
+    const worked = workedWindows === undefined
+      ? (input.workedPageIds.includes(pageId) ? [{ from, to }] : [])
+      : workedWindows.filter((one) => one.pageId === pageId).map((one) => ({ from: one.from.getTime() * MICROS_PER_MS, to: one.to.getTime() * MICROS_PER_MS }));
+    const chats = chatsOfShift(window, { userId: input.userId, from, to, worked }, seen);
+    for (const extraChat of input.extraChats ?? []) if (extraChat.pageId === pageId) chats.add(extraChat.conv);
+    const byChat = new Map<string, PageMessage[]>([...chats].sort(compareRefs).map((conv) => [conv, []]));
+    for (const message of messages) byChat.get(message.conv!)?.push(message);
+    const mailings = mailingRefs(window, [...byChat.values()].flat(), { minChats: input.burstMinChats, ownWords: input.broadcastOwnWords });
+    for (const chat of byChat.values()) {
+      for (const message of chat) {
+        picked.push({
+          pageId, platform: own.platform, message, send: message.sent ? reports.get(message.ref) : undefined, mass: mailings.has(message.ref),
+          unarchived: socket.has(message),
+        });
+      }
+    }
+  }
+  const priced = picked.filter(({ message, send }) => message.sent && ((message.priceMills ?? 0) > 0 || send?.priced === true));
+  const authors = [...new Set(picked.flatMap(({ send }) => (send === undefined ? [] : [send.userId])))];
+  const [bought, usernames] = await inReads(db, [
+    () => listBoughtMessages(db, priced.map(({ pageId, platform, message }) => ({ pageId, platform, ref: message.ref, conv: message.conv!, at: message.at }))),
+    async () => (input.usernames !== undefined && authors.every((id) => input.usernames!.has(id)) ? input.usernames : await listUsernames(db, authors)),
+  ]);
+  const rows = picked.map(({ pageId, platform, message, send, mass, unarchived: fromSocket }): ShiftReviewMessageRow => {
+    const { sent } = message;
+    const authorId = send?.userId ?? null;
+    const price = message.priceMills ?? 0;
+    const told = input.texts === undefined || input.texts === "all" || (sent && (authorId === null || (input.texts === "mine" && authorId === input.userId)));
+    return {
+      pageId, platform, conv: message.conv!, ref: message.ref, at: dateOf(message.at), sent,
+      // As much as the automated-text rule reads (message-authorship.ts): an automated message is told here by its text.
+      text: told ? headOf(message.text, AUTOMATED_TEXT_PREFIX_CHARS) : "",
+      priceMills: sent && price > 0 ? price : null,
+      tipMills: !sent && (message.tipMills ?? 0) > 0 ? message.tipMills : null,
+      media: message.media,
+      fanNativeId: message.fanNativeId,
+      mass,
+      authorId,
+      authorName: authorId === null ? null : usernames.get(authorId) ?? null,
+      bought: sent && (price > 0 || send?.priced === true) ? bought.has(`${pageId}:${message.ref}`) : null,
+      unarchived: fromSocket,
+      deletedAt: message.deletedAt === null ? null : dateOf(message.deletedAt),
+      hi: send?.composedWith === "hi",
+      // Priced by the sender's extension while the archive names no price (a socket copy, or an archive row without one).
+      pricedHint: price <= 0 && send?.priced === true,
+      meaningful: message.media > 0 || meaningfulText(message.text),
+    };
+  });
+  const sends = pageIdsRead.flatMap((pageId) => (sendsOf.get(pageId) ?? [])
+    .filter(isMine)
+    .sort(byMoment)
+    .map((send): ShiftReviewSendRow => {
+      const message = archivedOf.get(pageId)!.get(send.ref);
+      return {
+        pageId, platform: ownOf.get(pageId)!.platform, ref: send.ref, conversationRef: send.conv, fanRef: send.fanRef, composedWith: send.composedWith,
+        edited: send.edited, observedAt: dateOf(send.at), inArchive: message !== undefined, inSocket: beside.get(pageId)?.inSocket.has(send.ref) ?? false,
+        deleted: message !== undefined && message.deletedAt !== null,
+      };
+    }));
+  return { rows, sends };
+}
+
+/** Reads of one handle: at once on the pool, one after another on a transaction's one connection. */
+async function inReads<T extends readonly unknown[]>(db: Database, reads: readonly [...{ [K in keyof T]: () => Promise<T[K]> }]): Promise<T> {
+  if (!isTransactionHandle(db)) return await Promise.all(reads.map((read) => read())) as unknown as T;
+  const out: unknown[] = [];
+  for (const read of reads) out.push(await read());
+  return out as unknown as T;
+}
+
+const dateOf = (micros: number) => new Date(Math.floor(micros / MICROS_PER_MS));
+/** The first `most` characters, as Postgres' `left` counts them. */
+const headOf = (text: string, most: number) => (text.length <= most ? text : [...text].slice(0, most).join(""));
+
+/** What is known of reported sends that are not among the archive's rows read, on one page. */
+interface MessagesOfSends {
+  /** The ones the archive holds after all: of another hour, or there a moment ago. */
+  archived: PageMessage[];
+  /** Of the rest, the page's socket's copy, deleted there or not. */
+  socket: PageMessage[];
+  /** Of the rest, the ones the socket saw at all. */
+  inSocket: Set<string>;
+}
+
+/** The columns of a socket's message as `messageOf` takes them, `l` its row: it knows no price. */
+const socketColumns = (sent: boolean) => sql`l.page_id, l.platform_message_id as ref, l.platform_conversation_id as conv, ${microsSql(sql`l.created_at`)} as at,
+  ${sent}::boolean as sent, coalesce(l.message_type, 1) = 2 as mailing, l.content as text, null::text as price, null::text as tip,
+  case when jsonb_typeof(l.attachments) = 'array' then jsonb_array_length(l.attachments) else 0 end as media, null::text as files,
+  ${sent ? sql`null::text` : sql`l.sender_platform_user_id`} as fan, ${microsSql(sql`l.deleted_at`)} as deleted, false as pending`;
+
+async function listMessagesOfSends(db: Database, sends: ReadonlyArray<{ pageId: number; ref: string }>): Promise<Map<number, MessagesOfSends>> {
+  const out = new Map<number, MessagesOfSends>();
+  if (sends.length === 0) return out;
+  // Each by its primary key; "offset 0" keeps the planner from a hash join over a scan of the whole table.
+  const result = await db.execute<MessageRow & { archived: boolean; copy: boolean }>(sql`
+    with asked as materialized (
+      select s.page_id, s.ref, p.platform
+      from unnest(${sql.param(sends.map((send) => String(send.pageId)))}::bigint[], ${sql.param(sends.map((send) => send.ref))}::text[]) as s(page_id, ref)
+      join pages p on p.id = s.page_id
+    )
+    select true as archived, true as copy, a.* from asked s
+    cross join lateral (
+      select ${ARCHIVED_COLUMNS} from message_archive m where m.account_id = s.page_id and m.platform = s.platform and m.message_ref = s.ref
+      offset 0) a
+    union all
+    select false, l.* from asked s
+    cross join lateral (
+      select l.is_sent_by_page and l.platform_conversation_id is not null and l.created_at is not null as copy, ${socketColumns(true)}
+      from dm_live_messages l where s.platform = 'fansly' and l.page_id = s.page_id and l.platform_message_id = s.ref
+      offset 0) l`);
+  for (const row of result.rows) {
+    const pageId = Number(row.page_id);
+    let page = out.get(pageId);
+    if (page === undefined) out.set(pageId, page = { archived: [], socket: [], inSocket: new Set() });
+    if (row.archived) page.archived.push(messageOf(row));
+    else page.inSocket.add(row.ref);
+    if (!row.archived && row.copy) page.socket.push(messageOf(row));
+  }
+  // The archive's copy wins once it is there.
+  for (const page of out.values()) {
+    const archived = new Set(page.archived.map((message) => message.ref));
+    if (archived.size > 0) page.socket = page.socket.filter((message) => !archived.has(message.ref));
+  }
+  return out;
+}
+
+/**
+ * A going shift: the fans' messages the pages' sockets saw that the archive does not hold yet. The predicate is the partial
+ * index's of 0460 (incoming, with a time); the archive's row, once there, wins by its key.
+ */
+async function listIncomingUnarchived(db: Database, input: { pageIds: readonly number[]; from: Date; to: Date }): Promise<Map<number, PageMessage[]>> {
+  const result = await db.execute<MessageRow>(sql`
+    select ${socketColumns(false)}
+    from dm_live_messages l
+    join pages lp on lp.id = l.page_id and lp.platform = 'fansly'
+    where l.page_id = any(${sql.param(input.pageIds.map(String))}::bigint[]) and not l.is_sent_by_page and l.created_at is not null
+      and l.created_at > ${input.from.toISOString()}::timestamptz and l.created_at < ${input.to.toISOString()}::timestamptz
+      and l.deleted_at is null and l.confirm_outcome is distinct from 'not_found'
+      and l.platform_conversation_id is not null
+      and not exists (
+        select 1 from message_archive m where m.account_id = l.page_id and m.platform = lp.platform and m.message_ref = l.platform_message_id)`);
+  const out = new Map<number, PageMessage[]>();
+  for (const row of result.rows) {
+    const pageId = Number(row.page_id);
+    out.set(pageId, [...(out.get(pageId) ?? []), messageOf(row)]);
+  }
+  return out;
+}
+
+/** Which of these priced messages were bought (`ppvBoughtSql`), as `<page id>:<ref>`; `at` in microseconds. */
+async function listBoughtMessages(
+  db: Database, messages: ReadonlyArray<{ pageId: number; platform: string; ref: string; conv: string; at: number }>,
+): Promise<Set<string>> {
+  if (messages.length === 0) return new Set();
+  const result = await db.execute<{ page_id: string | number; ref: string }>(sql`
+    select x.page_id, x.ref
+    from (
+      select u.page_id, u.platform, u.ref, u.conv, timestamptz 'epoch' + u.at * interval '1 microsecond' as at
+      from unnest(${sql.param(messages.map((one) => String(one.pageId)))}::bigint[], ${sql.param(messages.map((one) => one.platform))}::text[],
+        ${sql.param(messages.map((one) => one.ref))}::text[], ${sql.param(messages.map((one) => one.conv))}::text[],
+        ${sql.param(messages.map((one) => String(one.at)))}::bigint[]) as u(page_id, platform, ref, conv, at)
+      offset 0
+    ) x
+    where ${ppvBoughtSql({ pageId: "x.page_id", platform: "x.platform", ref: "x.ref", conv: "x.conv", at: "x.at" })}`);
+  return new Set(result.rows.map((row) => `${row.page_id}:${row.ref}`));
+}
+
+async function listUsernames(db: Database, userIds: readonly number[]): Promise<Map<number, string>> {
+  if (userIds.length === 0) return new Map();
+  const result = await db.execute<{ id: string | number; username: string }>(sql`
+    select u.id, u.username from users u where u.id = any(${sql.param(userIds.map(String))}::bigint[])`);
+  return new Map(result.rows.map((row) => [Number(row.id), row.username]));
 }
 
 export interface ShiftReviewFanRow {
@@ -411,10 +461,10 @@ export async function listAllAutomatedTexts(db: Database): Promise<string[]> {
 }
 
 /** The pages by label: id and platform. */
-export async function listPagesByLabels(db: Database, labels: readonly string[]): Promise<Array<{ id: number; label: string; platform: string }>> {
+export async function listPagesByLabels(db: Database, labels: "all" | readonly string[]): Promise<Array<{ id: number; label: string; platform: string }>> {
   if (labels.length === 0) return [];
   const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
-    select id, label, platform from pages where label = any(${sql.param([...labels])}::text[])`);
+    select id, label, platform from pages ${labels === "all" ? sql`` : sql`where label = any(${sql.param([...labels])}::text[])`}`);
   return result.rows.map((row) => ({ id: Number(row.id), label: row.label, platform: row.platform }));
 }
 

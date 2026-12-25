@@ -115,11 +115,9 @@ export async function listVisiblePages(db: Database, pageIds?: number[]) {
 
 /** The pages of `listVisiblePages` as the sales of a day name them, in the same order: nothing of their sync, sign-in or proxy. */
 export async function listSalePages(db: Database): Promise<Array<{ id: number; label: string; modelSlug: string }>> {
-  return db.select({ id: pages.id, label: pages.label, modelSlug: models.slug })
-    .from(pages)
-    .innerJoin(models, eq(models.id, pages.modelId))
-    .where(eq(pages.status, "active"))
-    .orderBy(models.sortOrder, models.slug, pages.label);
+  const result = await db.execute<{ id: string | number; label: string; slug: string }>(sql`
+    select p.id, p.label, m.slug from pages p join models m on m.id = p.model_id where p.status = 'active' order by m.sort_order, m.slug, p.label`);
+  return result.rows.map((row) => ({ id: Number(row.id), label: row.label, modelSlug: row.slug }));
 }
 
 /** W7.2 (A33): revenue ATTRIBUTION reads all pages — a

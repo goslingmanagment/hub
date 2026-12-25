@@ -7,7 +7,7 @@ import {
   type ShiftReviewChat, type TeamShiftReviewQuery, type TeamShiftReviewResponse, type TeamShiftReviewSummaryResponse,
 } from "@agency_hub_core/contracts";
 import {
-  beginShiftReview, dropShiftReviews, findShiftReview, isAnyPpvBought, listAllAutomatedTexts, listShiftFollows, listShiftReviewFans, listShiftsToReview,
+  beginShiftReview, dropShiftReviews, findShiftReview, isAnyPpvBought, isTransactionHandle, listAllAutomatedTexts, listShiftFollows, listShiftReviewFans, listShiftsToReview,
   readReviewedSalesMark, readShiftReviewChats, readShiftReviewHash, readWbRows, readWbState, saveShiftReview,
   type Database, type KeptShiftReview, type ShiftReviewFanRow, type ShiftToReview,
 } from "@agency_hub_core/db";
@@ -19,6 +19,7 @@ import type { AuthPrincipal } from "./auth.ts";
 import { autoOpenings, openingsHashOf } from "./automated-texts.ts";
 import { SALE_LAST_WRITER_HOURS } from "./chatter-shifts.ts";
 import { readPeopleLogins, readScreensRule, ruledWork } from "./sale-rule-screens.ts";
+import { plainReads } from "./one-answer.ts";
 import { registrySlotOccurrences } from "./schedule-slots.ts";
 import {
   computeShiftReview, creditableSpan, everyoneSpan, neighbourSpan, neighboursOf, purchasesAfterShift, shiftAround, shiftPlaceOf, slotSpan,
@@ -297,7 +298,7 @@ async function standOf(db: Database, made: ReviewMade, shift: ShiftOfReview, at:
     () => readRowWork(db, shift, now),
     () => readSalesMark(db, shift, { pageIds, logins: made.logins, purchases: made.purchases }),
     () => listShiftReviewFans(db, { chats: made.fans.map(([pageId, conv]) => ({ pageId, conv })), from: new Date(shift.startedAt), to: new Date(shift.endedAt + 1) }),
-    () => purchasesAfterShift({ db }, { end: shift.endedAt, ppvFans: made.ppvFans, now }),
+    () => purchasesAfterShift(plainReads(db, isTransactionHandle(db)), { end: shift.endedAt, ppvFans: made.ppvFans, now }),
     () => isAnyPpvBought(db, made.unbought),
   ]);
   const work = workAround(rows, { ...shift, at, slots: beside.slots, logins: beside.logins, now });
