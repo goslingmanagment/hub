@@ -113,7 +113,7 @@ export function SalesFilters({
         size="sm"
         value={mode}
         options={presets}
-        reselect={["range"]}
+        reselect={["week", "range"]}
         label="Период продаж"
         onChange={(v) => {
           if (v === "range") open(true);

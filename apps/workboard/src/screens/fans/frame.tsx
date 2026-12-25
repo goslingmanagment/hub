@@ -37,8 +37,8 @@ export function useFanPage() {
   const { page: asked, setPage } = usePageFilter();
   const pages = useFanPages();
   const item = pages.data?.find((page) => page.label === asked) ?? null;
-  // While the list is read, the address is taken at its word; a label the list does not have is every page.
-  return { page: pages.isLoading ? asked : item?.label ?? null, item, setPage };
+  // Until the list is known, the address is taken at its word; a label the list does not have is every page.
+  return { page: pages.data ? item?.label ?? null : asked, item, setPage };
 }
 
 const FAN_TABS = [
