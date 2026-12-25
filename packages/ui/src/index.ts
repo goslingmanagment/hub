@@ -46,13 +46,16 @@ export { Confirm, Modal, type ConfirmFact, type ConfirmProps, type ModalProps } 
 export { Count, Money, type MoneyProps } from "./components/Money.js";
 export { Notice, type NoticeTone } from "./components/Notice.js";
 export { PageLabel, PageLabels, type PageLabelProps } from "./components/PageLabel.js";
+export { Pagination } from "./components/Pagination.js";
 export { PeriodControl } from "./components/PeriodControl.js";
+export { QueryNotice, staleDataText } from "./components/QueryNotice.js";
 export { RateBar, type RateBarProps } from "./components/RateBar.js";
 export { Person, type PersonStatus } from "./components/Person.js";
 export { RowGlide } from "./components/rowGlide.js";
+export { ScreenPeriodControl, usePeriodMissing } from "./components/ScreenPeriodControl.js";
 export { SearchInput, type SearchInputProps } from "./components/SearchInput.js";
 export { Segmented, type SegmentedOption } from "./components/Segmented.js";
-export { Skeleton, SkeletonText, Spinner } from "./components/Skeleton.js";
+export { Skeleton, SkeletonRows, SkeletonText, Spinner, TableSkeleton } from "./components/Skeleton.js";
 export { EmptyState, ErrorState } from "./components/States.js";
 export { Mark, Table, type Column, type MarkProps, type SortDirection, type SortState, type TableProps } from "./components/Table.js";
 export { Tabs, type TabItem } from "./components/Tabs.js";

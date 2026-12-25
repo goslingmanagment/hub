@@ -351,6 +351,23 @@
     gap: 8px;
   }
 
+  /* The count of a paged list and its two steps: the foot of its card, or a line of its own under the table. */
+  .ui-pager {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--ui-text-2);
+    font-size: var(--ui-fs-14);
+    line-height: var(--ui-lh-14);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-pager > :first-child {
+    margin-right: auto;
+  }
+
   /* ----------------------------------------------------------------- Table */
 
   .ui-table-frame {
@@ -409,6 +426,27 @@
   .ui-table__more:hover {
     background: var(--ui-hover);
     color: var(--ui-text);
+  }
+
+  /* A plain HTML table in a frame of its own; a wide one scrolls inside, so its header stays with its rows. In a card
+     the frame is the card's. */
+  .ui-table-wrap {
+    position: relative;
+    min-width: 0;
+    overflow-x: auto;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+  }
+
+  .ui-card .ui-table-wrap {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .ui-table-wrap .ui-table th {
+    position: static;
   }
 
   .ui-table {
@@ -1540,6 +1578,14 @@
     margin-left: 16px;
     color: var(--ui-text-3);
     font-size: var(--ui-fs-14);
+  }
+
+  .ui-menu__note {
+    display: block;
+    color: var(--ui-text-3);
+    font-size: var(--ui-fs-13);
+    line-height: var(--ui-lh-13);
+    white-space: normal;
   }
 
   .ui-menu__sep {

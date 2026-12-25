@@ -12,12 +12,14 @@ export interface MenuAction {
   onSelect: () => void;
   icon?: IconComponent;
   /** Removes, switches off: red words. Its confirmation is the caller's. */
-  danger?: boolean;
-  disabled?: boolean;
+  danger?: boolean | undefined;
+  disabled?: boolean | undefined;
   /** Why it is off, or what it does: on hover. */
-  title?: string;
+  title?: string | undefined;
   /** Quiet words at the end: a key, a count. */
   hint?: ReactNode;
+  /** A second line in the item: why it is off, where a hover would hide it. */
+  note?: string | undefined;
   /** A choice of several: a tick in front. */
   checked?: boolean;
 }
@@ -175,7 +177,7 @@ export function Menu({ items, label = "Ещё", trigger = "icon", triggerIcon = 
               >
                 {checkable && <span className="ui-menu__check">{entry.checked ? <Check size={16} strokeWidth={2} aria-hidden /> : null}</span>}
                 {Icon && <Icon size={16} strokeWidth={1.75} aria-hidden className="ui-menu__icon" />}
-                <span className="ui-menu__label">{entry.label}</span>
+                <span className="ui-menu__label">{entry.label}{entry.note && <span className="ui-menu__note">{entry.note}</span>}</span>
                 {entry.hint !== undefined && <span className="ui-menu__hint">{entry.hint}</span>}
               </button>
             );
