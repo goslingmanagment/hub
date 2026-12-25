@@ -206,7 +206,7 @@ export function action(r: Row) {
   if (r.reason === "history") return titles.history;
   if (c?.stage === "priority") return "В приоритете";
   if (c?.stage === "watch") return "На заметку";
-  if (c?.stage === "backlog") return "Давний чат";
+  if (c?.stage === "backlog") return "Проверить · 90+ д";
   if (c && (r.reason === "noTopic" || r.reason === "rhythm" || r.reason === "oldTurn")) return "Срок подошёл";
   if (r.lane === "check" && r.fundraiser?.similarTask) return "Сверить отправку";
   if (r.reconnect) return "Пора написать";

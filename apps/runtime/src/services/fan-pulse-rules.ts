@@ -443,8 +443,8 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       || base.reason === "boundary" || base.reason === "space" || base.reason === "paused"
       || !!queue && pulseTaskState(queue.timing, now) !== "ready");
     const result = teamCheck(skipTopic ? 0 : teamDue, w, base);
-    // A later review date (e.g. after a campaign) must not leave an old chat outside both the shift and the
-    // 90-day list once that date arrives. While it is still ahead, only the actual date is shown.
+    // Age is a filter, not a veto on the shift. A later review (e.g. after a campaign)
+    // gets the 90-day label only when the effective deadline has actually arrived.
     const oldReview = timing?.stage === "backlog" && result.lane === "check" && !!result.nextCheck && ms(result.nextCheck) <= now;
     const contact = result.window && result.reason !== "promise"
       && (oldReview || result.reason !== "fundraiser" && ms(result.nextCheck) === clock.due) ? timing : undefined;
@@ -454,10 +454,6 @@ function rowsOf({ a: account, reading, row, now, cue: findCue, clockOf, sent, ta
       result.needsAttention = true;
     } else if (contact?.stage === "watch") {
       result.weight = 54;
-    } else if (timing?.stage === "backlog" && result.window && result.reason !== "promise") {
-      // The full old base remains filterable, without filling a shift with months of silent chats.
-      result.shift = false;
-      result.weight = 32;
     }
     const { weight, ...action } = result;
     const optional = action.lane === "personal" || action.lane === "return";

@@ -83,7 +83,7 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
   const task = r.reason === "queued" && r.queue?.timing;
   const taskState = task && pulseTaskState(task, Date.parse(asOf));
   const timing = contact && (contact.stage === "waiting" ? "До " + when(r.nextCheck)
-    : contact.stage === "backlog" ? "90+ д без реплик и оплат"
+    : contact.stage === "backlog" ? when(r.nextCheck)
     : r.reason === "history" ? "История неполная"
     : contact.attempts ? "Повторно · " + elapsed(asOf, contact.since)
     : (startsWithPayment(r) ? "С оплаты " : "Тишина ") + elapsed(asOf, contact.since));
@@ -149,7 +149,8 @@ const Person = memo(function Person({ row: r, current, asOf, mask, frozen, selec
     </td>
     <td className="fp-action" data-access={r.access?.signal ?? undefined}>
       <b className="fp-lane" title={changed ? label : lanes[r.lane] + " · " + label}>{label}</b>
-      <small className="fp-why-line" title={timing ? (contact?.stage === "waiting" ? context + " МСК" : context) : cue && !changed && !frozen ? cue.next : context}>{context}</small>
+      <small className="fp-why-line" title={contact?.stage === "backlog" ? "Срок проверки · " + when(r.nextCheck) + " МСК"
+        : timing ? (contact?.stage === "waiting" ? context + " МСК" : context) : cue && !changed && !frozen ? cue.next : context}>{context}</small>
     </td>
     <td className="fp-quick">
       <div onClick={(event) => event.stopPropagation()}>
@@ -168,7 +169,8 @@ type Section = ReturnType<typeof pulsePriorityGroup>;
 const sectionTitles: Record<Section, string> = {
   hour: "Входящие за последний час", day: "Входящие 1–24 ч назад",
   earlier: "Ждут ответа сутки и дольше", review: "Важные проверки",
-  focus: "Реактивация", routine: "Остальные проверки",
+  focus: "Реактивация", due: "Срок наступил за последние 24 ч", routine: "Остальные проверки",
+  backlog: "Давние 90+ д · срок наступил",
 };
 type SectionHeader = { section: Section; count: number; answers: number };
 

@@ -119,11 +119,12 @@ function example(page: string, now: Date) {
       row.reconnect = stage === "priority";
     }
     if (row.lane === "check" && row.lastOut && row.lastOut < at(90 * 24)) {
-      row.contact = { stage: "backlog", group: "rare", days: 1, attempts: 0, since: row.lastOut, interval: 14 };
-      row.nextCheck = row.reviewAt = new Date(Date.parse(row.lastOut) + 14 * 86_400_000).toISOString();
-      row.reason = "noTopic";
-      row.shift = false;
-      row.priority = 32;
+      const retry = row.member === 24;
+      if (retry) row.lastOut = at(30 * 24 + 1);
+      row.contact = { stage: "backlog", group: "rare", days: 1, attempts: retry ? 1 : 0, since: row.lastOut, interval: retry ? 30 : 14 };
+      row.nextCheck = row.reviewAt = new Date(Date.parse(row.lastOut) + row.contact.interval * 86_400_000).toISOString();
+      row.reason = retry ? "repeat" : "noTopic";
+      row.signal = "archive";
     }
     if (row.queue?.timing?.notBefore) {
       row.lane = "hold";
@@ -272,7 +273,8 @@ export const fanPulseHandlers: DemoHandlers = {
     }));
     const reach = request.role === "owner" ? {
       from: date(30), eligible: 82, priority: rows.filter((r) => r.contact?.stage === "priority").length,
-      waiting: rows.filter((r) => r.contact?.stage === "waiting").length, backlog: 0, archiveChecks: 0,
+      waiting: rows.filter((r) => r.contact?.stage === "waiting").length,
+      backlog: rows.filter((r) => r.contact?.stage === "backlog").length, archiveChecks: 0,
       total: { fans: 30, attempts: 43, replies: 21, returned: 18, pending: 4 },
       team: [
         { name: "Лев", fans: 16, attempts: 19, replies: 10, returned: 9, pending: 1 },
