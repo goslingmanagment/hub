@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  applyMessageEventsToArchive,
   assignUserToPage,
   bindPotPosts,
   createFanslyPage,
@@ -675,11 +676,12 @@ describe("Workboard pots (0443, H11)", () => {
     const tip = await insertSale({ ...fs, occurredAt: at });
     const fanId = Number((await testDb.pool.query("insert into fans (platform, platform_user_id, username) values ('onlyfans','604321','winter') returning id")).rows[0].id);
     const contribution = await insertSale({ pageId: of.id, occurredAt: at, netMills: 25_000, fanId });
-    await testDb.pool.query(`insert into message_archive (account_id, platform, conversation_ref, message_ref, sender_role,
-      is_sent_by_me, occurred_at, is_tip, text_plain, text_html, content_pending)
-      values ($1, 'onlyfans', '604321', '123456', 'fan', false, $2, true, $3, $4, false)`,
-    [of.id, new Date(at.getTime() - 1020), "I've contributed $25.00 to your Campaign",
-      "I've contributed $25.00 to your <a class='text-link' href='/555/creator'>Campaign</a>"]);
+    // The receipt as the webhook brings it: the sale is given out before the message's material head comes.
+    await applyMessageEventsToArchive(app.db, { accountId: of.id, platform: "onlyfans", events: [{
+      id: 1, accountSeq: 1, type: "message.received", occurredAt: new Date(at.getTime() - 1020), fanIdentityRef: "604321",
+      conversationRef: "604321", messageRef: "123456",
+      data: { text: "I've contributed $25.00 to your <a class='text-link' href='/555/creator'>Campaign</a>", price: 0, isTip: true, isFree: true, mediaCount: 0 },
+    }] });
     await f.refresh(day);
     await f.refresh(day);
     const event = await listPotDistributions(app.db, pot.id);
