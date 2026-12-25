@@ -443,11 +443,13 @@ export function AgentKeysPage() {
 }
 
 /** A window with a form. While its write runs there is nothing useful to go back to, so no way out closes it. */
-function FormModal({ title, size, submitLabel, pending, canSubmit, onSubmit, onClose, children }: {
+function FormModal({ title, size, submitLabel, pending, refused, canSubmit, onSubmit, onClose, children }: {
   title: string;
   size?: "wide";
   submitLabel: string;
   pending: boolean;
+  /** Why Hub refused: beside the button that asked, where a toast would lie on top of it. */
+  refused: string | null;
   canSubmit: boolean;
   onSubmit: () => void;
   onClose: () => void;
@@ -464,6 +466,7 @@ function FormModal({ title, size, submitLabel, pending, canSubmit, onSubmit, onC
       onClose={close}
       actions={(
         <>
+          {refused !== null && <Notice tone="danger" role="alert" className="basis-full">{refused}</Notice>}
           <Button onClick={close} disabled={pending}>Отмена</Button>
           <Button variant="primary" type="submit" form={formId} disabled={!canSubmit || pending}>{submitLabel}</Button>
         </>
@@ -509,6 +512,7 @@ function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
   const [capabilities, setCapabilities] = useState<AgentKeyCapability[]>([]);
   const [pageLabels, setPageLabels] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState(90);
+  const [refused, setRefused] = useState<string | null>(null);
 
   // Without an agent only a service's own key: sign-in and «who is this key» alone.
   const serviceKey = isServiceKeyCapabilities(capabilities);
@@ -524,6 +528,7 @@ function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
     && goodTerm(expiresInDays);
 
   function submit() {
+    setRefused(null);
     create.mutate({
       name: name.trim(),
       ...(agentCode === SERVICE_KEY ? {} : { agentCode }),
@@ -532,9 +537,7 @@ function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
       expiresInDays,
     }, {
       onSuccess: (result) => onIssued(result.token, result.key.name),
-      onError: (error) => {
-        toast.error(refusedText(error, "Не удалось выпустить ключ", "У агента уже есть действующий ключ. Новый выпускают ему на замену: «Выпустить на замену» в меню ключа"));
-      },
+      onError: (error) => setRefused(refusedText(error, "Не удалось выпустить ключ", "У агента уже есть действующий ключ. Новый выпускают ему на замену: «Выпустить на замену» в меню ключа")),
     });
   }
 
@@ -544,6 +547,7 @@ function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
       size="wide"
       submitLabel={create.isPending ? "Выпускаем…" : "Выпустить"}
       pending={create.isPending}
+      refused={refused}
       canSubmit={canSubmit}
       onSubmit={submit}
       onClose={onClose}
@@ -610,19 +614,19 @@ function CreateAgentKeyModal({ create, keys, onClose, onIssued }: {
 function EditAgentKeyCapabilitiesModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onClose: () => void }) {
   const update = useUpdateAgentKeyCapabilities();
   const [capabilities, setCapabilities] = useState<AgentKeyCapability[]>(agentKey.capabilities);
+  const [refused, setRefused] = useState<string | null>(null);
   const added = capabilities.filter((capability) => !agentKey.capabilities.includes(capability));
   const removed = agentKey.capabilities.filter((capability) => !capabilities.includes(capability));
   const changed = added.length > 0 || removed.length > 0;
 
   function submit() {
+    setRefused(null);
     update.mutate({ id: agentKey.id, capabilities }, {
       onSuccess: () => {
         toast.success(`Права ключа «${agentKey.name}» изменены`);
         onClose();
       },
-      onError: (error) => {
-        toast.error(refusedText(error, "Не удалось изменить права ключа", "Не удалось изменить права ключа"));
-      },
+      onError: (error) => setRefused(refusedText(error, "Не удалось изменить права ключа", "Не удалось изменить права ключа")),
     });
   }
 
@@ -632,6 +636,7 @@ function EditAgentKeyCapabilitiesModal({ agentKey, onClose }: { agentKey: AgentK
       size="wide"
       submitLabel={update.isPending ? "Сохраняем…" : "Сохранить"}
       pending={update.isPending}
+      refused={refused}
       canSubmit={changed}
       onSubmit={submit}
       onClose={onClose}
@@ -666,18 +671,18 @@ function ReplaceAgentKeyModal({ agentKey, replace, onClose, onIssued }: {
 }) {
   const [name, setName] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(90);
+  const [refused, setRefused] = useState<string | null>(null);
   const sameName = name.trim() === agentKey.name;
 
   function submit() {
+    setRefused(null);
     replace.mutate({ id: agentKey.id, name: name.trim(), expiresInDays }, {
       onSuccess: (result) => onIssued(
         result.token,
         result.key.name,
         `Старый ключ «${result.replaced.name}» работает до ${formatDateTime(result.replaced.expiresAt, { yearUnlessCurrent: true })} и отключится сам. Поставьте новый ключ вместо него за это время.`,
       ),
-      onError: (error) => {
-        toast.error(refusedText(error, "Не удалось выпустить ключ на замену", "У агента уже два действующих ключа: отзовите старый или дождитесь, пока он отключится"));
-      },
+      onError: (error) => setRefused(refusedText(error, "Не удалось выпустить ключ на замену", "У агента уже два действующих ключа: отзовите старый или дождитесь, пока он отключится")),
     });
   }
 
@@ -686,6 +691,7 @@ function ReplaceAgentKeyModal({ agentKey, replace, onClose, onIssued }: {
       title={`Замена ключа «${agentKey.name}»`}
       submitLabel={replace.isPending ? "Выпускаем…" : "Выпустить на замену"}
       pending={replace.isPending}
+      refused={refused}
       canSubmit={name.trim().length > 0 && !sameName && goodTerm(expiresInDays)}
       onSubmit={submit}
       onClose={onClose}
@@ -748,16 +754,16 @@ function LinkAgentKeyModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onCl
   const agents = useKeyAgents();
   const link = useLinkAgentKey();
   const [agentCode, setAgentCode] = useState("");
+  const [refused, setRefused] = useState<string | null>(null);
 
   function submit() {
+    setRefused(null);
     link.mutate({ agentCode, keyId: agentKey.id }, {
       onSuccess: () => {
         toast.success(`Ключ «${agentKey.name}» теперь у агента`);
         onClose();
       },
-      onError: (error) => {
-        toast.error(refusedText(error, "Не удалось указать агента", "У агента уже есть действующий ключ: сначала отзовите его"));
-      },
+      onError: (error) => setRefused(refusedText(error, "Не удалось указать агента", "У агента уже есть действующий ключ: сначала отзовите его")),
     });
   }
 
@@ -766,6 +772,7 @@ function LinkAgentKeyModal({ agentKey, onClose }: { agentKey: AgentKeyItem; onCl
       title={`Чей ключ «${agentKey.name}»`}
       submitLabel={link.isPending ? "Сохраняем…" : "Сохранить"}
       pending={link.isPending}
+      refused={refused}
       canSubmit={agentCode !== ""}
       onSubmit={submit}
       onClose={onClose}
