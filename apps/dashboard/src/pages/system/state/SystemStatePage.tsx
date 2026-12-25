@@ -350,7 +350,7 @@ function StateProblems({ data }: { data: SystemStateResponse }) {
           <a href={`#${target}`} key={`${target}-${title}`} className="hub-state-issue">
             <Icon size={17} aria-hidden />
             <span>{title}</span>
-            <StatusBadge tone={caution ? "attention" : "broken"}>{label}</StatusBadge>
+            <StatusBadge tone={caution ? "warning" : "danger"}>{label}</StatusBadge>
             <ArrowDown size={15} aria-hidden />
           </a>
         ))}

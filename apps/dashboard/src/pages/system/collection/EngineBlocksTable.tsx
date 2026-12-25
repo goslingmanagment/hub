@@ -210,7 +210,7 @@ export function EngineBlocksTable({ page, now = Date.now() }: { page: SyncBlocks
     const block = page.blocks[key];
     if (!isEngineBlock(block)) return true;
     const { tone } = engineBlockWord(block, now).word;
-    return tone === "broken" || tone === "attention";
+    return tone === "danger" || tone === "warning";
   });
   const visible = cut === "all" ? blocks : attention;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());

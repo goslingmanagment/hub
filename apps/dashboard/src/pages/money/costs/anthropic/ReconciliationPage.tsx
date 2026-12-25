@@ -428,7 +428,7 @@ function DaysTable({ data, days }: { data: Data; days: number }) {
                         <td className="num" />
                         <td data-cell="wide" className="status-col">
                           {line.kind === "unknown"
-                            ? <StatusBadge tone="attention" title="Не решено, чей это ключ: отметьте его в «Откуда данные»">Не решено</StatusBadge>
+                            ? <StatusBadge tone="warning" title="Не решено, чей это ключ: отметьте его в «Откуда данные»">Не решено</StatusBadge>
                             : <StatusBadge tone="off" title="Эти траты не прошли через Hub: в его учёте их нет">Вне Hub</StatusBadge>}
                         </td>
                         <td />
@@ -496,7 +496,7 @@ function Sources({ data }: { data: Data }) {
                           <td data-field="Чей ключ"><KeyOwnerControl orgId={org.orgId} apiKeyId={key.apiKeyId} accountId={key.decided ? key.accountId : null} candidates={candidates} /></td>
                           <td data-cell="wide" className="status-col">
                             {!key.decided
-                              ? <StatusBadge tone="attention">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</StatusBadge>
+                              ? <StatusBadge tone="warning">{`не решено${key.source === "guess" && key.label ? `, похоже на ${key.label}` : ""}`}</StatusBadge>
                               : key.source === "owner" ? <span className="text-ink-2">вы отметили</span>
                                 : <span className="text-ink-2">{key.source === "name" ? "по имени" : "по подсказке ключа"}</span>}
                           </td>

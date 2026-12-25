@@ -1,26 +1,17 @@
 /**
  * The one dictionary of states (design/design-language.md §2.5): six tones and
  * the word of every state, so no screen keeps a table of its own. A tone answers
- * "do I have to do something": silence (good, moving, off) or a job (waiting,
- * attention, broken). The word and the shape of the dot work without the colour.
+ * "do I have to do something": silence (success, info, off) or a job (accent,
+ * warning, danger). The word and the shape of the dot work without the colour.
  */
-export type StatusTone = "good" | "attention" | "broken" | "off" | "moving" | "waiting";
-
-export const STATUS_TONE_CLASS: Readonly<Record<StatusTone, string>> = {
-  good: "badge-success",
-  attention: "badge-warning",
-  broken: "badge-danger",
-  off: "badge-off",
-  moving: "badge-info",
-  waiting: "badge-accent",
-};
+import type { Tone } from "./components/Badge.js";
 
 export interface StatusWord {
   word: string;
-  tone: StatusTone;
+  tone: Tone;
 }
 
-const status = (word: string, tone: StatusTone): StatusWord => ({ word, tone });
+const status = (word: string, tone: Tone): StatusWord => ({ word, tone });
 
 /** Whether the OnlyFans API is on: `useOfapiStatus` (api/waiting.ts) answers it. */
 export type OfapiStatus = "on" | "off" | "unknown";
@@ -45,14 +36,14 @@ export function ofapiWriteBlock(status: OfapiStatus): string | null {
 
 /** Data collection: the six words of ia.md §9 and their neighbours. */
 export const COLLECTION_STATUS = {
-  healthy: status("Работает", "good"),
-  syncing: status("Работает", "good"),
-  setup: status("Первый сбор", "moving"),
-  catching_up: status("Собирает историю", "moving"),
-  retrying: status("Отстаёт", "attention"),
-  delayed: status("Отстаёт", "attention"),
-  attention: status("Не читается", "broken"),
-  requiresAction: status("Нужен вход", "broken"),
+  healthy: status("Работает", "success"),
+  syncing: status("Работает", "success"),
+  setup: status("Первый сбор", "info"),
+  catching_up: status("Собирает историю", "info"),
+  retrying: status("Отстаёт", "warning"),
+  delayed: status("Отстаёт", "warning"),
+  attention: status("Не читается", "danger"),
+  requiresAction: status("Нужен вход", "danger"),
   paused: status("На паузе", "off"),
   ofapiOff: status(OFAPI_OFF_WORD, "off"),
   notNeeded: status("Сбор не нужен", "off"),
@@ -92,77 +83,77 @@ export function collectionWord(page:
 export const TRANSACTION_STATUS: Readonly<Record<string, StatusWord | null>> = {
   // Plain text: a posted operation is the normal case, not a status.
   posted: null,
-  pending: status("Ожидает", "moving"),
+  pending: status("Ожидает", "info"),
   unknown: status("Неизвестно", "off"),
 };
 
 export const ANTHROPIC_RECONCILIATION_STATUS: Readonly<Record<string, StatusWord>> = {
-  ok: status("Сходится", "good"),
-  mismatch: status("Расходится", "attention"),
-  unmapped: status("Ключ не решён", "attention"),
-  open: status("Досчитывается", "moving"),
+  ok: status("Сходится", "success"),
+  mismatch: status("Расходится", "warning"),
+  unmapped: status("Ключ не решён", "warning"),
+  open: status("Досчитывается", "info"),
   no_source: status("Нет данных Anthropic", "off"),
   not_synced: status("Нет данных за день", "off"),
 };
 
 /** «Статистика»: Fansly's sales of a window against Hub's, refunds apart (they are said on their own line). */
 export const FANSLY_RECONCILIATION_STATUS = {
-  same: status("Продажи сходятся", "good"),
-  counting: status("Продажи досчитываются", "moving"),
-  differs: status("Продажи расходятся", "attention"),
+  same: status("Продажи сходятся", "success"),
+  counting: status("Продажи досчитываются", "info"),
+  differs: status("Продажи расходятся", "warning"),
   uncovered: status("Не с чем сверять", "off"),
 } as const satisfies Readonly<Record<string, StatusWord>>;
 
 export const AI_ACCOUNT_STATUS: Readonly<Record<string, StatusWord>> = {
-  serving: status("Тратится сейчас", "good"),
-  queued: status("В очереди", "moving"),
-  exhausted: status("Кончились деньги", "broken"),
-  invalid: status("Ключ не принят", "broken"),
+  serving: status("Тратится сейчас", "success"),
+  queued: status("В очереди", "info"),
+  exhausted: status("Кончились деньги", "danger"),
+  invalid: status("Ключ не принят", "danger"),
   disabled: status("Выключен", "off"),
   missing: status("Нет ключа", "off"),
 };
 
 export const AI_LIMIT_STATUS = {
-  exhausted: status("ИИ выключен до 00:00", "attention"),
-  sharedPool: status("Тратит из общего запаса", "moving"),
+  exhausted: status("ИИ выключен до 00:00", "warning"),
+  sharedPool: status("Тратит из общего запаса", "info"),
   // A past day, the same two facts.
-  wasExhausted: status("ИИ выключался", "attention"),
-  wasSharedPool: status("Брал из запаса", "moving"),
+  wasExhausted: status("ИИ выключался", "warning"),
+  wasSharedPool: status("Брал из запаса", "info"),
 } as const satisfies Record<string, StatusWord>;
 
 export const VOICE_STATUS: Readonly<Record<string, StatusWord>> = {
-  healthy: status("В порядке", "good"),
-  characters_low: status("Символы на исходе", "attention"),
-  unreadable: status("Ключ не видит аккаунт", "attention"),
-  characters_out: status("Символы кончились", "broken"),
-  subscription_inactive: status("Подписка не активна", "broken"),
-  key_rejected: status("Ключ не принят", "broken"),
+  healthy: status("В порядке", "success"),
+  characters_low: status("Символы на исходе", "warning"),
+  unreadable: status("Ключ не видит аккаунт", "warning"),
+  characters_out: status("Символы кончились", "danger"),
+  subscription_inactive: status("Подписка не активна", "danger"),
+  key_rejected: status("Ключ не принят", "danger"),
   check_failed: status("Проверка не удалась", "off"),
 };
 
 export const TEAM_STATUS = {
-  onShift: status("На смене", "good"),
-  dispute: status("Ждёт решения", "waiting"),
-  customPaid: status("Оплачен, не отдан", "waiting"),
-  customUnpaid: status("Ждёт оплаты", "moving"),
-  customDelivered: status("Отдан", "good"),
+  onShift: status("На смене", "success"),
+  dispute: status("Ждёт решения", "accent"),
+  customPaid: status("Оплачен, не отдан", "accent"),
+  customUnpaid: status("Ждёт оплаты", "info"),
+  customDelivered: status("Отдан", "success"),
 } as const satisfies Record<string, StatusWord>;
 
 export const HISTORY_REQUEST_STATUS: Readonly<Record<string, StatusWord>> = {
-  requested: status("Ждёт решения", "waiting"),
-  approved: status("Одобрена", "moving"),
-  dispatching: status("Выполняется", "moving"),
-  completed: status("Выполнена", "good"),
-  partially_completed: status("Выполнена частично", "attention"),
+  requested: status("Ждёт решения", "accent"),
+  approved: status("Одобрена", "info"),
+  dispatching: status("Выполняется", "info"),
+  completed: status("Выполнена", "success"),
+  partially_completed: status("Выполнена частично", "warning"),
   rejected: status("Отклонена", "off"),
   expired: status("Истекла", "off"),
-  failed: status("Ошибка", "broken"),
+  failed: status("Ошибка", "danger"),
 };
 
 export const AGENT_KEY_STATUS: Readonly<Record<string, StatusWord>> = {
-  active: status("Активен", "good"),
+  active: status("Активен", "success"),
   // A replacement was issued for it: it works out its day and ends by itself. Nothing to do about it.
-  replaced: status("Заменяется", "moving"),
+  replaced: status("Заменяется", "info"),
   revoked: status("Отозван", "off"),
   expired: status("Истёк", "off"),
 };
@@ -171,49 +162,49 @@ export const FAILURE_CLOSED = status("Закрыт", "off");
 
 /** Настройки → Оповещения: the bot's chat and the daily report's history. */
 export const TELEGRAM_STATUS = {
-  connected: status("Подключён", "good"),
-  notDelivered: status("Последнее сообщение не доставлено", "broken"),
+  connected: status("Подключён", "success"),
+  notDelivered: status("Последнее сообщение не доставлено", "danger"),
   unchecked: status("Ещё не проверен", "off"),
 } as const satisfies Record<string, StatusWord>;
 
 export const REPORT_STATUS = {
-  sent: status("Отправлен", "good"),
-  notSent: status("Не отправлен", "attention"),
+  sent: status("Отправлен", "success"),
+  notSent: status("Не отправлен", "warning"),
   skipped: status("Пропущен", "off"),
 } as const satisfies Record<string, StatusWord>;
 
 /** Настройки → Функции ИИ. */
 export const FEATURE_STATUS = {
-  on: status("Включено", "good"),
+  on: status("Включено", "success"),
   off: status("Выключено", "off"),
   noPages: status("Нет выбранных страниц", "off"),
   notInBuild: status("Нет в этой версии", "off"),
-  adviceOn: status("Стоит включить", "attention"),
-  adviceOff: status("Стоит выключить", "attention"),
-  mixed: status("Нет единого значения", "attention"),
-  pendingApply: status("Ждёт применения", "moving"),
+  adviceOn: status("Стоит включить", "warning"),
+  adviceOff: status("Стоит выключить", "warning"),
+  mixed: status("Нет единого значения", "warning"),
+  pendingApply: status("Ждёт применения", "info"),
 } as const satisfies Record<string, StatusWord>;
 
 /** Команда → Анкеты: a filling of the site's model questionnaire. */
 export const MODEL_APPLICATION_STATUS: Readonly<Record<"filling" | "abandoned" | "sent", StatusWord>> = {
-  filling: status("Заполняет", "moving"),
-  abandoned: status("Бросила", "attention"),
-  sent: status("Отправлена", "good"),
+  filling: status("Заполняет", "info"),
+  abandoned: status("Бросила", "warning"),
+  sent: status("Отправлена", "success"),
 };
 
 /** Трафик → Сводка, Система → Отчёты агентов: a page an agent published, against the validity it gave it. */
 export const AGENT_REPORT_STATUS = {
-  fresh: status("Свежий", "good"),
-  stale: status("Устарел", "attention"),
+  fresh: status("Свежий", "success"),
+  stale: status("Устарел", "warning"),
 } as const satisfies Record<string, StatusWord>;
 
 /** Настройки → Управление страницей: a change set of a page's face, each change of it, each step (one write). */
 export const PAGE_CHANGE_SET_STATUS: Readonly<Record<"draft" | "approved" | "running" | "applied" | "stopped" | "discarded", StatusWord>> = {
-  draft: status("Черновик", "waiting"),
-  approved: status("Утверждено", "moving"),
-  running: status("Идёт", "moving"),
-  applied: status("Применено", "good"),
-  stopped: status("Остановлено", "attention"),
+  draft: status("Черновик", "accent"),
+  approved: status("Утверждено", "info"),
+  running: status("Идёт", "info"),
+  applied: status("Применено", "success"),
+  stopped: status("Остановлено", "warning"),
   discarded: status("Отменено", "off"),
 };
 
@@ -221,18 +212,18 @@ export const PAGE_CHANGE_STATUS: Readonly<Record<
   "draft" | "approved" | "pre_reading" | "waiting_think_time" | "writing" | "verifying" | "applied" | "stale" | "rejected" | "unknown" | "refused" | "held" | "discarded",
   StatusWord
 >> = {
-  draft: status("Черновик", "waiting"),
-  approved: status("Утверждено", "moving"),
-  pre_reading: status("Читаем страницу", "moving"),
-  waiting_think_time: status("Пауза перед записью", "moving"),
-  writing: status("Пишем", "moving"),
-  verifying: status("Проверяем", "moving"),
-  applied: status("Применено", "good"),
-  stale: status("Страница изменилась — не писали", "attention"),
-  rejected: status("Fansly отказал", "broken"),
-  unknown: status("Неизвестно — нужен разбор", "broken"),
+  draft: status("Черновик", "accent"),
+  approved: status("Утверждено", "info"),
+  pre_reading: status("Читаем страницу", "info"),
+  waiting_think_time: status("Пауза перед записью", "info"),
+  writing: status("Пишем", "info"),
+  verifying: status("Проверяем", "info"),
+  applied: status("Применено", "success"),
+  stale: status("Страница изменилась — не писали", "warning"),
+  rejected: status("Fansly отказал", "danger"),
+  unknown: status("Неизвестно — нужен разбор", "danger"),
   refused: status("Не отправлено", "off"),
-  held: status("Остановлено — нужен разбор", "broken"),
+  held: status("Остановлено — нужен разбор", "danger"),
   discarded: status("Отменено", "off"),
 };
 
@@ -241,16 +232,16 @@ export const PAGE_CHANGE_STEP_STATE: Readonly<Record<
   StatusWord
 >> = {
   pending: status("Ждёт", "off"),
-  pre_reading: status("Читаем", "moving"),
-  waiting: status("Пауза", "moving"),
-  sending: status("Пишем", "moving"),
-  verifying: status("Проверяем", "moving"),
-  applied: status("Записано", "good"),
-  already_matched: status("Уже так", "good"),
-  stale: status("Страница изменилась", "attention"),
-  rejected: status("Fansly отказал", "broken"),
-  unknown: status("Неизвестно", "broken"),
+  pre_reading: status("Читаем", "info"),
+  waiting: status("Пауза", "info"),
+  sending: status("Пишем", "info"),
+  verifying: status("Проверяем", "info"),
+  applied: status("Записано", "success"),
+  already_matched: status("Уже так", "success"),
+  stale: status("Страница изменилась", "warning"),
+  rejected: status("Fansly отказал", "danger"),
+  unknown: status("Неизвестно", "danger"),
   refused: status("Не отправлено", "off"),
-  held: status("Остановлено", "broken"),
+  held: status("Остановлено", "danger"),
   skipped: status("Пропущено", "off"),
 };

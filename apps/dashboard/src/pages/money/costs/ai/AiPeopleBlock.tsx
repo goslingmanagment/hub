@@ -197,7 +197,7 @@ export function AiPeopleBlock({ data, range }: { data: Spend; range: { from: str
                       {entry.usage && entry.usage.totalGenerations > 0 ? (
                         <span className="inline-flex items-center justify-end gap-2">
                           {Math.round(entry.usage.regenerateRatePct)} %
-                          {entry.usage.warning && <StatusBadge tone="attention" title="Перегенерировали больше 30 % ответов">много</StatusBadge>}
+                          {entry.usage.warning && <StatusBadge tone="warning" title="Перегенерировали больше 30 % ответов">много</StatusBadge>}
                         </span>
                       ) : "—"}
                     </td>

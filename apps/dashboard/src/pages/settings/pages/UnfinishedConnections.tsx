@@ -9,18 +9,18 @@ import { RowMenu } from "@agency_hub_core/ui/console/RowMenu";
 import { StatusBadge } from "@agency_hub_core/ui/console/StatusBadge";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { browserDraftRoute, browserProfileRoute } from "@/lib/navigation";
-import type { StatusTone } from "@agency_hub_core/ui/statusWords";
+import type { Tone } from "@agency_hub_core/ui";
 import { browserStatusOf, onboardingChipOf } from "../../page-browser/pageBrowserOnboardingView.js";
 import { draftChipOf } from "../../page-browser/proxyEntryView.js";
 import { DeleteDraftConfirm } from "./PageConfirms.js";
 
 /** The connecting screens' chip tones in the dictionary's six (design-language.md §2.5). */
-const TONE: Readonly<Record<string, StatusTone>> = {
-  good: "good",
-  progress: "moving",
-  neutral: "moving",
-  warning: "attention",
-  danger: "broken",
+const TONE: Readonly<Record<string, Tone>> = {
+  good: "success",
+  progress: "info",
+  neutral: "info",
+  warning: "warning",
+  danger: "danger",
 };
 
 /**
@@ -64,7 +64,7 @@ export function UnfinishedConnections() {
                   <p className="font-medium">{draft.name}</p>
                   <p className="settings-second">{draft.page !== null ? "Черновик, существующая страница" : "Черновик"}</p>
                 </div>
-                <StatusBadge tone={TONE[chip.tone] ?? "moving"}>{chip.label}</StatusBadge>
+                <StatusBadge tone={TONE[chip.tone] ?? "info"}>{chip.label}</StatusBadge>
                 <div className="settings-actions">
                   <Link to={browserDraftRoute(draft.name)} className="btn btn-sm">Изменить</Link>
                   <RowMenu
@@ -84,7 +84,7 @@ export function UnfinishedConnections() {
                   <p className="font-medium">{profile.name}</p>
                   <p className="settings-second">{browser.label}, создан {formatDateTime(profile.createdAt)}</p>
                 </div>
-                <StatusBadge tone={TONE[chip.tone] ?? "moving"}>{chip.label}</StatusBadge>
+                <StatusBadge tone={TONE[chip.tone] ?? "info"}>{chip.label}</StatusBadge>
                 <div className="settings-actions">
                   <Link to={browserProfileRoute(profile.profileId)} className="btn btn-sm">Подключить</Link>
                   <span className="settings-menu-gap" aria-hidden="true" />

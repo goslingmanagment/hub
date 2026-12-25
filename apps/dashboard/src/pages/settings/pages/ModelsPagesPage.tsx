@@ -197,7 +197,7 @@ export function ModelsPagesPage() {
 
   const attention = (page: AssignedPage) => {
     const status = collections.get(page.label);
-    return status?.word?.tone === "broken" || status?.word?.tone === "attention" || status?.action === "login";
+    return status?.word?.tone === "danger" || status?.word?.tone === "warning" || status?.action === "login";
   };
   const platforms = [
     { key: "fansly", title: "Fansly" }, { key: "onlyfans", title: "OnlyFans" }, { key: "telegram", title: "Telegram" },

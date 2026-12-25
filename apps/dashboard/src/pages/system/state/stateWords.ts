@@ -6,28 +6,28 @@
 import type { CopyState, RoutineState, SystemPlace, SystemStateRoutine } from "@agency_hub_core/contracts";
 import { formatAgo, formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import type { StatusTone } from "@agency_hub_core/ui/statusWords";
+import type { Tone } from "@agency_hub_core/ui";
 
 export const PLACE_TITLE: Readonly<Record<SystemPlace, string>> = { server: "Сервер", mac: "Мак", pc: "ПК" };
 export const PLACES: readonly SystemPlace[] = ["server", "mac", "pc"];
 
-export const ROUTINE_WORD: Readonly<Record<RoutineState, { word: string; tone: StatusTone }>> = {
-  silent: { word: "Молчит", tone: "broken" },
-  failing: { word: "Сбои подряд", tone: "broken" },
-  empty_long: { word: "Пустой вход", tone: "broken" },
-  failed_once: { word: "Сбой", tone: "attention" },
-  empty: { word: "Пустой вход", tone: "attention" },
+export const ROUTINE_WORD: Readonly<Record<RoutineState, { word: string; tone: Tone }>> = {
+  silent: { word: "Молчит", tone: "danger" },
+  failing: { word: "Сбои подряд", tone: "danger" },
+  empty_long: { word: "Пустой вход", tone: "danger" },
+  failed_once: { word: "Сбой", tone: "warning" },
+  empty: { word: "Пустой вход", tone: "warning" },
   unchecked: { word: "Не проверено", tone: "off" },
-  outcome_unknown: { word: "Итог не виден", tone: "moving" },
-  pending: { word: "Ещё не запускалась", tone: "moving" },
-  skipped: { word: "Нечего делать", tone: "moving" },
-  ok: { word: "Работает", tone: "good" },
+  outcome_unknown: { word: "Итог не виден", tone: "info" },
+  pending: { word: "Ещё не запускалась", tone: "info" },
+  skipped: { word: "Нечего делать", tone: "info" },
+  ok: { word: "Работает", tone: "success" },
 };
 
-export const COPY_WORD: Readonly<Record<CopyState, { word: string; tone: StatusTone }>> = {
-  stale: { word: "Устарела", tone: "broken" },
+export const COPY_WORD: Readonly<Record<CopyState, { word: string; tone: Tone }>> = {
+  stale: { word: "Устарела", tone: "danger" },
   unchecked: { word: "Не проверено", tone: "off" },
-  fresh: { word: "Свежая", tone: "good" },
+  fresh: { word: "Свежая", tone: "success" },
 };
 
 /** «раз в 15 мин», «раз в час», «раз в сутки», «раз в 22 дня»: the longest gap of its schedule. */

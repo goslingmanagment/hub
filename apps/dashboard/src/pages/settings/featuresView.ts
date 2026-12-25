@@ -72,13 +72,13 @@ export function featureStatus(feature: HubFeature, state: FeatureState): Feature
     case "unavailable":
       return { word: FEATURE_STATUS.notInBuild, note: null };
     case "limited":
-      return { word: { word: state.label, tone: feature.advice === "off" ? "attention" : "moving" }, note: null };
+      return { word: { word: state.label, tone: feature.advice === "off" ? "warning" : "info" }, note: null };
     case "off":
       if (feature.advice === "keep") return { word: FEATURE_STATUS.adviceOn, note: "Сейчас: выключено" };
       return { word: state.label === FEATURE_STATUS.noPages.word ? FEATURE_STATUS.noPages : FEATURE_STATUS.off, note: null };
     case "on":
       if (feature.advice === "off") return { word: FEATURE_STATUS.adviceOff, note: "Сейчас: включено" };
-      if (feature.advice === "diagnostic") return { word: { word: "Завершить проверку", tone: "attention" }, note: "Сейчас: включено" };
+      if (feature.advice === "diagnostic") return { word: { word: "Завершить проверку", tone: "warning" }, note: "Сейчас: включено" };
       return { word: FEATURE_STATUS.on, note: feature.scope ? state.detail.replace(/\.$/, "") : null };
   }
 }
