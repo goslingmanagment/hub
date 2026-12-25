@@ -5,7 +5,7 @@ Hub's look as data, without React or the DOM: one source for every product of th
 | Module | What |
 |---|---|
 | `src/tokens.ts` | Token values: colours in both themes, the type scale, space, radii, controls, shadows, focus, motion, layers; `PRODUCTS`: what Hub and Workboard wear over them. |
-| `src/css.ts` | The values written out: `--ui-*`, the Tailwind theme of both apps, the old console kit's names; `rgbChannels()` for a shadow root. |
+| `src/css.ts` | The values written out: `--ui-*`, the Tailwind theme of both apps; `rgbChannels()` for a shadow root. |
 | `src/format.ts` | Money `$1,234.56` (as Hub has always printed it, a real minus), counts `9 840`, percents `2,5 %`, dates `12 нояб., 06:27`, ranges `28 окт. – 3 нояб.`, durations `5 ч 7 мин`, sizes `1,2 ГБ`, Moscow time and `по Москве` where a reader may be in another zone. |
 | `src/moscow.ts` | Moscow days: today, Monday, ranges, instants. |
 | `src/plural.ts` | Russian plural forms. |
