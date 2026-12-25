@@ -56,7 +56,7 @@ export function TransactionsPreviewPanel({ pageLabel, platform, platformUserId, 
   return (
     <>
       <div className="ui-table-wrap">
-        <table className="ui-table ui-table--top fan-table">
+        <table className="ui-table fan-table">
           <thead>
             <tr>
               <th scope="col">Когда</th>

@@ -48,15 +48,17 @@ export function GonePage() {
     <>
       <PageHeader />
       <div className="wb-content">
-        <Segmented
-          label="Почему ушли"
-          value={reason}
-          onChange={(next) => update({ reason: next === "deleted" ? null : next })}
-          options={[
-            { value: "deleted", label: "Удалили аккаунт", count: deletedCount.data?.total },
-            { value: "hidden", label: "Не видны странице", count: hidden.data?.total },
-          ]}
-        />
+        <div className="fan-filters">
+          <Segmented
+            label="Почему ушли"
+            value={reason}
+            onChange={(next) => update({ reason: next === "deleted" ? null : next })}
+            options={[
+              { value: "deleted", label: "Удалили аккаунт", count: deletedCount.data?.total },
+              { value: "hidden", label: "Не видны странице", count: hidden.data?.total },
+            ]}
+          />
+        </div>
         {reason === "deleted"
           ? <DeletedList pageLabel={pageLabel} offset={offset} query={deleted} onOffset={onOffset} />
           : <HiddenList pageLabel={pageLabel} platform={platform} offset={offset} query={hidden} onOffset={onOffset} />}
@@ -80,7 +82,7 @@ function DeletedList({ pageLabel, offset, query, onOffset }: {
           {accountsWord(total)}. Даты показывают, когда Hub заметил удаление, а не точное время. Операции этих фанов остаются в истории.
         </p>
         {/* «Операции» is Hub's, the owner's: on the console's name, signed in on the way. */}
-        {isOwner && <a className="ui-link fan-aside" href={hubEntryHref(window.location.origin, `/money/transactions?${new URLSearchParams({ page: pageLabel })}`)}>Все операции страницы</a>}
+        {isOwner && <a className="ui-link" href={hubEntryHref(window.location.origin, `/money/transactions?${new URLSearchParams({ page: pageLabel })}`)}>Все операции страницы</a>}
       </div>
       <ListTable label="Удалили аккаунт" refreshing={query.isPlaceholderData} offset={offset} total={total} onOffset={onOffset}>
         <thead>

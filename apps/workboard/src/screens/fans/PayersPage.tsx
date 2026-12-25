@@ -161,12 +161,15 @@ export function PayersPage() {
         >
           {FILTERS.map((item) => <option key={item.value} value={item.value}>{item.value === "all" ? "Все фаны" : item.label}</option>)}
         </Select>
-        <Checkbox
-          checked={awaiting}
-          disabled={!pageLabel}
-          onChange={(checked) => update({ awaiting: checked ? "1" : null, fan: null, show: null })}
-          label={pageLabel ? "Ждут ответа" : <>Ждут ответа <span className="ui-muted">только на одной странице</span></>}
-        />
+        <div className="fan-dotted">
+          <Checkbox
+            checked={awaiting}
+            disabled={!pageLabel}
+            onChange={(checked) => update({ awaiting: checked ? "1" : null, fan: null, show: null })}
+            label="Ждут ответа"
+          />
+          {!pageLabel && <span className="fan-sub">только на одной странице</span>}
+        </div>
       </div>
       <SearchInput value={query} onChange={(value) => update({ q: value || null, fan: null, show: null })} placeholder="Найти фана" />
     </div>

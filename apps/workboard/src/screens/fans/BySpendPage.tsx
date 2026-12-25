@@ -38,7 +38,7 @@ export function BySpendPage() {
           ) : (
             <Section title={`${periodColumn(key)}, до комиссии`} actions={data && <span className="fan-sub">{formatCount(data.totalEntries)} {ruPlural(data.totalEntries, "фан", "фана", "фанов")}</span>}>
               <div className="ui-table-wrap">
-                <table className={cx("ui-table", lists.isFetching && "ui-table--refreshing")}>
+                <table className={cx("ui-table whitespace-nowrap", lists.isFetching && "ui-table--refreshing")}>
                   <thead>
                     <tr>
                       <th scope="col">Сумма</th>

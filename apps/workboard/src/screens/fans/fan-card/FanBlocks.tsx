@@ -209,9 +209,9 @@ export function FanDossier({ pageLabel, platformUserId }: { pageLabel: string; p
   const shownQuery = viewingOld ? chosen : latest;
 
   return (
-    <Card>
+    <Card padding="none">
       <Disclosure
-        size="md"
+        className="fan-dossier-fold"
         lazy
         summary="Досье (ИИ)"
         hint={latestProfile ? `Версия ${latestProfile.version} · ${formatDateTime(latestProfile.createdAt, { yearUnlessCurrent: true })}` : latest.isLoading ? undefined : "нет"}
@@ -281,7 +281,7 @@ export function FanOperations({ pageLabel, platformUserId, offset, onOffset }: {
           query.isError ? <ErrorState compact onRetry={query.refetch} /> : <TableSkeleton rows={5} columns={5} />
         ) : (
           <div className="ui-table-wrap">
-            <table className={cx("ui-table ui-table--dense fan-table", query.isPlaceholderData && "ui-table--refreshing")}>
+            <table className={cx("ui-table fan-table", query.isPlaceholderData && "ui-table--refreshing")}>
               <thead>
                 <tr>
                   <th scope="col">Когда</th>

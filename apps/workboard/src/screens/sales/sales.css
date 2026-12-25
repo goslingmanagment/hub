@@ -452,6 +452,22 @@
     }
   }
 
+  /* Two lines in most cells: every cell of a row starts on the first one. */
+  .wb-main .ui-table.mass-table td {
+    height: auto;
+    padding-block: 12px;
+    vertical-align: top;
+  }
+
+  /* Only a message's text takes more lines: a wide table scrolls. */
+  .mass-table {
+    white-space: nowrap;
+  }
+
+  .mass-table :is(.mass-words, .mass-auto) {
+    white-space: normal;
+  }
+
   .mass-words {
     width: 30%;
     min-width: 180px;
@@ -474,6 +490,7 @@
   }
 
   .mass-auto {
+    min-width: 240px;
     max-width: 560px;
   }
 }

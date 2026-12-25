@@ -119,8 +119,10 @@
     min-width: 0;
   }
 
-  /* Two lines in a cell: every cell starts on the first one. */
+  /* One, two or three lines in a cell: every cell of a row starts on the first one. */
   .wb-main .ui-table.fan-table td {
+    height: auto;
+    padding-block: 12px;
     vertical-align: top;
   }
 
@@ -157,8 +159,9 @@
     -webkit-box-orient: vertical;
   }
 
-  .fan-table .fan-menu {
+  .wb-main .ui-table.fan-table .fan-menu {
     padding-block: 8px;
+    vertical-align: middle;
     text-align: right;
   }
 
@@ -219,8 +222,13 @@
       width: 100%;
     }
 
-    .fan-table td {
+    .fan-table :is(th, td) {
+      padding-inline: 8px;
       white-space: nowrap;
+    }
+
+    .fan-table :is(th, td):first-child {
+      padding-left: 16px;
     }
 
     .fan-dm {
@@ -234,6 +242,7 @@
 
     .fan-period {
       flex-wrap: wrap;
+      height: auto;
     }
 
     .fan-period:has(> :nth-child(6):last-child) {
@@ -279,7 +288,7 @@
 
   /* The second line of «who this is» stands by the first, the header's. */
   .fan-facts {
-    margin-top: -12px;
+    margin-top: calc(8px - var(--wb-gap));
     font-size: var(--ui-fs-15);
     line-height: var(--ui-lh-15);
   }
@@ -322,9 +331,6 @@
   }
 
   @media (max-width: 767px) {
-    .fan-kinds :is(th, td) {
-      padding-inline: 8px;
-    }
     .fan-kinds td:first-child {
       white-space: normal;
     }
@@ -420,6 +426,26 @@
     color: var(--ui-text-2);
     font-size: var(--ui-fs-14);
     line-height: var(--ui-lh-14);
+  }
+
+  /* A folded card: its line is the card's title. */
+  .fan-dossier-fold {
+    padding: 12px 24px;
+  }
+
+  .fan-dossier-fold[open] {
+    padding-bottom: 24px;
+  }
+
+  .fan-dossier-fold > summary {
+    color: var(--ui-text);
+    font-size: var(--ui-fs-16);
+    line-height: var(--ui-lh-16);
+    font-weight: 600;
+  }
+
+  .fan-dossier-fold > summary .ui-disclosure__hint {
+    font-size: var(--ui-fs-14);
   }
 
   .fan-dossier {
@@ -558,6 +584,23 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  /* Five columns in a panel's width: a date and a kind stay on one line. */
+  .fan-panel .ui-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .fan-panel .ui-table :is(th, td):first-child {
+    padding-left: 12px;
+  }
+
+  .fan-panel .ui-table :is(th, td):last-child {
+    padding-right: 12px;
+  }
+
+  .fan-panel .ui-table td {
+    white-space: nowrap;
   }
 
   .fan-trend {

@@ -79,7 +79,7 @@ function Automations({ items }: { items: PageMassMessagesResponse["automations"]
     <Section title="Автосообщения" description="Что страница пишет сама: на подписку, фоллов, продление, чаевые.">
       {!items ? <TableSkeleton rows={3} columns={4} /> : active.length === 0 ? <p className="sales-sub">Автосообщений нет.</p> : (
         <div className="ui-table-wrap">
-          <table className="ui-table ui-table--top mass-table">
+          <table className="ui-table mass-table">
             <thead><tr><th scope="col">Когда</th><th scope="col">Задержка</th><th scope="col">Пауза</th><th scope="col">Текст</th></tr></thead>
             <tbody>
               {active.map((item) => (
@@ -128,7 +128,7 @@ function MassMessagesPage({ page }: { page: string }) {
           </div>
           <Section title="Массовые рассылки" actions={<Segmented label="Список" value={list} onChange={(next) => update({ list: next === "all" ? null : next })} options={LISTS} />}>
             <div className="ui-table-wrap">
-              <table className={cx("ui-table ui-table--top mass-table", query.isFetching && "ui-table--refreshing")}>
+              <table className={cx("ui-table mass-table", query.isFetching && "ui-table--refreshing")}>
                 <thead>
                   <tr>
                     <th scope="col">Дата</th>
