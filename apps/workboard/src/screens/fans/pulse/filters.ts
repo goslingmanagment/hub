@@ -108,12 +108,12 @@ const changes = [
 const oldChat = (r: Row) => r.contact?.stage === "backlog";
 const shift = (now: number) => [
   ["Все", () => true],
+  ["Киты", whale],
   ["Важные", (r: Row) => r.needsAttention],
   ["Давние 90+ д", oldChat, "Срок проверки наступил. Фан не писал и не платил 90 дней или дольше. Сверьте переписку перед контактом."],
   ["Пауза 5–6 д", (r: Row) => r.contact?.stage === "watch"],
   ["Пауза 7+ д", (r: Row) => r.contact?.stage === "priority"],
   ["Без ответа", (r: Row) => r.reason === "missedReply"],
-  ["Киты", whale],
   ["Срок прошёл 30+ д назад", (r: Row) => !!r.nextCheck && Date.parse(r.nextCheck) <= now - 30 * 86_400_000],
 ] as const;
 const taskConflict = (r: Row, now: number) => ["conflict", "ended"].includes(pulseTaskState(r.queue?.timing, now));

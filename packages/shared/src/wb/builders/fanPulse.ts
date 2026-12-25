@@ -42,7 +42,7 @@ export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbP
       const access = pulseAccessAt(fan.access, seenAt, at);
       return {
         ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
-        rank: legacy ? null : place, seenAt, access, priority: pulsePriority({ score, ...fan, contact, access }, seenAt, at),
+        rank: legacy ? null : place, seenAt, access, priority: pulsePriority({ score, ...fan, contact, otherContact, access }, seenAt, at),
       };
     });
   };

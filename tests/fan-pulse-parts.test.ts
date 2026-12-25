@@ -31,6 +31,38 @@ describe("the walk of a queue", () => {
     expect(pulseWalk(app, page, { ...viewer, related: [20, 10] }, { queue: "all", cursor })).toMatchObject({ queue: "all", limit: 50, from: position });
   });
 
+  it("leads with silent whales by last inbound time, then reactivation, without promoting recent outreach or missing history", () => {
+    const ago = (ms: number) => new Date(now - ms).toISOString();
+    const whale = SPENDER_TIERS[0].fromMills;
+    const fan = (member: number, patch: Partial<FanPulseRow>) => {
+      const row = {
+        member, grossMills: whale, shift: true, account: "seen", needsAttention: false, reconnect: false, hasChat: true,
+        lane: "check", reason: "fundraiser", lastIn: ago(5 * DAY), lastOut: ago(5 * DAY), nextCheck: ago(0),
+        metrics: { pendingSince: null, usualReplyMinutes: 10, spend30Mills: 0 }, ...patch,
+      } as FanPulseRow;
+      return { ...row, priority: pulsePriority({ ...row, score: 0 }, null, now) };
+    };
+    const oldest = fan(1, { lastIn: ago(30 * DAY), lastOut: ago(8 * DAY) });
+    const bigger = fan(2, { lastIn: ago(12 * DAY), lastOut: ago(13 * DAY), grossMills: whale * 2 });
+    const fifthDay = fan(3, {});
+    const returnChat = fan(4, { lane: "return", reason: "topic", reconnect: true, grossMills: whale - 1, lastIn: ago(14 * DAY) });
+    const live = fan(5, { lane: "answer", reason: "newTurn", lastIn: ago(60_000), nextCheck: null, grossMills: whale * 3 });
+    const recentlyContacted = fan(6, { lastIn: ago(40 * DAY), otherContact: { at: ago(HOUR), author: null, pageLabel: "other" } });
+    const rows = [live, recentlyContacted, returnChat, fifthDay, bigger, oldest];
+    expect(collections(rows, ago(0)).shift.rows.map(r => r.member)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(pulsePriorityGroup(fifthDay, now)).toBe("quietWhales");
+    for (const patch of [
+      { lastIn: null }, { lastIn: ago(5 * DAY - 1) }, { lastOut: ago(5 * DAY - 1) }, { nextCheck: ago(-1) },
+      { shift: false }, { hasChat: false }, { reason: "history" }, { historyPaused: true }, { grossMills: whale - 1 },
+      { lane: "answer", reason: "waiting", lastIn: ago(6 * DAY) },
+    ] as const) expect(pulsePriorityGroup({ ...oldest, ...patch }, now)).not.toBe("quietWhales");
+    const first = pulseSlice(rows, { queue: "shift", now, limit: 1 });
+    expect(first.rows).toEqual([oldest]);
+    expect(oldest).toMatchObject({ lane: "check", reason: "fundraiser", reconnect: false });
+    const { after } = pulsePosition(oldest, now);
+    expect(pulseSlice(rows, { queue: "shift", now, limit: 5, after }).rows).toEqual([bigger, fifthDay, returnChat, live, recentlyContacted]);
+  });
+
   it("keeps live turns ahead of old questions and walks identical sections across spend ties", () => {
     const ago = (ms: number) => new Date(now - ms).toISOString();
     const whale = SPENDER_TIERS[0].fromMills;
