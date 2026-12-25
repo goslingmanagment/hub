@@ -1042,7 +1042,7 @@ export function MoneyStrip({ stats, compare, open = false, pageLabel, periodKey,
           )}
           <div className="stat-meta stats-check-line">
             {check.hub.data ? (
-              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact retry={check.hub.refetch} /></Link>
+              <Link to={operations} className="stats-quiet-link"><CheckWord check={check.check} compact /></Link>
             ) : (
               <CheckWord check={check.check} compact retry={check.hub.refetch} />
             )}

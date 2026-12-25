@@ -101,7 +101,12 @@ export function AiCostsPage() {
         </div>
       )}
       <div className="help-row">
-      {data && <AiDetails data={data} usage={usage.data} />}
+      {/* Stays mounted while a period loads: opened once, it stays open from period to period. */}
+      {(data || spend.isPending) && (
+        <Disclosure label="Подробнее" lazy className="ai-details">
+          {data ? <AiDetails data={data} usage={usage.data} /> : <TableSkeleton rows={4} columns={7} />}
+        </Disclosure>
+      )}
       <Disclosure>
         <p>
           Цена каждого вызова — расчёт Hub по токенам и прайсу Anthropic, включая ошибки и отмены: Anthropic берёт деньги и

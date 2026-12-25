@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { AdminAiSpendResponse, AdminChatterUsageResponse, AiSpendRow } from "@agency_hub_core/contracts";
-import { Disclosure } from "@/components/ui/Disclosure";
 import { formatAiUnitPrice, formatAiUsd, formatCount, formatDateTime } from "@/lib/format";
 import { CONFIG_COPY_RU } from "@/pages/settings/configCopyRu";
 import { modelWord } from "@/pages/settings/ai/tuningView";
@@ -97,12 +96,12 @@ function settingValue(value: unknown): string {
   return text.length > 60 ? `${text.slice(0, 57)}…` : text;
 }
 
-/** «Подробнее»: everything the owner rarely needs, folded, without cards in cards. */
+/** The body of «Подробнее»: everything the owner rarely needs, without cards in cards. */
 export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsageResponse | undefined }) {
   const total = data.total.costMicroUsd;
   const parts = data.total.parts;
   return (
-    <Disclosure label="Подробнее" lazy className="ai-details">
+    <>
       <DetailSection title="Из чего складывается цена" note={`вход без кэша ${sharePct(parts.inputMicroUsd, total)}, выход и рассуждения ${sharePct(parts.outputMicroUsd, total)}`}>
         <div className="table-wrap">
           <table className="data-table hub-records data-table-dense" aria-label="Из чего складывается цена">
@@ -260,6 +259,6 @@ export function AiDetails({ data, usage }: { data: Spend; usage: AdminChatterUsa
           </div>
         </DetailSection>
       )}
-    </Disclosure>
+    </>
   );
 }
