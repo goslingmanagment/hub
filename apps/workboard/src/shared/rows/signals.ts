@@ -23,6 +23,12 @@ interface Signal {
   every?: number;
 }
 
+/** «Разбор»: the address names the shift's start to the minute. */
+const ofShift: Signal["same"] = (row, [user, at]) => {
+  const [of, started] = row.split(":");
+  return of === String(user) && Math.abs(Date.parse(String(at)) - Number(started)) < MINUTE;
+};
+
 /**
  * A read that is not here is of what no row knows (notes, settings, «Обучение», the ledger's calculation of a payout: its
  * answer must not change under the person who copies it) and is asked for when it is opened.
@@ -41,14 +47,9 @@ export const SIGNALS: readonly Signal[] = [
   { read: ["my-shifts", "money"], of: ["report", "ledgerPay"], every: MINUTE },
   { read: ["shift-reports"], of: ["sales", "shifts", "report"], every: 30 * SECOND },
   { read: ["report"], of: ["sales", "shifts", "report", "sourceHealth", "ledgerPay", "ledgerReport"] },
-  // «Разбор»: the address names the shift's start to the minute
-  {
-    read: ["review", "shift"], of: ["shift"], every: MINUTE,
-    same: (row, [user, at]) => {
-      const [of, started] = row.split(":");
-      return of === String(user) && Math.abs(Date.parse(String(at)) - Number(started)) < MINUTE;
-    },
-  },
+  // «Разбор»
+  { read: ["review", "shift"], of: ["shift"], every: MINUTE, same: ofShift },
+  { read: ["review", "summary"], of: ["shift"], every: MINUTE, same: ofShift },
   { read: ["review", "report"], of: ["sales", "report"] },
   { read: ["review", "own-report"], of: ["sales", "report"] },
   // «Команда»
@@ -56,6 +57,10 @@ export const SIGNALS: readonly Signal[] = [
   { read: ["people", "summary"], of: ["sales", "shifts", "report", "people"], every: MINUTE },
   { read: ["people", "person-shifts"], of: ["sales", "shifts", "report", "people"], every: MINUTE },
   { read: ["people", "stats"], of: ["sales"], every: 2 * MINUTE },
+  { read: ["people", "terms-hub-from"], of: ["ledgerPay"], every: MINUTE },
+  // «Деньги»
+  { read: ["payouts", "ledger"], of: ["ledgerPay"], every: MINUTE },
+  { read: ["payouts", "reports"], of: ["ledgerReport"], every: MINUTE },
   // «Продажи», «Общаки», «Ждут вас», «Кастомы»
   { read: ["sales"], of: ["sales"], every: 3 * MINUTE },
   { read: ["sales", "list"], of: ["sales"] },

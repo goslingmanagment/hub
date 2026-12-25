@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { kernel } from "@/screens/fans/sdk";
+import { kernel } from "@/shared/hub";
 import { ruPlural } from "@agency_hub_core/ui/plural";
 
 const PAGE = 200;

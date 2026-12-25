@@ -10,8 +10,8 @@ import { salesCount } from "./model";
 /**
  * The owner's word on a counted report whose shift is gone (dropped, or merged into a shift with its own report): it is
  * never made to count nothing by itself. «Оставить отчёт в силе» (refused while a merge counts the same sales in both
- * reports) or «Отменить отчёт» (refused on a paid day; asked once more, it moves money). Loaded behind the lead boundary
- * (Header.tsx, `leadOnly`): only the owner's full session reads `gone.canDecide`.
+ * reports) or «Отменить отчёт» (refused on a paid day; asked once more, it moves money). Its code comes only
+ * with `gone.canDecide` (Header.tsx): the owner's full session alone reads it.
  */
 export default function GoneDecisionBar({ shiftId, gone }: { shiftId: number; gone: ShiftReportGone }) {
   const kernel = useContext(BoardKernel);

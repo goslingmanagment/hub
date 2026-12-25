@@ -5,29 +5,17 @@
  * Hart» (shell.ts). «Сейчас» of the shift going on (the kind `shiftLive`): who waits now, by default; `shift-live-empty` —
  * nobody; `shift-live-stale` — a page whose data is late.
  */
-import {
-  DEFAULT_HOME_PREFERENCES, workboardHomeViewSchema, type KernelOperationResponse, type WorkboardHomeView,
-} from "@agency_hub_core/contracts";
+import { DEFAULT_HOME_PREFERENCES, workboardHomeViewSchema, type WorkboardHomeView } from "@agency_hub_core/contracts";
 import { accountShiftJournalBuilder } from "@agency_hub_core/shared";
 
-import { demoError, isDemoReply, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
+import { demoError, queryNumber, queryString, type DemoHandlers, type DemoRequest } from "../core.ts";
 import { demoUserByRole } from "../world.ts";
-import { accountHandlers } from "./account.ts";
 import { builtOf } from "./workboard-rows.ts";
 
 const journalAsked = (request: DemoRequest) => {
   const until = queryString(request, "until");
   return { days: queryNumber(request, "days", 7), ...(until === undefined ? {} : { until }) };
 };
-
-/** `accountShifts`: the journal with the statistics' comparisons beside it. */
-function accountShifts(request: DemoRequest): KernelOperationResponse<"accountShifts"> {
-  const { weeklyGuide: _guide, stats, ...journal } = builtOf(accountShiftJournalBuilder, request, journalAsked(request))!;
-  const { days, until } = journalAsked(request);
-  const own = accountHandlers.accountChatterStats!({ ...request, query: { days: String(days), ...(until ? { until } : {}) } });
-  if (isDemoReply(own)) throw new Error("demo: accountChatterStats refused the window");
-  return { ...journal, stats: { ...stats, ppv: own.ppv, replies: own.replies } };
-}
 
 const homes = new Map<number, WorkboardHomeView>();
 function homeOf(role: DemoRequest["role"]): WorkboardHomeView {
@@ -46,7 +34,6 @@ export const todayHandlers: DemoHandlers = {
     homes.set(current.userId, saved);
     return saved;
   },
-  accountShifts,
   accountShiftJournal: (request) => builtOf(accountShiftJournalBuilder, request, journalAsked(request)) ?? demoError(503, "Service Unavailable", "The demo keeps no day so far back"),
   // The demo has one personal home per role.
   workboardPreviewChatters: () => {

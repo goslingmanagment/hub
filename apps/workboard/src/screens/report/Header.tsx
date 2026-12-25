@@ -1,16 +1,15 @@
 import { Link, useSearchParams, type LinkProps } from "react-router";
 import type { ShiftReportGone, ShiftThresholdLeft } from "@agency_hub_core/contracts";
-import { leadOnly } from "@/shared/leadOnly";
-import { PartPlace } from "@/shared/part";
+import { part, PartPlace } from "@/shared/part";
 import { Ico } from "./icons";
 import { plural, stepsOf, titleOf, whenOf } from "./model";
 import type { BoardApi } from "./useBoard";
 
 /**
  * The owner's «Оставить отчёт в силе» / «Отменить отчёт» on a gone shift's report: only the owner's full session decides
- * (`gone.canDecide`), so it loads behind the lead boundary and never runs in the extension's frame.
+ * (`gone.canDecide`), so its code comes to that session alone and never runs in the extension's frame.
  */
-const GoneDecisionBar = leadOnly(() => import("./GoneDecisionBar"));
+const GoneDecisionBar = part(() => import("./GoneDecisionBar"));
 
 /**
  * The board's head: «Отчёт смены», the shift's date and hours, the quiet steps «Черновик · Проверка · Подтвердите ·

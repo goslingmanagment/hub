@@ -2,7 +2,8 @@ import { Link, Navigate, useLocation, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { NoAnswerPanel, StatusPanel } from "@agency_hub_core/ui/console/StatusPanel";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
-import { kernel, KernelApiError } from "./sdk.js";
+import { KernelApiError } from "@agency_hub_core/ui/hubClient";
+import { kernel } from "@/shared/hub";
 import { ScreenFallback } from "./frame.js";
 
 /**

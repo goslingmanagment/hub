@@ -8,7 +8,7 @@ import { nightSwapWords } from "@agency_hub_core/ui/people/words";
 import { kernel } from "@/shared/hub";
 import { useMe } from "@/shared/useMe";
 import { usePages } from "@/shared/usePages";
-import { useTeamPeople } from "../team/teamPeople";
+import { useTeamPeople } from "@/shared/people";
 import { useTeamQuestion, useTeamQuestions } from "./myQuestions";
 
 /**

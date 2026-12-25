@@ -6,10 +6,9 @@ import { Button, Card, Delta, Disclosure, Duration, EmptyState, ErrorState, Mark
 import { formatDay, formatDuration } from "@agency_hub_core/ui/format";
 import { whenWords } from "@agency_hub_core/ui/people/when";
 import { capitalized, periodWords, PERSON_ROLE_WORD, statusOf, versusTitle } from "@agency_hub_core/ui/people/words";
-import { leadOnly } from "@/shared/leadOnly";
 import { hubHref, personCodePath, useBackState, useRowBackState } from "@/shared/links";
 import { formatAiUnedited, formatReplyMedian, METRICS, PACE_LABEL, PERIOD_PACE_HINT, PER_SHIFT_HINT, shiftPace } from "@/shared/metrics";
-import { PartPlace } from "@/shared/part";
+import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { TeamTabs } from "./TeamTabs";
 import { usePageFilter } from "@/shared/usePageFilter";
@@ -23,7 +22,7 @@ import { usePeopleList, type PeopleList, type PersonNumbers } from "./data.js";
 import { lastSeenOf, liveLogins, onPagesOf, slotSummary, useTeamPeople, type RegistryPerson } from "./registry.js";
 import "./people.css";
 
-const WeeklyGuides = leadOnly(() => import("./WeeklyGuides.js"));
+const WeeklyGuides = part(() => import("./WeeklyGuides.js"));
 
 function GuideDisclosure() {
   const [open, setOpen] = useState(false);

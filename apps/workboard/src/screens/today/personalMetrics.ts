@@ -69,8 +69,6 @@ export function asPeriod(stats: Stats, answer: AccountShiftNumbersResponse | und
   return { values: values(totals.salesNetMills, totals.sales, totals.perHourMills, answer?.period), daily };
 }
 
-export type Period = ReturnType<typeof asPeriod>;
-
 /** Percentage points for a share, relative changes for the other readings. Zero is never a denominator. */
 export function movement(id: Metric, now: number | null, before: number | null) {
   const metric: Definition = metrics[id];

@@ -771,7 +771,6 @@ export const wbCustomsHandlers: DemoHandlers = {
   },
   customFindingsList: (request) => ({ findings: openFindings(request), dismissedByAgent: agentDismissed(request), serverNow: request.now.toISOString() }),
   customFindingAct: (request) => actOnFinding(request, request.body as CustomFindingActionBody),
-  customOrderChanges: (request) => ({ changes: selfChanges(request), serverNow: request.now.toISOString() }),
   customOrder: (request) => {
     const order = findOrder(request);
     return order ? detail(request, order) : demoError(404, "Not Found", "Заказ не найден");

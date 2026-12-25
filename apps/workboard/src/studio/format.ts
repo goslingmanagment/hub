@@ -45,8 +45,6 @@ const days = {
 };
 export const day = (t: string | number, weekday = false, long = false) =>
   said(weekday ? (long ? days.weekdayLong : days.weekdayShort) : long ? days.long : days.short, t).replace(/\.$/, "");
-const fullDays = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow" });
-export const fullDay = (d: string) => said(fullDays, d).replace(/^./, (x) => x.toUpperCase());
 export const span = (from: string, to: string) =>
   from === to
     ? day(from)
@@ -55,10 +53,6 @@ export const span = (from: string, to: string) =>
       : day(from) + " – " + day(to);
 export const duration = (a: string | number, b: string | number) =>
   Math.max(0, Math.round((+new Date(b) - +new Date(a)) / 60000));
-export const age = (a: string, b: string) => {
-  const n = duration(a, b);
-  return n < 1 ? "только что" : n < 60 ? n + " мин" : n < 1440 ? Math.floor(n / 60) + " ч" : Math.floor(n / 1440) + " дн.";
-};
 export const ratio = (n: number, d: number) => (d ? (n * 100) / d : null);
 export const percent = (n: number, d: number, prec = 1) => (!d ? "—" : pct((n * 100) / d, prec));
 /** Keep the team and personal guides in sync. Rounding must never award an unfinished goal. */

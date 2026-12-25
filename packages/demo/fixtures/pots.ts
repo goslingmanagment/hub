@@ -8,11 +8,10 @@ import type {
   PotUpdateBody,
 } from "@agency_hub_core/contracts";
 
-import { accountPotsBuilder, millsFromDollars, millsFromInteger, millsToNumber } from "@agency_hub_core/shared";
+import { millsFromDollars, millsFromInteger, millsToNumber } from "@agency_hub_core/shared";
 
-import { demoError, queryString, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
+import { demoError, type DemoHandlers } from "../core.ts";
 import { DEMO_DATA_PAGES, DEMO_MODELS, DEMO_USERS } from "../world.ts";
-import { builtOf } from "./workboard-rows.ts";
 
 /**
  * Workboard pots (0443, H11) in the demo, kept in memory until restart.
@@ -274,9 +273,6 @@ function computeDemoLines(baseMills: number, formula: PotFormula, participants: 
   }));
 }
 
-const DAY_MS = 86_400_000;
-const BUSINESS_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 /** The demo person's own lines of the page pots of their first two pages, by days back from today; the second has a share still to come. */
 export const DEMO_OWN_SHARES = [
   {
@@ -298,17 +294,7 @@ export const DEMO_OWN_SHARES = [
   },
 ];
 
-function accountPots(request: DemoRequest): KernelOperationResponse<"accountPots"> | DemoReply {
-  const from = queryString(request, "from") ?? "";
-  const to = queryString(request, "to") ?? "";
-  if (!BUSINESS_DATE.test(from) || !BUSINESS_DATE.test(to) || to < from) return demoError(400, "Bad Request", "from и to — даты YYYY-MM-DD.");
-  if ((Date.parse(to) - Date.parse(from)) / DAY_MS + 1 > 61) return demoError(400, "Bad Request", "At most 61 days");
-  return builtOf(accountPotsBuilder, request, { from, to })!;
-}
-
 export const potsHandlers: DemoHandlers = {
-  accountPots,
-
   potsList: ({ now }): KernelOperationResponse<"potsList"> => ({
     potsFrom: "2026-12-01",
     pots: demoPots.map(summarizePot),

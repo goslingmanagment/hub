@@ -4,12 +4,12 @@ import { Button, EmptyState, ErrorState, LinkButton, Notice, Skeleton } from "@a
 import { formatDay, formatDayRange } from "@agency_hub_core/ui/format";
 import { addDays, daysInRange } from "@agency_hub_core/ui/moscow";
 import { currentWeek, stepWeek, withPeriod } from "@agency_hub_core/ui/period";
+import { liveLogins, personOfLogin } from "@agency_hub_core/ui/people/registry";
 import { periodWords } from "@agency_hub_core/ui/people/words";
 import { useSectionPath } from "@/shared/links";
-import { usePeopleIndex } from "@/shared/people";
+import { usePeopleIndex, useTeamPeople } from "@/shared/people";
 import { useWorkboardNav } from "@/shared/nav";
 import { placeNotes } from "@/shared/reportNotes";
-import { liveLogins, personOfLogin, useTeamPeople } from "@/screens/team/teamPeople";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { ShiftsTabs } from "@/shared/ShiftsTabs";
 import { part, PartPlace } from "@/shared/part";

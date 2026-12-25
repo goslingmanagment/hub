@@ -93,20 +93,6 @@ export function Tabs<T extends string>({
     </div>
   );
 }
-export function PageTitle({ title, sub, extra }: { title: string; sub?: ReactNode; extra?: ReactNode }) {
-  return (
-    <div className="intro">
-      <div>
-        <h1>{title}</h1>
-        {sub && <div className="status">{sub}</div>}
-      </div>
-      {extra && <div className="actions">{extra}</div>}
-    </div>
-  );
-}
-
-/** Each journal entry remembers its own display options in browser history. No notes or content. */
-
 export function Empty({ title, text }: { title: string; text?: string }) {
   return (
     <div className="empty">

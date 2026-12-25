@@ -1,8 +1,7 @@
 /**
  * A chatter's working life in the demo agency: their shifts and visits in the
  * extension, the sales on their pages during them, and their marks in the
- * shift report. One model, so the cabinet's «Статистика», «Отчёт смены» and
- * «Мои AI-траты» tell the same story about the same days.
+ * shift report. One model, so the reports and «Мои AI-траты» tell the same story about the same days.
  *
  * Today's shift began a little over three hours before the request (on the
  * hour), so it is always going on and the cabinet shows its live state; every
@@ -67,8 +66,6 @@ export interface DemoSale {
   fanName: string | null;
   /** Another chatter's shift holds it too and neither wrote to the fan. */
   overlap: boolean;
-  /** A PPV's price bucket (`upTo10`…), else null. */
-  priceBucket: string | null;
   ppvSender: string | null;
   ppvWithoutAuthor: boolean;
   writers: { username: string; messages: number }[];
@@ -94,7 +91,6 @@ export interface DemoShift {
   messages: number;
   ppvSent: number;
   fansWritten: number;
-  fansPaid: number;
   together: string[];
   sales: DemoSale[];
   confirmedAt: number | null;
@@ -122,14 +118,6 @@ const SUBSCRIPTION_PRICES = [9.99, 9.99, 14.99, 24.99] as const;
 const POST_PRICES = [5, 8, 10, 12, 15, 20] as const;
 /** The platform's cut: the creator keeps 80 %. */
 const NET_SHARE = 0.8;
-
-export function priceBucket(gross: number): string {
-  if (gross < 10) return "upTo10";
-  if (gross < 25) return "10to25";
-  if (gross < 50) return "25to50";
-  if (gross < 100) return "50to100";
-  return "over100";
-}
 
 const REPORT_KIND: Record<ChatterSaleKind, string> = {
   ppv: "message_purchase",
@@ -220,7 +208,6 @@ function salesOf({ random, seed, me, label, from, to, target }: SaleInput): Demo
       fan,
       fanName: random() < 0.04 ? null : fan.displayName,
       overlap,
-      priceBucket: kind === "ppv" ? priceBucket(gross) : null,
       ppvSender,
       ppvWithoutAuthor: kind === "ppv" && ppvSender === null,
       writers,
@@ -293,7 +280,6 @@ function buildShift(me: DemoUser, seed: string, start: number, end: number, ongo
     messages,
     ppvSent,
     fansWritten,
-    fansPaid,
     together,
     sales,
     confirmedAt: null,
@@ -364,17 +350,6 @@ function settle(shifts: DemoShift[], me: DemoUser, now: number): void {
   }
 }
 
-/** What the marks claim for the caller: «моё» whole (or their own amount), «делим» half. */
-export function creditedMills(sales: readonly DemoSale[]): number {
-  return sales.reduce((sum, sale) => {
-    const mark = sale.myMark;
-    if (mark === null) return sum;
-    if (mark.mark === "mine") return sum + (mark.amountMills ?? sale.netMills);
-    if (mark.mark === "share") return sum + Math.floor(sale.netMills / 2);
-    return sum;
-  }, 0);
-}
-
 /** The same sales seen from a colleague's shift: shared with the caller, waiting for their answer. */
 function sharedWithMeOf(me: DemoUser, anchor: number): DemoSale[] {
   const label = me.pages.find((item) => colleaguesOn(item, me).length > 0);
@@ -398,7 +373,6 @@ function sharedWithMeOf(me: DemoUser, anchor: number): DemoSale[] {
       fan,
       fanName: fan.displayName,
       overlap: false,
-      priceBucket: kind === "ppv" ? priceBucket(gross) : null,
       ppvSender: kind === "ppv" ? colleague.username : null,
       ppvWithoutAuthor: false,
       writers: [

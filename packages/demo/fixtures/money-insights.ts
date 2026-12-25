@@ -1,13 +1,12 @@
 /**
- * «Аналитика»: the WP-S1 insights routes of a Fansly page — traffic by
- * source, media, tags, comments, the revenue mix and the coverage panel that
- * says how much of all that Hub holds. Built on the same statistics as
- * «Статистика» and the same ledger as Overview.
+ * «Аналитика»: the WP-S1 insights routes of a Fansly page — the revenue mix
+ * and the coverage panel that says how much Hub holds of the page. Built on
+ * the same statistics as «Статистика» and the same ledger as Overview.
  */
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { between, demoError, hashString, intBetween, isoDay, queryNumber, queryString, rng, type DemoHandlers, type DemoReply, type DemoRequest } from "../core.ts";
 import type { DemoPage } from "../world.ts";
-import { TAGS, demoMedia, reachOf } from "./money-creator-stats.ts";
+import { demoMedia, reachOf } from "./money-creator-stats.ts";
 import { DAY_MS, ledgerDay, ownerOnly, pageOr404, startOfDayMs, type LedgerType } from "./money-ledger.ts";
 
 type CoverageRow = KernelOperationResponse<"statsCoverage">["planes"][number];
@@ -18,17 +17,6 @@ function ownerPage(request: DemoRequest): DemoPage | DemoReply {
 
 function isReply(value: unknown): value is DemoReply {
   return typeof value === "object" && value !== null && (value as { demoReply?: unknown }).demoReply === true;
-}
-
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
-
-function instantWindow(request: DemoRequest): { from: string; to: string; fromMs: number; toMs: number } | DemoReply {
-  const from = queryString(request, "from");
-  const to = queryString(request, "to");
-  if (!from || !to || !INSTANT.test(from) || !INSTANT.test(to)) {
-    return demoError(400, "bad_request", "from and to must be RFC 3339 timestamps with an offset");
-  }
-  return { from, to, fromMs: Date.parse(from), toMs: Date.parse(to) };
 }
 
 function iso(ms: number): string {
@@ -120,70 +108,6 @@ function coverageRows(page: DemoPage, now: Date): CoverageRow[] {
 
 function coverageFor(page: DemoPage, now: Date, planes: readonly string[]): CoverageRow[] {
   return coverageRows(page, now).filter((row) => planes.includes(row.plane));
-}
-
-// --- tags ---
-
-const FYP_TAGS: ReadonlyArray<[string, number]> = [
-  ["lingerie", 1], ["cosplay", 0.82], ["fitness", 0.7], ["petite", 0.66], ["blonde", 0.58], ["bikini", 0.52],
-  ["yoga", 0.45], ["redhead", 0.4], ["tattoos", 0.36], ["goth", 0.31], ["girlnextdoor", 0.29], ["", 0.26],
-  ["stockings", 0.22], ["dance", 0.2], ["asmr", 0.17], ["outdoor", 0.15], ["curvy", 0.13], ["smile", 0.1],
-];
-
-function statsTags(request: DemoRequest): KernelOperationResponse<"statsTags"> | DemoReply {
-  const page = ownerPage(request);
-  if (isReply(page)) return page;
-  const window = instantWindow(request);
-  if (isReply(window)) return window;
-  const now = request.now;
-  const reach = reachOf(page);
-  const weekEnd = startOfDayMs(now);
-  const weekStart = weekEnd - 7 * DAY_MS;
-  const random = rng(`tags:${page.label}:${day(weekEnd)}`);
-  const tags = page.platform === "fansly" ? FYP_TAGS : [];
-  const topTags = tags.map(([name, weight], rank) => {
-    const views = Math.round(reach.views * 7 * reach.split[0]! * 0.22 * weight * between(random, 0.85, 1.15));
-    return {
-      plane: "fyp",
-      rank,
-      tagRef: String(3_000_000 + (hashString(`tag:${name || "unnamed"}`) % 900_000)),
-      // One tag came back without its name: Hub never invents it from the id.
-      tagName: name === "" ? null : name,
-      periodMs: 7 * DAY_MS,
-      requestedStart: iso(weekStart),
-      requestedEnd: iso(weekEnd),
-      views,
-      previewViews: Math.round(views * 0.3),
-      interactionTimeMs: Math.round(views * between(random, 6, 11) * 1000),
-      previewInteractionTimeMs: Math.round(views * 0.3 * 2_500),
-      observedAt: iso(now.getTime() - 5 * 3_600_000),
-    };
-  });
-  // The tags' numbers across all of Fansly, one row per tag of the page's lists, as of
-  // yesterday. The same on every page (they are Fansly's); a tenth came without numbers.
-  const names = [...new Set([...TAGS, ...FYP_TAGS.map(([name]) => name).filter((name) => name !== "")])];
-  const platformTags = page.platform !== "fansly" ? [] : names.filter((name) => hashString(`platform-tag:${name}`) % 10 !== 3).map((name) => {
-    const tagRandom = rng(`platform-tag:${name}`);
-    const size = 10 ** between(tagRandom, 6.3, 8.9);
-    return {
-      tagRef: String(3_000_000 + (hashString(`tag:${name}`) % 900_000)),
-      tagName: name,
-      businessDate: isoDay(new Date(weekEnd - DAY_MS)),
-      viewCount: Math.round(size),
-      postCount: Math.round(size / between(tagRandom, 900, 4_000)),
-      source: "tag_stats",
-      capturedAt: iso(now.getTime() - 9 * 3_600_000),
-    };
-  });
-  const sliced = paged(topTags, request, 100);
-  return {
-    page: { label: page.label, platform: page.platform },
-    window: { from: window.from, to: window.to },
-    topTags: sliced.rows,
-    platformTags,
-    coverage: coverageRows(page, now),
-    nextCursor: sliced.nextCursor,
-  };
 }
 
 // --- the revenue mix ---
@@ -419,7 +343,6 @@ function statsHoldings(request: DemoRequest): KernelOperationResponse<"statsHold
 }
 
 export const insightsHandlers: DemoHandlers = {
-  statsTags,
   statsCoverage,
   statsHoldings,
   moneyRevenueMix,

@@ -5,22 +5,13 @@ import { demoUserByRole } from "../world.ts";
 import { addDays, chatterWorld, dayRange, DAY_MS, MINUTE_MS, type DemoChatterWorld } from "./account-model.ts";
 import { accountPay } from "./account-pay.ts";
 import { accountReports } from "./account-shift-reports.ts";
-import { chatterStats } from "./account-stats.ts";
 
 // Demo answers of this area's screens (see demo/core.ts): the cabinet at
-// /account — «Статистика», «Отчёт смены» (the ledger's reports, account-reports.ts),
-// «Профиль» (devices, AI spend). One chatter's working life (account-model.ts) feeds all three.
+// /account — «Отчёт смены» (the ledger's reports, account-reports.ts), «Профиль» (devices,
+// AI spend). One chatter's working life (account-model.ts) feeds both.
 
 type MyUsage = KernelOperationResponse<"authMyUsage">;
 type Devices = KernelOperationResponse<"authListDevices">;
-
-/** Whole days from the query, within the route's bounds; null — a 400. */
-function daysOf(request: DemoRequest, max: number, fallback: number): number | null {
-  const raw = queryString(request, "days");
-  if (raw === undefined || raw === "") return fallback;
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= 1 && value <= max ? value : null;
-}
 
 function worldOf(request: DemoRequest): DemoChatterWorld {
   return chatterWorld(demoUserByRole(request.role), request.now);
@@ -190,13 +181,6 @@ export const accountHandlers: DemoHandlers = {
     const answer = inspectLink(request);
     if ("state" in answer && answer.state === "active") return { username: answer.username };
     return demoError(409, "Conflict", "Ссылка уже не действует");
-  },
-  accountChatterStats: (request) => {
-    const days = daysOf(request, 31, 7);
-    if (days === null) return demoError(400, "Bad Request", "querystring/days must be an integer from 1 to 31");
-    const until = queryString(request, "until");
-    if (until !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return demoError(400, "Bad Request", "querystring/until must be a date YYYY-MM-DD");
-    return chatterStats(worldOf(request), days, until);
   },
   accountReports,
   accountPay,

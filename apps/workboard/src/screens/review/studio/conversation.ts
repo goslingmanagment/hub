@@ -121,7 +121,6 @@ export type Selection = {
   feed?: boolean | undefined;
   bin?: number | undefined;
 };
-export const empty: Selection = { span: null, show: "all" };
 export const minute = 60000;
 export const bounds = (p: Pulse, span: Range) => ({
   from: span ? p.start + span[0] * minute : p.start,
@@ -423,10 +422,6 @@ export const opensAt = (r: Row, show: Filter, span: Range) => {
   const aim = show === "all" ? undefined : r.targets[show];
   return span || (aim !== undefined && aim >= 0) ? focused(r, show) : r.t.messages.length - 1;
 };
-export function questionOf(t: Thread, w: Wait) {
-  const i = focusWait(t, w);
-  return i >= 0 ? t.messages[i] : undefined;
-}
 export const portions = (p: Pulse, span: Range) => {
   const [a, b] = span ?? [0, p.points.length],
     size = b - a;
