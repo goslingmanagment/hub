@@ -57,7 +57,7 @@ export function FanPanel({ kind, fan, period, owner, onClose }: {
       open
       onClose={onClose}
       title={fan.name}
-      subtitle={[PANEL_WHAT[kind], fan.pageLabel].filter(Boolean).join(" · ")}
+      subtitle={<>{PANEL_WHAT[kind]}{fan.pageLabel && <> · <span className="whitespace-nowrap">{fan.pageLabel}</span></>}</>}
       footer={<Link to={fan.cardHref} state={fan.cardState} className="ui-link">Открыть карточку</Link>}
       initialFocus="box"
       // The list beside it stays in use: no veil, and a press there does not close it.

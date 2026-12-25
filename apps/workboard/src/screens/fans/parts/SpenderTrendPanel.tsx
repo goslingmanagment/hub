@@ -99,7 +99,7 @@ export function SpenderTrendPanel({ pageLabel, platform, platformUserId, period,
             formatTooltip={(index) => spendingDates(buckets[index]!)} height={CHART_HEIGHT} />
           <Disclosure summary="Числа таблицей" lazy>
             <div className="ui-table-wrap">
-              <table className="ui-table ui-table--dense" aria-label={title}>
+              <table className="ui-table ui-table--dense whitespace-nowrap" aria-label={title}>
                 <thead>
                   <tr>
                     <th scope="col">{interval}</th>

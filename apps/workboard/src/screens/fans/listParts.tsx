@@ -38,7 +38,7 @@ export function ListTable({ label, className, refreshing, offset, total, onOffse
   return (
     <section aria-label={label} className="fan-list">
       <div className="ui-table-wrap">
-        <table className={cx("ui-table ui-table--top fan-table", refreshing && "ui-table--refreshing", className)}>{children}</table>
+        <table className={cx("ui-table fan-table", refreshing && "ui-table--refreshing", className)}>{children}</table>
       </div>
       {total > 0 && (
         <Pagination

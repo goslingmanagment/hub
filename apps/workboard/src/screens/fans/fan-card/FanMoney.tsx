@@ -120,7 +120,7 @@ export function FanMoneyBreakdown({ money, period, pageLabel, platform, platform
         <ErrorState compact onRetry={() => { void windowQuery.refetch(); void lifetimeQuery.refetch(); }} />
       ) : (
         <div className="ui-table-wrap">
-          <table className="ui-table ui-table--dense fan-table fan-kinds" aria-label="Из чего складывается">
+          <table className="ui-table fan-table fan-kinds" aria-label="Из чего складывается">
             <thead>
               <tr>
                 <th scope="col">Вид дохода</th>
