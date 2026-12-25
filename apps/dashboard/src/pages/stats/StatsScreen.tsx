@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
@@ -62,8 +61,8 @@ export function StatsHeader({ window, compare, summary, updatedAt, onRefresh, re
       if (summary === "lagging") notes.push("Сводка Fansly за новые сутки ещё не пришла: итоги — сумма по дням");
     }
   }
-  if (isHubBeta) lead += " · UTC";
-  if (windowOpen(window, now)) notes.push(isHubBeta ? "сегодня неполный день" : "сегодня (UTC) ещё идёт");
+  lead += " · UTC";
+  if (windowOpen(window, now)) notes.push("сегодня неполный день");
   if (extraNote) notes.push(extraNote);
   const text: ReactNode = notes.length === 0 ? lead : (
     <>
@@ -181,10 +180,10 @@ export function QueryGate<T>({ query, pageLabel, neverCollected, skeleton, child
 }
 
 /** A strip of tiles on its way: the same four places. */
-export function TilesSkeleton({ count = 4 }: { count?: number }) {
+export function TilesSkeleton() {
   return (
     <div className="stat-grid" aria-hidden="true">
-      {Array.from({ length: count }, (_, index) => (
+      {Array.from({ length: 4 }, (_, index) => (
         <div key={index} className="stat">
           <Skeleton width={96} />
           <div className="mt-2"><Skeleton width={120} className="stats-skeleton-value" /></div>

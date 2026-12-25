@@ -3,7 +3,7 @@ import type { StatsCoverageResponse } from "@agency_hub_core/contracts";
 import { formatCount } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
 import type { AnalyticsPanelState } from "@/pages/analytics-query-state";
-import { engineReadingState, engineReadingTone, engineReadingWords } from "@/pages/settings/engine/engineDisplay";
+import { engineReadingState, engineReadingTone, READING_STATE_WORDS } from "@/pages/settings/engine/engineDisplay";
 
 // The collection words of a page's coverage, moved from the old
 // components/analytics/CoveragePanel.tsx when its panel left the screens.
@@ -35,7 +35,7 @@ export function engineStreamBadge(engine: Pick<Engine, "mode" | "ownerRunning">,
   });
   // The owner's pause is said as loudly as a hold: the stream is not read.
   const off = engineReadingTone(state) === "warn" || state === "paused";
-  return { ...engineReadingWords(state, "ru"), tone: off ? "off" : "on" };
+  return { ...READING_STATE_WORDS[state], tone: off ? "off" : "on" };
 }
 
 /** The one line the collapsed card shows: is this page's data being read. */

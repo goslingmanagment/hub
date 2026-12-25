@@ -1,8 +1,3 @@
-@import "./fonts/inter.css";
-
-/* Every screen, the extension's frames too, wears the app's own Inter: nothing comes from Google. */
-:root[data-product="workboard"] { --ui-font: "Workboard Inter", Inter, -apple-system, BlinkMacSystemFont, sans-serif; }
-
 /* The site itself: on every document but the extension's frames (document.ts). */
 :root[data-wb-site] {
   /* Ink is for reading. Brighter marks carry the same meaning on short bars and thin plots. */

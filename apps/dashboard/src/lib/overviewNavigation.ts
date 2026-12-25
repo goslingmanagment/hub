@@ -2,7 +2,7 @@ import type { CrossPageTransactionListQuery } from "@agency_hub_core/contracts";
 import type { Period, PeriodOption } from "@/stores/periodStore";
 import { buildFansRoute, resolveDashboardPeriod } from "./navigation.js";
 import type { SubscriberFilter } from "@agency_hub_core/ui/fanLinks";
-export { listOffset, safeBackTo, SUBSCRIBER_FILTERS, subscriberFilter, type SubscriberFilter } from "@agency_hub_core/ui/fanLinks";
+export { safeBackTo } from "@agency_hub_core/ui/fanLinks";
 
 export const PERIOD_LABELS: Record<PeriodOption, string> = {
   today: "Сегодня",

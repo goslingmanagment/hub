@@ -1,16 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { MOSCOW_TIME_ZONE, millsToWholeCents, toBusinessDate } from "@agency_hub_core/shared";
+import { MOSCOW_TIME_ZONE, businessDateToUtcStart, millsToWholeCents, toBusinessDate } from "@agency_hub_core/shared";
 import type { TeamLedgerMonthCard } from "@agency_hub_core/contracts";
 import { kernel, KernelApiError } from "@/api/sdk";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { Initials } from "@/components/ui/Initials";
+import { Disclosure } from "@/components/ui/Disclosure";
+import { buildRevenueTransactionsRoute } from "@/lib/overviewNavigation";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PeriodStepper } from "@/components/ui/PeriodStepper";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDateTime, formatMills } from "@/lib/format";
-import { monthCheck } from "./check";
+import { incomeOf, monthCheck } from "./check";
 import { monthCut, monthWindow, stepMonth } from "./window";
 
 /** The ledger's money, or «—» where it has none (a field it did not count is never a zero). */
@@ -33,13 +37,13 @@ function monthWords(month: string): string {
 }
 
 /** Where the month's money is, in the ledger's words, each with one plain line of what it means. */
-const STATES: ReadonlyArray<{ key: keyof TeamLedgerMonthCard; label: string; means: string }> = [
+const STATES = [
   { key: "arrivedMills", label: "Пришло", means: "Выведено со страниц, перевод дошёл до агентства." },
-  { key: "ridingMills", label: "Едет", means: "Вывод запрошен, перевод ещё не дошёл." },
+  { key: "ridingMills", label: "В пути", means: "Вывод запрошен, перевод ещё не дошёл." },
   { key: "onPageMills", label: "На странице", means: "Можно выводить, вывод ещё не запрошен." },
-  { key: "holdMills", label: "На холде", means: "Площадка ещё держит эти деньги, выводить рано." },
-  { key: "stuckMills", label: "Застряло", means: "Меньше минимума вывода страницы: ждёт, пока наберётся." },
-];
+  { key: "holdMills", label: "На удержании", means: "Площадка ещё держит эти деньги, выводить рано." },
+  { key: "stuckMills", label: "До минимума", means: "Сумма меньше минимума для вывода со страницы." },
+] as const;
 
 /**
  * «Деньги → Месяц»: the agency's month as the ledger keeps it (its month card, read
@@ -98,18 +102,23 @@ export function MonthPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader window={`${monthWords(month)}, дни по Москве`} fresh={fresh} />
-      <div className="month-bar">
-        <PeriodStepper
-          label={monthWords(month)}
-          prevLabel="Предыдущий месяц"
-          nextLabel="Следующий месяц"
-          canNext={month < current}
-          onPrev={() => go(stepMonth(month, -1))}
-          onNext={() => go(stepMonth(month, 1))}
-        />
-        {month === current && <span className="month-bar-note">Месяц идёт: числа ещё растут.</span>}
-      </div>
+      <PageHeader
+        window={month === current ? "С начала месяца · МСК" : "Полный месяц · МСК"}
+        fresh={fresh}
+        actions={(
+          <>
+            {month !== current && <button type="button" className="btn btn-ghost btn-sm" onClick={() => go(current)}>Текущий месяц</button>}
+            <PeriodStepper
+              label={monthWords(month)}
+              prevLabel="Предыдущий месяц"
+              nextLabel="Следующий месяц"
+              canNext={month < current}
+              onPrev={() => go(stepMonth(month, -1))}
+              onNext={() => go(stepMonth(month, 1))}
+            />
+          </>
+        )}
+      />
       {card.isLoading ? (
         <div className="card"><TableSkeleton rows={6} columns={4} /></div>
       ) : card.isError ? (
@@ -135,7 +144,7 @@ export function MonthPage() {
           />
         </div>
       ) : (
-        <Card card={data.card} hub={hub} cut={cut} hubAtCut={hubAtCut} />
+        <Card month={month} card={data.card} hub={hub} cut={cut} hubAtCut={hubAtCut} />
       )}
     </div>
   );
@@ -149,7 +158,8 @@ interface HubIncome {
   refetch: () => unknown;
 }
 
-function Card({ card, hub, cut, hubAtCut }: {
+function Card({ month, card, hub, cut, hubAtCut }: {
+  month: string;
   card: TeamLedgerMonthCard;
   /** Hub's own income of the whole month: what Главная has for it now. */
   hub: HubIncome;
@@ -160,101 +170,120 @@ function Card({ card, hub, cut, hubAtCut }: {
 }) {
   // Like beside like: a card of a cut inside the month against Hub's income up to that cut, else the whole month.
   const like = cut === null ? hub : hubAtCut;
-  const likeMills = like.data?.netEarningsMills ?? null;
-  const nowMills = hub.data?.netEarningsMills ?? null;
+  const likeMills = incomeOf(like);
+  const nowMills = incomeOf(hub);
   // To the cent: the ledger keeps whole cents, Hub keeps mills; both are compared as the cents they print.
   const check = likeMills === null || card.pagesNetMills === null ? null : monthCheck({ pagesNetMills: card.pagesNetMills, hubMills: likeMills, cut });
+  const states = STATES.map((state) => ({ ...state, amount: card[state.key] }));
+  const chartable = states.every(({ amount }) => amount !== null && amount >= 0) && states.some(({ amount }) => amount);
+  const days = monthWindow(month);
+  const from = businessDateToUtcStart(days.from).toISOString();
+  const to = cut ?? businessDateToUtcStart(days.to).toISOString();
+  const operations = buildRevenueTransactionsRoute({ pageLabel: "all", from, to, backTo: `/money/month?month=${month}` });
   return (
     <>
       {card.status === "unknown" && (
-        <Notice tone="warning" role="status" detail={card.reason ?? undefined}>
-          Ledger не смог подтвердить этот месяц: числа ниже его, они могут измениться.
+        <Notice tone="warning" role="status">
+          Ledger пока не подтвердил расчёт. Суммы предварительные.
+          {card.reason && <details className="hub-evidence"><summary>Причина в Ledger</summary><p>{card.reason}</p></details>}
         </Notice>
       )}
-      <section className="card" aria-labelledby="month-pages-title">
-        <div className="month-head">
-          <div className="month-main">
-            <h2 id="month-pages-title" className="month-label">Доход страниц</h2>
-            <p className="month-value">{money(card.pagesNetMills)}</p>
-            <p className="month-means">Что заплатили фаны на страницах за месяц, после комиссии площадок.</p>
-            <p className="month-check">
+      <div className="month-summary">
+        <section className="card month-tile" aria-labelledby="month-earned-title">
+          <h2 id="month-earned-title" className="card-title">Доля агентства</h2>
+          <p className="month-value">{money(card.earnedMills)}</p>
+          <p className="card-description">По курсу вывода</p>
+          {chartable && (
+            <div className="month-flow" aria-hidden>
+              {states.map(({ key, amount }) => amount ? <span key={key} data-fund={key} style={{ flexGrow: amount }} /> : null)}
+            </div>
+          )}
+          <dl className="month-states">
+            {states.map(({ key, label, amount, means }) => (
+              <div key={key} title={means}>
+                <dt><i data-fund={key} />{label}</dt>
+                <dd>{money(amount)}</dd>
+              </div>
+            ))}
+          </dl>
+          <Disclosure label="Что означают статусы">
+            {states.map(({ key, label, means }) => <p key={key}><b>{label}.</b> {means}</p>)}
+          </Disclosure>
+        </section>
+
+        <section className="card month-tile" aria-labelledby="month-turnover-title">
+          <h2 id="month-turnover-title" className="card-title">Оборот</h2>
+          <p className="month-value">{money(card.turnoverMills)}</p>
+          <p className="card-description">Доход страниц и оплаты вне площадок</p>
+          <dl className="month-states month-turnover">
+            <div>
+              <dt>Доход страниц<small>После комиссии площадок</small></dt>
+              <dd>{money(card.pagesNetMills)}</dd>
+            </div>
+            <div>
+              <dt>Вне площадок<small>После доли модели</small></dt>
+              <dd>{money(card.offPlatformMills)}</dd>
+            </div>
+          </dl>
+          {card.pagesNetMills !== null && (
+            <div className="month-check" data-result={check?.kind} role="status">
               {like.isLoading ? <Skeleton width={220} />
-                : card.pagesNetMills === null ? null
                 : likeMills === null ? (
-                  <span className="text-text-muted">
-                    {cut === null ? "Главную за месяц проверить не удалось." : `Главную на ${formatDateTime(cut)} проверить не удалось.`}{" "}
+                  <span>
+                    Не удалось сверить доход страниц с Hub.{" "}
                     <button type="button" className="link" onClick={() => void like.refetch()}>Повторить</button>
                   </span>
-                )
-                  : check?.kind === "equal" ? <span className="month-equal">равно Главной: {hubCents(likeMills)}</span>
-                    // The month is not whole in the card yet, and nothing is missing from it: when the ledger last took
-                    // the facts, and that newer sales follow.
-                    : check?.kind === "equal_so_far" ? (
-                      <>
-                        <span className="month-equal">равно Главной на {formatDateTime(check.cut)}: {hubCents(likeMills)}</span>{" "}
-                        <span className="text-text-muted">
-                          Ledger взял факты по это время и берёт новые раз в час: продажи после него появятся здесь в течение часа.
-                          {nowMills !== null && millsToWholeCents(nowMills) !== millsToWholeCents(likeMills) ? ` Главная сейчас: ${hubCents(nowMills)}.` : ""}
-                        </span>
-                      </>
-                    )
-                      // A difference as of the ledger's own cut is a difference, whether the month goes on or not.
-                      : check?.kind === "differs" ? (
-                        <span className="month-differs">
-                          {check.cut === null ? "Главная за этот месяц" : `Главная на ${formatDateTime(check.cut)}`}: {hubCents(likeMills)}, ledger {check.deltaMills > 0 ? "больше" : "меньше"} на {formatMills(Math.abs(check.deltaMills))}
-                        </span>
-                      ) : null}
-            </p>
-          </div>
-          <div className="month-side">
-            <MoneyLine label="Мимо площадок" mills={card.offPlatformMills} means="Деньги фанов мимо площадок, после доли модели." />
-            <MoneyLine label="Оборот" mills={card.turnoverMills} means="Доход страниц и мимо площадок вместе." strong />
-          </div>
-        </div>
-      </section>
-
-      <section className="card" aria-labelledby="month-earned-title">
-        <div className="card-header">
-          <div>
-            <h2 id="month-earned-title" className="card-title">Заработано: {money(card.earnedMills)}</h2>
-            <p className="card-description">Доля агентства из денег месяца, по курсу вывода. Где она сейчас:</p>
-          </div>
-        </div>
-        <ul className="month-states">
-          {STATES.map((state) => (
-            <li key={state.key}>
-              <span className="month-state-label">{state.label}</span>
-              <span className="month-state-means">{state.means}</span>
-              <span className="month-state-value">{money(card[state.key] as number | null)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+                ) : check?.kind === "differs" ? (
+                  <>
+                    <b><TriangleAlert size={16} aria-hidden />Расхождение на {formatMills(Math.abs(check.deltaMills))}</b>
+                    <p>В Hub {hubCents(likeMills)}{check.cut ? ` на ${formatDateTime(check.cut)}` : ""}. В Ledger {check.deltaMills > 0 ? "больше" : "меньше"}.</p>
+                  </>
+                ) : check && (
+                  <b>
+                    <CircleCheck size={16} aria-hidden />
+                    Доход страниц совпадает с Hub{check.kind === "equal_so_far" ? ` на ${formatDateTime(check.cut)}` : ""}
+                  </b>
+                )}
+              {likeMills !== null && hubCents(likeMills) !== formatMills(likeMills) && (
+                <p>В операциях {formatMills(likeMills)}. Для сверки Ledger округляет доли цента, а список операций их отбрасывает.</p>
+              )}
+              {cut && (
+                <p>Ledger обновляет продажи раз в час.
+                  {nowMills !== null && likeMills !== null && millsToWholeCents(nowMills) !== millsToWholeCents(likeMills) ? ` Сейчас в Hub ${hubCents(nowMills)}.` : ""}
+                </p>
+              )}
+            </div>
+          )}
+          {Date.parse(to) > Date.parse(from) && (
+            <Link className="hub-drill" to={operations}>Операции за этот период <ArrowRight size={15} aria-hidden /></Link>
+          )}
+        </section>
+      </div>
 
       {card.models.length > 0 && (
         <section className="card" aria-labelledby="month-models-title">
-          <div className="card-header"><h2 id="month-models-title" className="card-title">По моделям</h2></div>
+          <div className="card-header"><h2 id="month-models-title" className="card-title">По моделям <span className="hub-count">{card.models.length}</span></h2></div>
           <div className="table-wrap">
-            <table className="data-table">
+            <table className="data-table month-models">
               <thead>
                 <tr>
                   <th scope="col">Модель</th>
                   <th scope="col" className="num">Доход страниц</th>
-                  <th scope="col" className="num">Мимо площадок</th>
-                  <th scope="col" className="num">Заработано</th>
+                  <th scope="col" className="num">Вне площадок</th>
+                  <th scope="col" className="num">Доля агентства</th>
                   <th scope="col" className="num">Пришло</th>
-                  <th scope="col" className="num">Едет</th>
+                  <th scope="col" className="num">В пути</th>
                 </tr>
               </thead>
               <tbody>
                 {card.models.map((line) => (
                   <tr key={line.model}>
-                    <td>{line.model}</td>
-                    <td className="num">{formatMills(line.pagesNetMills)}</td>
-                    <td className="num">{line.offPlatformMills === 0 ? "—" : formatMills(line.offPlatformMills)}</td>
-                    <td className="num">{formatMills(line.earnedMills)}</td>
-                    <td className="num">{formatMills(line.arrivedMills)}</td>
-                    <td className="num">{formatMills(line.ridingMills)}</td>
+                    <td><span className="hub-person"><Initials name={line.model} />{line.model}</span></td>
+                    <td className="num"><span className="month-field" aria-hidden>Доход страниц</span>{formatMills(line.pagesNetMills)}</td>
+                    <td className="num"><span className="month-field" aria-hidden>Вне площадок</span>{formatMills(line.offPlatformMills)}</td>
+                    <td className="num"><span className="month-field" aria-hidden>Доля агентства</span><b>{formatMills(line.earnedMills)}</b></td>
+                    <td className="num"><span className="month-field" aria-hidden>Пришло</span>{formatMills(line.arrivedMills)}</td>
+                    <td className="num"><span className="month-field" aria-hidden>В пути</span>{formatMills(line.ridingMills)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -270,20 +299,10 @@ function Card({ card, hub, cut, hubAtCut }: {
           </ul>
         )}
         <p>
-          Карточка ledger{card.asOf ? ` на ${formatDateTime(card.asOf, { yearUnlessCurrent: true })}` : ""}
-          {card.computedAt ? `, посчитана ${formatDateTime(card.computedAt, { yearUnlessCurrent: true })}` : ""}. Hub только показывает её и сверяет доход страниц со своим.
+          Данные Ledger{card.asOf ? ` на ${formatDateTime(card.asOf, { yearUnlessCurrent: true })}` : ""}
+          {card.computedAt ? `, расчёт ${formatDateTime(card.computedAt, { yearUnlessCurrent: true })}` : ""}.
         </p>
       </div>
     </>
-  );
-}
-
-function MoneyLine({ label, mills, means, strong = false }: { label: string; mills: number | null; means: string; strong?: boolean }) {
-  return (
-    <div className="month-line">
-      <span className={strong ? "month-line-label month-line-strong" : "month-line-label"}>{label}</span>
-      <span className={strong ? "month-line-value month-line-strong" : "month-line-value"}>{money(mills)}</span>
-      <span className="month-line-means">{means}</span>
-    </div>
   );
 }

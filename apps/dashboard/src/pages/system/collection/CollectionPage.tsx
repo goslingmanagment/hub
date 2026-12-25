@@ -1,15 +1,17 @@
+import { Activity, CircleAlert, Layers, PauseCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { useSyncEnginePages, useSyncOverview } from "@/api/queries";
+import { useListState } from "@/components/layout/ListHistory";
 import { usePageFilter } from "@/components/layout/usePageFilter";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { StatCardSkeleton, TableSkeleton } from "@/components/shared/TableSkeleton";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { Initials } from "@/components/ui/Initials";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RowMenu } from "@/components/ui/RowMenu";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { buildPageRoute, buildPageSectionRoute } from "@/lib/navigation";
 import { isPlainRowClick } from "@/lib/rowClick";
@@ -33,36 +35,53 @@ function is(word: StatusWord | null, other: StatusWord): boolean {
   return word !== null && word.word === other.word;
 }
 
-/** The three tiles: collected, needs an action, not collected on purpose. */
-function Tiles({ rows, ofapiOn, enginesFailed }: { rows: readonly CollectionRow[]; ofapiOn: boolean; enginesFailed: boolean }) {
+type Cut = "all" | "action" | "working" | "off";
+
+function matches(row: CollectionRow, cut: Cut) {
+  switch (cut) {
+    case "all": return true;
+    case "action": return row.word !== null && NEEDS_ACTION.has(row.word.word);
+    case "working": return is(row.word, COLLECTION_STATUS.healthy);
+    case "off": return [COLLECTION_STATUS.notNeeded, COLLECTION_STATUS.paused, COLLECTION_STATUS.ofapiOff].some((word) => is(row.word, word));
+  }
+}
+
+/** Loading, setup and unknown stay in "all". None imply a healthy or a disabled page. */
+function CollectionFilters({ rows, ofapiOn, enginesFailed, cut, onChange }: {
+  rows: readonly CollectionRow[];
+  ofapiOn: boolean;
+  enginesFailed: boolean;
+  cut: Cut;
+  onChange: (cut: Cut) => void;
+}) {
   const counted = rows.filter((row) => row.page.platform === "fansly" || (ofapiOn && row.page.platform === "onlyfans"));
-  const working = counted.filter((row) => is(row.word, COLLECTION_STATUS.healthy)).length;
-  const action = rows.filter((row) => row.word !== null && NEEDS_ACTION.has(row.word.word));
-  const offOnPurpose = {
-    onlyfans: rows.filter((row) => is(row.word, COLLECTION_STATUS.ofapiOff)).length,
-    telegram: rows.filter((row) => is(row.word, COLLECTION_STATUS.notNeeded)).length,
-    paused: rows.filter((row) => is(row.word, COLLECTION_STATUS.paused)).length,
+  const off = rows.filter((row) => matches(row, "off"));
+  const action = rows.filter((row) => matches(row, "action"));
+  const working = counted.filter((row) => matches(row, "working"));
+  const pending = rows.filter((row) => row.word === null || is(row.word, COLLECTION_STATUS.unknown)).length;
+  const labels = (list: readonly CollectionRow[]) => {
+    const pages = list.slice(0, 3).map((row) => row.page.pageLabel);
+    return pages.join(", ") + (list.length > 3 ? ` и ещё ${list.length - 3}` : "");
   };
-  const purposeTotal = offOnPurpose.onlyfans + offOnPurpose.telegram + offOnPurpose.paused;
-  const purposeMeta = [
-    offOnPurpose.onlyfans > 0 ? `OnlyFans ${offOnPurpose.onlyfans}` : null,
-    offOnPurpose.telegram > 0 ? `Telegram ${offOnPurpose.telegram}` : null,
-    offOnPurpose.paused > 0 ? `на паузе ${offOnPurpose.paused}` : null,
-  ].filter(Boolean).join(", ");
+  const button = (key: Cut, title: string, value: string | number, note: string, Icon: typeof Activity) => (
+    <button type="button" aria-pressed={key === cut} onClick={() => onChange(key)} data-cut={key}>
+      <span className="hub-cut-label"><Icon size={16} aria-hidden />{title}</span>
+      <strong>{value}</strong>
+      <small title={note}>{note}</small>
+    </button>
+  );
   return (
-    <StatGrid className="sys-tiles-3">
-      <Stat
-        label="Собираются"
-        value={enginesFailed ? "—" : `${working} из ${counted.length}`}
-        meta={enginesFailed ? "Hub не ответил" : ofapiOn ? "страниц" : "страниц Fansly"}
-      />
-      <Stat
-        label="Нужно действие"
-        value={enginesFailed ? "—" : action.length}
-        meta={enginesFailed ? "Hub не ответил" : action.length === 0 ? "Всё в порядке" : action.map((row) => row.page.pageLabel).join(", ")}
-      />
-      <Stat label="Не собираются намеренно" value={purposeTotal} meta={purposeMeta || "таких нет"} />
-    </StatGrid>
+    <div className="card hub-cuts" role="group" aria-label="Состояние сбора">
+      {button("all", "Все страницы", rows.length, pending ? `Без статуса · ${pending}` : "Все площадки", Layers)}
+      {button("action", "Нужно действие", enginesFailed ? "—" : action.length, enginesFailed ? "Hub не ответил" : labels(action) || "Нет известных сбоев", CircleAlert)}
+      {button("working", "Работают", enginesFailed ? "—" : `${working.length} из ${counted.length}`, ofapiOn ? "Fansly и OnlyFans" : "Fansly", Activity)}
+      {button("off", "Без сбора", off.length, [
+        ["onlyfans", "OnlyFans"], ["telegram", "Telegram"], ["fansly", "Fansly"],
+      ].flatMap(([platform, title]) => {
+        const n = off.filter((row) => row.page.platform === platform).length;
+        return n ? [`${title} ${n}`] : [];
+      }).join(" · ") || "Нет таких страниц", PauseCircle)}
+    </div>
   );
 }
 
@@ -119,10 +138,15 @@ function PagesTable({ rows }: { rows: readonly CollectionRow[] }) {
                 }}
               >
                 <td>
-                  <Link to={buildPageRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
-                  <span className="cell-second">
-                    {owner}
-                    <span className="sys-platform-inline"> · {platformName(page.platform)}</span>
+                  <span className="hub-person">
+                    <Initials name={page.modelName || page.pageLabel} />
+                    <span>
+                      <Link to={telegram ? buildPageRoute(page.pageLabel) : collectionRoute(page.pageLabel)} className="sys-row-link">{page.pageLabel}</Link>
+                      <small className="hub-meta">
+                        {owner}
+                        <span className="sys-platform-inline"> · {platformName(page.platform)}</span>
+                      </small>
+                    </span>
                   </span>
                 </td>
                 <td className="sys-col-platform text-text-secondary">{platformName(page.platform)}</td>
@@ -154,6 +178,7 @@ export function CollectionPage() {
   const statusOf = useEngineStatusOf();
   const ofapi = useOfapi();
   const filter = usePageFilter();
+  const [cut, setCut] = useListState<Cut>("cut", "all");
 
   const allRows = useMemo(() => {
     const now = Date.now();
@@ -162,7 +187,7 @@ export function CollectionPage() {
   }, [overview.data, engines.data, engines.isError, ofapi.status]);
 
   const pageLabel = filter.page;
-  const rows = pageLabel ? allRows.filter((row) => row.page.pageLabel === pageLabel) : allRows;
+  const rows = pageLabel ? allRows.filter((row) => row.page.pageLabel === pageLabel) : allRows.filter((row) => matches(row, cut));
   const othersNeedAction = pageLabel
     ? allRows.filter((row) => row.page.pageLabel !== pageLabel && row.word !== null && NEEDS_ACTION.has(row.word.word)).length
     : 0;
@@ -174,7 +199,7 @@ export function CollectionPage() {
 
       {overview.isLoading && !overview.data ? (
         <>
-          {!pageLabel && <StatCardSkeleton count={3} />}
+          {!pageLabel && <StatCardSkeleton count={4} />}
           <div className="card"><TableSkeleton rows={9} columns={5} /></div>
         </>
       ) : !overview.data ? (
@@ -188,10 +213,10 @@ export function CollectionPage() {
               <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
             </p>
           ) : allRows.length > 0 && (
-            <Tiles rows={allRows} ofapiOn={ofapi.status === "on"} enginesFailed={engines.isError && !engines.data} />
+            <CollectionFilters cut={cut} onChange={setCut} rows={allRows} ofapiOn={ofapi.status === "on"} enginesFailed={engines.isError && !engines.data} />
           )}
 
-          {ofapi.status === "off" && (
+          {ofapi.status === "off" && rows.some((row) => row.page.platform === "onlyfans") && (
             <OfapiOffBanner>Страницы OnlyFans через него не собираются. Деньги и переписка приходят из ленты ChatSpace.</OfapiOffBanner>
           )}
           <OfapiUnknownNotice ofapi={ofapi} />
@@ -201,9 +226,17 @@ export function CollectionPage() {
             </Notice>
           )}
 
+          {engines.isError && !engines.data && (
+            <Notice tone="warning" action={<button type="button" className="btn btn-sm" onClick={() => void engines.refetch()}>Повторить</button>}>
+              Статусы сбора Fansly недоступны. Список проблем может быть неполным.
+            </Notice>
+          )}
           <section className="card" aria-labelledby="collection-pages-title">
             <div className="card-header">
-              <h2 id="collection-pages-title" className="card-title">Страницы</h2>
+              <h2 id="collection-pages-title" className="card-title">
+                {pageLabel || cut === "all" ? "Страницы" : cut === "action" ? "Нужно действие" : cut === "working" ? "Сбор работает" : "Сбор отключён или не нужен"}
+              </h2>
+              {!pageLabel && cut !== "all" && <button type="button" className="hub-drill" onClick={() => setCut("all")}>Все страницы</button>}
             </div>
             {allRows.length === 0 ? (
               <StatusPanel
@@ -211,6 +244,8 @@ export function CollectionPage() {
                 description="Сбор страницы начинается с её подключения."
                 action={<Link to="/settings/pages/connect" className="btn btn-sm">Подключить страницу Fansly</Link>}
               />
+            ) : !pageLabel && rows.length === 0 ? (
+              <StatusPanel title="Нет страниц с таким статусом" />
             ) : rows.length === 0 ? (
               <StatusPanel
                 title={`Для ${pageLabel} данных сбора нет`}

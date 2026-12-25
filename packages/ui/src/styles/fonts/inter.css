@@ -1,6 +1,8 @@
+/* The variable Inter of both apps, served by Hub itself; its licence is each app's public/Inter-OFL.txt. */
+
 /* inter-cyrillic-ext-wght-normal */
 @font-face {
-  font-family: 'Workboard Inter';
+  font-family: 'Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
@@ -10,7 +12,7 @@
 
 /* inter-cyrillic-wght-normal */
 @font-face {
-  font-family: 'Workboard Inter';
+  font-family: 'Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
@@ -20,7 +22,7 @@
 
 /* inter-latin-ext-wght-normal */
 @font-face {
-  font-family: 'Workboard Inter';
+  font-family: 'Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
@@ -30,7 +32,7 @@
 
 /* inter-latin-wght-normal */
 @font-face {
-  font-family: 'Workboard Inter';
+  font-family: 'Inter';
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;

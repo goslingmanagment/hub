@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type {
@@ -181,7 +180,7 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
     table = (
       <div className="card">
         <div className="table-wrap">
-          <table className="data-table persona-openers-table" data-view={isHubBeta ? view : undefined}>
+          <table className="data-table persona-openers-table" data-view={view}>
             <thead>
               <tr>
                 <th>Текст</th>
@@ -234,19 +233,15 @@ export function PersonaOpeners({ persona }: { persona: AdminAiPersona }) {
 
   return (
     <div className="stack">
-      {isHubBeta ? (
-        <div className="hub-filters hub-opener-views">
-          <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" />
-          <Segmented label="Показатели первых сообщений" value={view} onChange={setView} options={[
-            { value: "replies", label: "Диалоги" },
-            { value: "money", label: "Оплаты" },
-            { value: "both", label: "Всё" },
-          ]} />
-          {!archived && <a className="hub-drill" href="#new-opener-title">К новому тексту</a>}
-        </div>
-      ) : (
-        <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" className="settings-segmented" />
-      )}
+      <div className="hub-filters hub-opener-views">
+        <Segmented options={FAN_GROUPS} value={group} onChange={chooseGroup} label="Какие фаны" />
+        <Segmented label="Показатели первых сообщений" value={view} onChange={setView} options={[
+          { value: "replies", label: "Диалоги" },
+          { value: "money", label: "Оплаты" },
+          { value: "both", label: "Всё" },
+        ]} />
+        {!archived && <a className="hub-drill" href="#new-opener-title">К новому тексту</a>}
+      </div>
       {table}
       {!archived && <AddOpenerForm persona={persona} />}
       <Disclosure>

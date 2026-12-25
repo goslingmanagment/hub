@@ -1,21 +1,20 @@
-import { useListState } from "@/components/layout/ListHistory";
-import { SearchFallback } from "@/components/ui/SearchFallback";
-import { isHubBeta } from "@/lib/hubEdition";
-import { FindField } from "@/components/ui/FindField";
-import { Initials } from "@/components/ui/Initials";
-import { Segmented } from "@/components/ui/Segmented";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Plus } from "lucide-react";
 import type { AdminAiPersona } from "@agency_hub_core/contracts";
+import { pathSegment } from "@agency_hub_core/ui/path";
 import { useAdminAiPersonaOpeners, useAdminAiPersonas } from "@/api/queries";
+import { useListState } from "@/components/layout/ListHistory";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RowMenu } from "@/components/ui/RowMenu";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatMomentAgo } from "@/lib/format";
-import { pathSegment } from "@agency_hub_core/ui/path";
 import { StaleNotice } from "../StaleNotice.js";
 import { ArchivePersonaConfirm } from "./ArchivePersonaConfirm.js";
 
@@ -32,7 +31,6 @@ function OpenersCell({ persona }: { persona: AdminAiPersona }) {
   const to = personaRoute(persona.key, "openers");
   if (openers.length === 0) return <Link to={to} className="settings-link text-text-secondary">Текстов нет: Hi пишет сам</Link>;
   const enabled = openers.filter((opener) => opener.enabled).length;
-  if (!isHubBeta) return <Link to={to} className="settings-link">{enabled} из {openers.length} {enabled === 1 ? "включён" : "включены"}</Link>;
   return (
     <Link to={to} className="settings-link persona-opener-count">
       <span className="hub-meter" aria-hidden><i style={{ width: `${100 * enabled / openers.length}%` }} /></span>
@@ -101,14 +99,10 @@ export function PersonasPage() {
     return (
       <tr key={persona.key}>
         <td>
-          {isHubBeta ? (
-            <Link to={personaRoute(persona.key)} className="hub-person settings-link">
-              <Initials name={persona.displayName} />
-              <span>{persona.displayName}<small className="hub-meta">{persona.key} · версия {persona.version}</small></span>
-            </Link>
-          ) : (
-            <Link to={personaRoute(persona.key)} className="settings-link font-medium">{persona.displayName}</Link>
-          )}
+          <Link to={personaRoute(persona.key)} className="hub-person settings-link">
+            <Initials name={persona.displayName} />
+            <span>{persona.displayName}<small className="hub-meta">{persona.key} · версия {persona.version}</small></span>
+          </Link>
         </td>
         <td>{isActive ? <OpenersCell persona={persona} /> : <span className="muted">—</span>}</td>
         <td className="muted">{formatMomentAgo(persona.updatedAt)}</td>
@@ -135,17 +129,15 @@ export function PersonasPage() {
       {header}
       <div className="stack">
         {query.isError && <StaleNotice at={query.dataUpdatedAt} retry={() => query.refetch()} />}
-        <div className={isHubBeta ? "card hub-personas" : "card"}>
-          {isHubBeta && (
-            <div className="card-header hub-filters">
-              <Segmented label="Статус персоны" value={group} onChange={setCut} options={[
-                { value: "active", label: "Активные", count: active.length },
-                { value: "archive", label: "Архив", count: archived.length },
-              ]} />
-              <FindField label="Название или внутреннее имя" value={search} onChange={setSearch} />
-            </div>
-          )}
-          {isHubBeta && shown.length === 0 ? (
+        <div className="card hub-personas">
+          <div className="card-header hub-filters">
+            <Segmented label="Статус персоны" value={group} onChange={setCut} options={[
+              { value: "active", label: "Активные", count: active.length },
+              { value: "archive", label: "Архив", count: archived.length },
+            ]} />
+            <FindField label="Название или внутреннее имя" value={search} onChange={setSearch} />
+          </div>
+          {shown.length === 0 ? (
             <SearchFallback title={term ? "Ничего не найдено в этой группе" : group === "archive" ? "Архив пуст" : "Нет активных персон"}
               count={matches.length} label={group === "active" ? "Открыть архив" : "Показать активных"}
               widen={() => setCut(group === "active" ? "archive" : "active")} reset={() => { setSearch(""); setCut(null); }} />
@@ -154,25 +146,13 @@ export function PersonasPage() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>{isHubBeta ? "Персона" : "Название"}</th>
+                    <th>Персона</th>
                     <th>Первые сообщения</th>
                     <th>Изменена</th>
                     <th><span className="sr-only">Действия</span></th>
                   </tr>
                 </thead>
-                {isHubBeta ? (
-                  <tbody>{shown.map(row)}</tbody>
-                ) : (
-                  <tbody>
-                    {active.map(row)}
-                    {archived.length > 0 && (
-                      <tr className="row-group">
-                        <td colSpan={4}>В архиве</td>
-                      </tr>
-                    )}
-                    {archived.map(row)}
-                  </tbody>
-                )}
+                <tbody>{shown.map(row)}</tbody>
               </table>
             </div>
           )}

@@ -1,19 +1,17 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { useLogPage } from "./useLogPage";
 import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { FindField } from "@/components/ui/FindField";
 import { useAdminIncidents, useAdminLogs } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
-
 import { syncStreamLabel } from "@/pages/settings/sync/syncVocabulary";
 import { freshOf, MomentCell, OfapiOffBanner, useOfapi } from "../shared.js";
 import { EventDetailPanel, getEventDisplaySeverity, SeverityBadge, severityLabel } from "./EventDetailPanel.js";
+import { useLogPage } from "./useLogPage";
 
 type Mode = "all" | "info" | "warn" | "error" | "problems";
 
@@ -149,7 +147,7 @@ function LogMode({ severity, off, needle }: { needle: string; severity: string |
   const rows: Row[] = (query.data ?? []).map(toRow);
   return (
     <>
-      <PageHeader fresh={freshOf(query, [], isHubBeta && off)} />
+      <PageHeader fresh={freshOf(query, [], off)} />
       {query.isError && query.data && <StaleNotice query={query} />}
       <section className="card" aria-label="События">
         {query.isLoading && !query.data ? <TableSkeleton rows={8} columns={6} /> : !query.data ? <NoAnswerPanel retry={query.refetch} /> : <EventsTable needle={needle} rows={rows} problems={false} off={off} />}
@@ -171,7 +169,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
   const rows: Row[] = (data?.items ?? []).map(toRow);
   return (
     <>
-      <PageHeader fresh={freshOf(query, [], isHubBeta && off)} />
+      <PageHeader fresh={freshOf(query, [], off)} />
       {query.isError && data && <StaleNotice query={query} />}
       {query.isLoading && !data ? (
         <div className="card"><TableSkeleton rows={8} columns={6} /></div>
@@ -179,7 +177,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
         <div className="card"><NoAnswerPanel retry={query.refetch} /></div>
       ) : (
         <>
-          {(!isHubBeta || !off || code || summary.length > 0) && <section className="card" aria-labelledby="codes-heading">
+          {(!off || code || summary.length > 0) && <section className="card" aria-labelledby="codes-heading">
             <div className="card-header">
               <h2 id="codes-heading" className="card-title">Коды за 7 дней</h2>
               {code && (
@@ -190,7 +188,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
               )}
             </div>
             {summary.length === 0 ? (
-              <StatusPanel title="За 7 дней кодов нет" description={isHubBeta ? "Ниже — последние записи журнала." : "Журнал застыл 1 ноября: ниже последние записи."} />
+              <StatusPanel title="За 7 дней кодов нет" description="Ниже — последние записи журнала." />
             ) : (
               <div className="table-wrap">
                 <table className="data-table hub-records data-table-dense">
@@ -212,7 +210,7 @@ function ProblemsMode({ code, onCode, off, needle }: { needle: string; code: str
                             if (entry.code !== null) onCode(active ? null : entry.code);
                           }}
                         >
-                          <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : !isHubBeta ? <span className="sys-code">{entry.code}</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
+                          <td>{entry.code === null ? <span className="text-text-secondary">Без кода</span> : <button type="button" className="sys-code link" aria-pressed={active}>{entry.code}</button>}</td>
                           <td className="status-col">{off ? <span className="badge badge-off">{severityLabel(entry.severity)}</span> : <SeverityBadge severity={entry.severity} />}</td>
                           <td data-field="Сколько" className="num">{entry.count}</td>
                         </tr>
@@ -253,13 +251,13 @@ export function LogPage() {
     query.delete("code");
     if (next === "problems") query.set("problems", "1");
     else if (next !== "all") query.set("severity", next);
-    void navigate({ search: query.toString(), hash: isHubBeta ? "log" : "" }, { state: location.state });
+    void navigate({ search: query.toString(), hash: "log" }, { state: location.state });
   }
 
   return (
     <div className="space-y-6 sys-screen">
-      {off && <OfapiOffBanner link={false}>{isHubBeta ? "Здесь хранится история до отключения." : "Журнал застыл 1 ноября вместе с OnlyFans API."}</OfapiOffBanner>}
-      <div className={isHubBeta ? "hub-filters" : "sys-seg-scroll"}>
+      {off && <OfapiOffBanner link={false}>Здесь хранится история до отключения.</OfapiOffBanner>}
+      <div className="hub-filters">
         <Segmented
           label="Какие записи"
           value={mode}
@@ -272,7 +270,7 @@ export function LogPage() {
             { value: "problems", label: "Только проблемы" },
           ]}
         />
-        {isHubBeta && <FindField label="Страница, тип или сообщение" value={needle} onChange={setNeedle} />}
+        <FindField label="Страница, тип или сообщение" value={needle} onChange={setNeedle} />
       </div>
       {problems ? (
         <ProblemsMode
@@ -283,7 +281,7 @@ export function LogPage() {
             const query = new URLSearchParams(search);
             if (next === null) query.delete("code");
             else query.set("code", next);
-            void navigate({ search: query.toString(), hash: isHubBeta ? "log" : "" }, { state: location.state });
+            void navigate({ search: query.toString(), hash: "log" }, { state: location.state });
           }}
         />
       ) : (

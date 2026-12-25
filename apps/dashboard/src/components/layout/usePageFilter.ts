@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useCallback, useEffect } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Platform } from "@agency_hub_core/shared";
@@ -75,7 +74,7 @@ export function usePageFilter(): PageFilterView {
     else next.set("page", label);
     for (const name of RESET_WITH_PAGE) next.delete(name);
     // Inbox anchors name the product or topic, both independent of the page filter.
-    if (isHubBeta && screen?.id === "hub-waiting" && window.location.hash) {
+    if (screen?.id === "hub-waiting" && window.location.hash) {
       navigate({ search: next.toString(), hash: window.location.hash }, { state: location.state });
     } else setSearch(next, { state: location.state });
   }, [location.state, mode, navigate, pages, screen?.id, setLastOnePage, setPage, setSearch]);

@@ -73,8 +73,8 @@ export function freshOf(query: { dataUpdatedAt: number; isFetching: boolean; ref
 }
 
 /** «3 нояб., 14:05» over «8 ч назад»: an instant in a cell. */
-export function WhenCell({ at, empty = "—" }: { at: string | null | undefined; empty?: string }) {
-  if (!at) return <span className="text-text-secondary">{empty}</span>;
+export function WhenCell({ at }: { at: string | null | undefined }) {
+  if (!at) return <span className="text-text-secondary">—</span>;
   return (
     <>
       <span className="block whitespace-nowrap">{formatDateTime(at, { yearUnlessCurrent: true })}</span>

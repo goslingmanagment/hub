@@ -6,9 +6,9 @@ export interface KeyValueRow {
 }
 
 /** The properties of one object: a label and its value. An empty value is «—». */
-export function KeyValue({ rows, className = "" }: { rows: readonly KeyValueRow[]; className?: string }) {
+export function KeyValue({ rows }: { rows: readonly KeyValueRow[] }) {
   return (
-    <dl className={`kv ${className}`.trim()}>
+    <dl className="kv">
       {rows.map((row, index) => (
         <div key={index} className="contents">
           <dt>{row.label}</dt>

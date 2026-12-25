@@ -1,5 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { Fragment, useState } from "react";
 import { ChevronDown, ChevronRight, Wallet } from "lucide-react";
 import type { AdminAiAccount, AdminVoiceAccountResponse } from "@agency_hub_core/contracts";
@@ -215,63 +213,32 @@ export function AiMoneyBlock() {
     const missing = forecast.missing.length > 0 ? `Без ${forecast.missing.join(", ")}: остаток неизвестен, укажите его в строке счёта` : null;
     content = (
       <>
-        {isHubBeta ? (
-          <>
-            <summary className="ai-wallet-summary">
-              <span className="hub-glyph"><Wallet size={19} aria-hidden /></span>
-              <span className="ai-account-label">
-                <span className="card-title">Счета ИИ <span className="hub-count">{accounts.length}</span></span>
-                <small>{accounts.find((account) => account.serving)?.label ?? "Нет активного счёта"}</small>
-              </span>
-              <span><small>{isError ? `Остаток на ${formatTimeOfDay(dataUpdatedAt)}` : "Остаток сейчас"}</small><b>{known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "Неизвестен"}</b></span>
-              <span><small>В день</small><b>{formatAiUsd(burn)}</b></span>
-              <span className={forecast.low || forecast.gap ? "ai-warn" : undefined}>
-                <small>Хватит на</small><b>{known && days !== null ? daysLeftLabel(days) : "Нет прогноза"}</b>
-              </span>
-              <ChevronDown size={18} aria-hidden />
-            </summary>
-            <div className="card-body ai-account-note">
-              <p>Hub переходит к следующему счёту, когда на текущем заканчиваются деньги. Остаток рассчитан по кредитам, пополнениям и расходам. Средний расход учитывает от 6 часов до 3 дней.</p>
-              {missing && <p className="ai-warn">{missing}</p>}
-              {burn === 0 ? <p>За 3 дня трат не было.</p> : known && forecast.runsOutAt && (
-                <p>
-                  По прогнозу денег хватит до {formatDateTime(forecast.runsOutAt)}.
-                  {forecast.gap
-                    ? <span className="ai-warn"> До кредита {forecast.gap.label} (~{formatDate(forecast.gap.untilAt)}) не хватит ≈ {formatAiUsd(forecast.gap.shortfallMicroUsd)}.</span>
-                    : forecast.nextCredit && <> Учтён следующий кредит {forecast.nextCredit.label} около {formatDate(forecast.nextCredit.expectedAt)} (+{formatAiUsd(forecast.nextCredit.microUsd)}).</>}
-                </p>
-              )}
-              <p>Пополнение можно отметить в меню счёта. Hub предупредит в Telegram, когда деньги будут заканчиваться.</p>
-            </div>
-          </>
-        ) : (
-          <div className="card-body pb-0">
-            <StatGrid className="ai-strip">
-              <Stat
-                label="Осталось на счетах"
-                value={known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "—"}
-                meta={missing ?? "Считает Hub: ноль при отказе Anthropic, плюс кредиты и докупки, минус траты"}
-              />
-              <Stat
-                label="Хватит на"
-                value={known && days !== null ? daysLeftLabel(days) : "—"}
-                meta={burn === 0
-                  ? "За 3 дня трат не было"
-                  : !known || !forecast.runsOutAt
-                    ? "Остаток не известен"
-                    : (
-                      <>
-                        <span className={forecast.low || forecast.gap ? "ai-warn" : undefined}>до {formatDateTime(forecast.runsOutAt)}</span>
-                        {forecast.gap
-                          ? <span className="ai-warn">. Кредит {forecast.gap.label} придёт ~{formatDate(forecast.gap.untilAt)}: чтобы дотянуть, докупите ≈ {formatAiUsd(forecast.gap.shortfallMicroUsd)}</span>
-                          : forecast.nextCredit && <>, с кредитами (следующий: {forecast.nextCredit.label} ~{formatDate(forecast.nextCredit.expectedAt)}, +{formatAiUsd(forecast.nextCredit.microUsd)})</>}
-                      </>
-                    )}
-              />
-              <Stat label="Уходит в день" value={formatAiUsd(burn)} meta="Темп текущей серии (6 ч – 3 дня), все счета" />
-            </StatGrid>
-          </div>
-        )}
+        <summary className="ai-wallet-summary">
+          <span className="hub-glyph"><Wallet size={19} aria-hidden /></span>
+          <span className="ai-account-label">
+            <span className="card-title">Счета ИИ <span className="hub-count">{accounts.length}</span></span>
+            <small>{accounts.find((account) => account.serving)?.label ?? "Нет активного счёта"}</small>
+          </span>
+          <span><small>{isError ? `Остаток на ${formatTimeOfDay(dataUpdatedAt)}` : "Остаток сейчас"}</small><b>{known ? `≈ ${formatAiUsd(forecast.leftMicroUsd)}` : "Неизвестен"}</b></span>
+          <span><small>В день</small><b>{formatAiUsd(burn)}</b></span>
+          <span className={forecast.low || forecast.gap ? "ai-warn" : undefined}>
+            <small>Хватит на</small><b>{known && days !== null ? daysLeftLabel(days) : "Нет прогноза"}</b>
+          </span>
+          <ChevronDown size={18} aria-hidden />
+        </summary>
+        <div className="card-body ai-account-note">
+          <p>Hub переходит к следующему счёту, когда на текущем заканчиваются деньги. Остаток рассчитан по кредитам, пополнениям и расходам. Средний расход учитывает от 6 часов до 3 дней.</p>
+          {missing && <p className="ai-warn">{missing}</p>}
+          {burn === 0 ? <p>За 3 дня трат не было.</p> : known && forecast.runsOutAt && (
+            <p>
+              По прогнозу денег хватит до {formatDateTime(forecast.runsOutAt)}.
+              {forecast.gap
+                ? <span className="ai-warn"> До кредита {forecast.gap.label} (~{formatDate(forecast.gap.untilAt)}) не хватит ≈ {formatAiUsd(forecast.gap.shortfallMicroUsd)}.</span>
+                : forecast.nextCredit && <> Учтён следующий кредит {forecast.nextCredit.label} около {formatDate(forecast.nextCredit.expectedAt)} (+{formatAiUsd(forecast.nextCredit.microUsd)}).</>}
+            </p>
+          )}
+          <p>Пополнение можно отметить в меню счёта. Hub предупредит в Telegram, когда деньги будут заканчиваться.</p>
+        </div>
         {error !== null && (
           <div className="card-body pb-0">
             <Notice tone="warning" role="alert" detail={<Disclosure label="Подробнее"><p>{errorText(error)}</p></Disclosure>}>
@@ -416,33 +383,15 @@ export function AiMoneyBlock() {
   const next = disabling ? [...order.slice(at + 1), ...order.slice(0, at)].find(working) ?? null : null;
 
   return (
-    <section id={isHubBeta ? "ai-wallet" : undefined} className={isHubBeta ? "card ai-wallet" : "card"} aria-label={isHubBeta ? "Счета ИИ" : undefined} aria-labelledby={isHubBeta ? undefined : "ai-money-title"}>
-      {isHubBeta ? (
-        <>
-          {data && isError && <div className="card-body pb-0"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
-          {data && order.length > 0 ? (
-            <details open={data.forecast.low || !!data.forecast.gap || data.forecast.missing.length > 0 || !order.some(working)}>
-              {content}
-            </details>
-          ) : (
-            <>
-              <div className="card-header"><h2 className="card-title">Счета ИИ</h2></div>
-              {content}
-            </>
-          )}
-        </>
+    <section id="ai-wallet" className="card ai-wallet" aria-label="Счета ИИ">
+      {data && isError && <div className="card-body pb-0"><QueryNotice error stale retry={refetch} at={dataUpdatedAt} /></div>}
+      {data && order.length > 0 ? (
+        <details open={data.forecast.low || !!data.forecast.gap || data.forecast.missing.length > 0 || !order.some(working)}>
+          {content}
+        </details>
       ) : (
         <>
-          <div className="card-header">
-            <div className="min-w-0">
-              <h2 id="ai-money-title" className="card-title">Деньги на ИИ<span className="ai-subtitle-note">сейчас</span></h2>
-              <p className="card-description">
-                Hub тратит счета по очереди. Кончились деньги — сам переходит к следующему. Остаток Anthropic не сообщает, Hub
-                считает его сам: ноль, когда Anthropic отказал, плюс ежемесячный кредит и ваши докупки, минус свои траты.
-                Докупили — «Положил деньги» в меню счёта. Если деньги скоро кончатся, Hub заранее напишет в Telegram.
-              </p>
-            </div>
-          </div>
+          <div className="card-header"><h2 className="card-title">Счета ИИ</h2></div>
           {content}
         </>
       )}

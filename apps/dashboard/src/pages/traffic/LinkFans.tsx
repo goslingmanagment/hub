@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { FindField } from "@/components/ui/FindField";
 import { Fan, collidingFanNames, fanNameCollides } from "@agency_hub_core/ui";
@@ -30,10 +29,10 @@ export function LinkFans({ pageId, linkKind, linkRef, pageLabel }: {
     const matches = !search ? view.lines : view.lines.filter((line) => [line.name, line.username, line.fanRef].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
     return (
       <>
-        {isHubBeta ? <div className="tl-section-head">
+        <div className="tl-section-head">
           <p className="tlf-head">{view.head}</p>
           {view.lines.length > 0 && <FindField label={view.more ? "Поиск среди загруженных" : "Имя или логин"} value={search} onChange={setSearch} />}
-        </div> : <p className="tlf-head">{view.head}</p>}
+        </div>
         {matches.length === 0 && search && <p className="tlf-quiet">В загруженных строках совпадений нет.</p>}
         {view.lines.length > 0 && (
           <ul className={withMoney ? "tlf-list" : "tlf-list tlf-list-nomoney"}>
@@ -68,7 +67,7 @@ export function LinkFans({ pageId, linkKind, linkRef, pageLabel }: {
   })();
   return (
     <section className="tl-section" aria-label="Фаны">
-      <h2 className={isHubBeta ? "sr-only" : "tl-section-title"}>Фаны</h2>
+      <h2 className="sr-only">Фаны</h2>
       {body}
     </section>
   );

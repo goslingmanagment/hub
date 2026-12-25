@@ -13,16 +13,8 @@ import { kernel } from "@/api/sdk";
  * `adminPages`, `adminListDeviceTokens`, `adminListAccountLinks`,
  * `adminAiChatterLimits` (read only: the limit is changed in the console).
  *
- * Writes — each the console's request with the console's body
- * (apps/dashboard/src/api/adminUsers.ts):
- *   - a new link: `adminCreateAccountLink` { params: { userId }, body: { kind } } (:76-91);
- *   - revoke a link: `adminRevokeAccountLink` { userId, linkId } (:93-105);
- *   - end one device sign-in: `adminRevokeDeviceToken` { userId, tokenId } (:116-131);
- *   - every device: `adminRevokeDeviceTokens` { userId } (:135-149);
- *   - every sign-in: `adminTerminateAllAccess` { userId } (:153-168);
- *   - disable / restore: `adminDeactivateUser` / `adminReactivateUser` { userId } (:189-212);
- *   - delete for good: `adminDeleteUser` { userId }, with the console's cache care (:214-245);
- *   - open / remove a page: `adminAssignPage` { userId } { pageLabel } / `adminUnassignPage` { userId, pageLabel } (:247-267).
+ * Writes: a new link (`adminCreateAccountLink`), revoke a link, end one device's sign-in or every one, end every
+ * sign-in, disable and restore, delete for good, open and remove a page.
  * A minted link lives only in its mutation's result (gcTime 0) until the window
  * showing it closes and resets it: never in a query cache, a log or a URL path.
  * Query keys start with "access", but for the logins and the page catalog: one cache entry each with the console's
@@ -45,8 +37,8 @@ export function useAccessUsers() {
   return useQuery(usersQuery);
 }
 
-export function useAccessPages(enabled = true) {
-  return useQuery({ ...adminPagesQuery, enabled, staleTime: 5 * 60_000 });
+export function useAccessPages() {
+  return useQuery({ ...adminPagesQuery, staleTime: 5 * 60_000 });
 }
 
 export function useUserDevices(userId: number) {

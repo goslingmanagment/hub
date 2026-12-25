@@ -11,7 +11,7 @@ import { buildFanProfileNavigation, buildFansRoute, buildPageCollectionRoute, bu
 import { platformName } from "./platformUrls.js";
 import { contentopsScreen } from "./contentops.js";
 
-export { groupCommands, searchCommands, type CommandGroup } from "@agency_hub_core/ui/palette";
+export { groupCommands, searchCommands } from "@agency_hub_core/ui/palette";
 
 /** An entry either opens a screen (a fan's card with its way back) or switches the theme. */
 export type Command = PlaceCommand<FanProfileNavigationState>;

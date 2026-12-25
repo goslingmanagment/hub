@@ -315,25 +315,6 @@
     opacity: 1;
   }
 
-  /* ----------------------------------------------------------- Round 2 */
-
-  /* «Изменить в таблице»: a link that is a button (it closes the panel and lights the row). */
-  .access-link--button {
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    font-size: var(--ui-fs-14);
-    font-weight: 500;
-    cursor: pointer;
-    border-radius: var(--ui-radius-sm);
-  }
-
-  .access-link--button:focus-visible {
-    outline: var(--ui-focus);
-    outline-offset: 2px;
-  }
-
   /* ------------------------------------------------- The list */
 
   /*

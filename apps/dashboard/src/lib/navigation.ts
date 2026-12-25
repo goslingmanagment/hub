@@ -1,7 +1,6 @@
-import { hubBase } from "./hubEdition.js";
 import { pathSegment } from "@agency_hub_core/ui/path";
 import { isSafeInAppPath, withQuery } from "@agency_hub_core/ui/fanLinks";
-export { buildFanProfileNavigation, buildFansRoute, buildPageSpenderAutoListRoute, decodeRouteSegment, isSafeInAppPath, resolveFanProfileBackTarget, type FanProfileNavigationState } from "@agency_hub_core/ui/fanLinks";
+export { buildFanProfileNavigation, buildFansRoute, decodeRouteSegment, isSafeInAppPath, type FanProfileNavigationState } from "@agency_hub_core/ui/fanLinks";
 import { NO_SILENT_SIGNIN, contentopsEntryHref, isChatterSite, isConsoleSite, peerSiteOrigin, signInHopHref, silentSignInHref, silentSignInNames, workboardEntryHref } from "./sites.js";
 import type { Period, PeriodOption } from "../stores/periodStore.js";
 
@@ -61,8 +60,7 @@ export function buildPageCollectionRoute(pageLabel: string) {
 
 export function resolveLoginReturnPath(value: string | null | undefined): string {
   if (!value || !isSafeInAppPath(value)) return "/";
-  const path = decodeURIComponent(new URL(value, "https://hub.invalid").pathname).replace(/\/+$/, "");
-  const route = path.toLowerCase().replace(/^\/beta(?=\/)/, "");
+  const route = decodeURIComponent(new URL(value, "https://hub.invalid").pathname).replace(/\/+$/, "").toLowerCase();
   if (route === "/login") return "/";
   // /join carries its one-time invitation secret in the URL
   // fragment, precisely because a fragment is never sent to the server. `next`
@@ -114,7 +112,7 @@ export function silentSignInTry(search: URLSearchParams, returnTo: string): stri
   if (!Number.isInteger(asked) || asked < 0 || asked >= names.length) return null;
   const back = new URLSearchParams(returnTo === "/" ? {} : { next: returnTo });
   back.set(NO_SILENT_SIGNIN.param, asked + 1 < names.length ? String(asked + 1) : NO_SILENT_SIGNIN.value);
-  return silentSignInHref(names[asked]!, `${window.location.origin}${hubBase}/login?${back.toString()}`);
+  return silentSignInHref(names[asked]!, `${window.location.origin}/login?${back.toString()}`);
 }
 
 export function buildLoginRoute(returnTo: string): string {
@@ -220,9 +218,9 @@ export function afterSignIn(role: string, requested: string): string {
   const peer = peerSiteOrigin();
   if (peer === null || typeof window === "undefined") return home;
   if (isConsoleSite()) {
-    return signInHopHref(peer, !hasHub(role) || opensWorkboard(home) ? `${peer}${home}` : `${window.location.origin}${hubBase}${home}`);
+    return signInHopHref(peer, !hasHub(role) || opensWorkboard(home) ? `${peer}${home}` : `${window.location.origin}${home}`);
   }
-  return hasHub(role) ? signInHopHref(peer, `${window.location.origin}${hubBase}${home}`) : home;
+  return hasHub(role) ? signInHopHref(peer, `${window.location.origin}${home}`) : home;
 }
 
 /**

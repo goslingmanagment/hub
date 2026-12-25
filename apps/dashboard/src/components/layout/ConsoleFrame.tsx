@@ -1,14 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 import { useThemeStore, THEME_OPTIONS } from "@/lib/theme";
 import { useLocation } from "react-router";
-import { BETA_PATH, hubBase, isHubBeta } from "@/lib/hubEdition";
-import { useQuery } from "@tanstack/react-query";
-import { kernel } from "@/api/sdk";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useOwnerInbox } from "@/api/ownerInbox";
 import { PlaceFrame } from "@agency_hub_core/ui/components/Place";
 import type { Product } from "@agency_hub_core/contracts";
-import { carriedHref, consoleDays, crossHref, productHome, productLinks, productName, waitingCount, waitingQuery } from "@agency_hub_core/ui/place";
+import { carriedHref, consoleDays, crossHref, productHome, productLinks, productName } from "@agency_hub_core/ui/place";
 import { matchScreen, menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/screens";
 import { usePeopleIndex } from "@/api/people";
 import { useLogout } from "@/api/queries";
@@ -22,19 +20,7 @@ import { usePeriodStore } from "@/stores/periodStore";
 
 const COMPACT_WIDTH = "(min-width: 768px) and (max-width: 1090px)";
 
-function useClassicBadge() {
-  const waiting = useQuery({ ...waitingQuery(kernel), meta: { suppressGlobalError: true } });
-  return waitingCount(waiting);
-}
-
-function useOwnerBadge() {
-  return useOwnerInbox({ poll: true }).badge;
-}
-
-const useInboxBadge = isHubBeta ? useOwnerBadge : useClassicBadge;
-
 function savedFold() {
-  if (!isHubBeta) return false;
   try {
     const saved = localStorage.getItem("hub-side-fold");
     if (saved !== null) return saved === "yes";
@@ -82,14 +68,7 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
 }) {
   const location = useLocation();
   const [preference, setFolded] = useState(savedFold);
-  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_WIDTH).matches);
-  useEffect(() => {
-    if (!isHubBeta) return;
-    const width = window.matchMedia(COMPACT_WIDTH);
-    const adjust = () => setCompact(width.matches);
-    width.addEventListener("change", adjust);
-    return () => width.removeEventListener("change", adjust);
-  }, []);
+  const compact = useMediaQuery(COMPACT_WIDTH);
   const folded = preference ?? compact;
   function toggle() {
     try { localStorage.setItem("hub-side-fold", folded ? "no" : "yes"); } catch { /* Still folds for this visit. */ }
@@ -98,7 +77,7 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
   const logout = useLogout();
   const remembered = usePageFilterStore((state) => state.page);
   const storedPeriod = usePeriodStore((state) => state.period);
-  const badge = useInboxBadge();
+  const { badge } = useOwnerInbox({ poll: true });
   // Named as every screen names people: the registry's person holding the login (Workboard's foot says the same).
   const people = usePeopleIndex(user.role);
 
@@ -112,14 +91,13 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
   const origin = window.location.origin;
   const hrefOf = (item: MenuItem) => {
     // The badge is agency-wide even when the previous view was a single page.
-    if (isHubBeta && item.app === "console" && item.to === "/waiting") return `${item.to}?page=${ALL_PAGES_PARAM}`;
+    if (item.app === "console" && item.to === "/waiting") return `${item.to}?page=${ALL_PAGES_PARAM}`;
     return item.app === "console" ? item.to : crossHref(item.app, carriedHref(item, { page, days: consoleDays(period) }), origin);
   };
 
   // The local switcher stays on the demo host. Tasks and Monitor are external
   // tools only. Hub's ContentOps hand-off explains where its demo tasks live.
-  const places = productLinks(products, "hub", origin).map((place) =>
-    isHubBeta && place.id === "hub" ? { ...place, href: BETA_PATH + "/" } : place);
+  const places = productLinks(products, "hub", origin);
   const localPlaces = import.meta.env.MODE === "demo"
     ? places.filter((place) => !place.quiet).map((place) => place.id === "contentops"
       ? { ...place, href: contentopsScreen("publications") } : place)
@@ -130,45 +108,39 @@ export function ConsoleFrame({ user, products, searchOpen, setSearchOpen, childr
     try {
       await logout.mutateAsync();
       clearDashboardSession();
-      window.location.assign(hubBase + SIGNED_OUT_LOGIN);
+      window.location.assign(SIGNED_OUT_LOGIN);
     } catch { /* The mutation keeps the failure; an unconfirmed sign-out is said under the account. */ }
   }
 
-  const frame = (
-    <PlaceFrame
-      {...(isHubBeta ? {
-        groupStarts: ["money", "applications"],
-        searchLabel: "Поиск",
-        dock: ["home", "waiting", "money", "stats"],
-        tools: <MenuTools folded={folded} toggle={toggle} />,
-      } : {})}
-      here={{ app: "console", basename: hubBase }}
-      brand={productName("hub")}
-      home={productHome("hub")}
-      products={localPlaces}
-      menu={productMenu("hub", user.role)}
-      current={menuItemAt(location.pathname)}
-      hrefOf={hrefOf}
-      counts={{ waiting: badge }}
-      account={{
-        name: people.nameOf(user.id, user.username),
-        role: user.role,
-        edition: isHubBeta
-          ? { label: "Открыть обычный Hub", href: "/" }
-          : { label: "Открыть бету Hub", href: BETA_PATH + "/" },
-        signOut: () => void signOut(),
-        signingOut: logout.isPending,
-        signOutFailed: logout.isError,
-        // Workboard's screen: a page load, on the team's name.
-        onAccount: () => window.location.assign(workboardHere(ACCOUNT_SCREEN)),
-      }}
-      searchOpen={searchOpen}
-      setSearchOpen={setSearchOpen}
-    >
-      {children}
-    </PlaceFrame>
+  return (
+    <div className="hub-shell" data-fold={folded} data-demo={import.meta.env.MODE === "demo"}>
+      <PlaceFrame
+        here={{ app: "console", basename: "" }}
+        brand={productName("hub")}
+        home={productHome("hub")}
+        products={localPlaces}
+        searchLabel="Поиск"
+        menu={productMenu("hub", user.role)}
+        groupStarts={["money", "applications"]}
+        dock={["home", "waiting", "money", "stats"]}
+        tools={<MenuTools folded={folded} toggle={toggle} />}
+        current={menuItemAt(location.pathname)}
+        hrefOf={hrefOf}
+        counts={{ waiting: badge }}
+        account={{
+          name: people.nameOf(user.id, user.username),
+          role: user.role,
+          signOut: () => void signOut(),
+          signingOut: logout.isPending,
+          signOutFailed: logout.isError,
+          // Workboard's screen: a page load, on the team's name.
+          onAccount: () => window.location.assign(workboardHere(ACCOUNT_SCREEN)),
+        }}
+        searchOpen={searchOpen}
+        setSearchOpen={setSearchOpen}
+      >
+        {children}
+      </PlaceFrame>
+    </div>
   );
-  return isHubBeta
-    ? <div className="hub-shell" data-fold={folded} data-demo={import.meta.env.MODE === "demo"}>{frame}</div>
-    : frame;
 }

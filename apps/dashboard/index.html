@@ -7,10 +7,11 @@
     <!-- The theme chosen in the account menu, set before the first paint (src/lib/theme.ts). -->
     <script>try{var t=localStorage.getItem("hub-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
     <title>Hub</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x2B22;</text></svg>">
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <!-- From src/, so the build puts it under /assets/: on the team's name nginx gives this app no file outside it. -->
+    <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
+    <!-- Our own Inter (packages/ui): Russian and digits are on every screen; the wider subsets load when met. -->
+    <link rel="preload" href="../../packages/ui/src/styles/fonts/inter-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../../packages/ui/src/styles/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>

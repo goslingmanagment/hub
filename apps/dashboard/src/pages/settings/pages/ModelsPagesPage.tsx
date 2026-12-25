@@ -1,10 +1,5 @@
-import { useListState } from "@/components/layout/ListHistory";
-import { SearchFallback } from "@/components/ui/SearchFallback";
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { FindField } from "@/components/ui/FindField";
-import { Segmented } from "@/components/ui/Segmented";
 import { Plus } from "lucide-react";
 import type { AssignedPage, ModelListItem } from "@agency_hub_core/contracts";
 import {
@@ -18,11 +13,15 @@ import {
   useSyncOverview,
 } from "@/api/queries";
 import { useOfapiStatusQuery } from "@/api/waiting";
+import { useListState } from "@/components/layout/ListHistory";
 import { staleDataText } from "@/components/shared/QueryNotice";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { buildPageSectionRoute } from "@/lib/navigation";
 import { engineStatusState } from "../engine/engineDisplay.js";
@@ -272,27 +271,23 @@ export function ModelsPagesPage() {
           />
         )}
 
-        {isHubBeta && (
-          <>
-            <UnfinishedConnections />
-            {groups.length > 0 && (
-              <div className="hub-filters">
-                <Segmented label="Показать страницы" value={cut} onChange={setCut} options={[
-                  { value: "all", label: "Все", count: matching.size },
-                  { value: "attention", label: "Есть проблемы", count: count(attention) },
-                ]} />
-                <select className="select hub-platform-choice" aria-label="Площадка" value={platform} onChange={(event) => setPlatform(event.target.value)}>
-                  <option value="">Все площадки</option>
-                  {platforms.map((option) => <option key={option.key} value={option.key}>{option.title}</option>)}
-                </select>
-                <FindField label="Модель, страница или логин" value={query} onChange={setQuery} />
-              </div>
-            )}
-            {filtered && visible.length === 0 && (
-              <SearchFallback title="Нет подходящих страниц" count={term ? found.length : 0}
-                widen={() => { setCut("all"); setPlatform(""); }} reset={reset} />
-            )}
-          </>
+        <UnfinishedConnections />
+        {groups.length > 0 && (
+          <div className="hub-filters">
+            <Segmented label="Показать страницы" value={cut} onChange={setCut} options={[
+              { value: "all", label: "Все", count: matching.size },
+              { value: "attention", label: "Есть проблемы", count: count(attention) },
+            ]} />
+            <select className="select hub-platform-choice" aria-label="Площадка" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+              <option value="">Все площадки</option>
+              {platforms.map((option) => <option key={option.key} value={option.key}>{option.title}</option>)}
+            </select>
+            <FindField label="Модель, страница или логин" value={query} onChange={setQuery} />
+          </div>
+        )}
+        {filtered && visible.length === 0 && (
+          <SearchFallback title="Нет подходящих страниц" count={term ? found.length : 0}
+            widen={() => { setCut("all"); setPlatform(""); }} reset={reset} />
         )}
         {visible.map(({ group, index, total }) => (
           <ModelCard
@@ -318,12 +313,9 @@ export function ModelsPagesPage() {
           />
         ))}
 
-        {!isHubBeta && <UnfinishedConnections />}
         <Disclosure label="Подробнее">
           <p>Порядок моделей задаёт порядок в фильтре страницы и в списках консоли.</p>
-          <p>{isHubBeta
-            ? "В колонке «Кто работает» показаны чаттеры с доступом. Настроить доступ можно в разделе «Люди»."
-            : "«Кто работает»: чаттеры с доступом к странице; доступы меняются в «Команда → Сотрудники»."}</p>
+          <p>В колонке «Кто работает» показаны чаттеры с доступом. Настроить доступ можно в разделе «Люди».</p>
           <p>Отключённая страница сохраняет собранную историю.</p>
         </Disclosure>
       </div>

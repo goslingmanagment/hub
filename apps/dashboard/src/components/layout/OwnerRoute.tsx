@@ -1,9 +1,7 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { FileQuestion, LockKeyhole } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useAuthMe } from "@/api/queries";
-import { StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
 
 function Unavailable({ forbidden = false }: { forbidden?: boolean }) {
@@ -38,14 +36,7 @@ export function OwnerRoute({ children }: { children: ReactNode }) {
   }
 
   if (data?.user.role !== "owner") {
-    if (isHubBeta) return <Unavailable forbidden />;
-    return (
-      <StatusPanel
-        title="Нет доступа"
-        description="Этот экран только для владельца."
-        action={<Link to="/" className="btn btn-sm">На главную</Link>}
-      />
-    );
+    return <Unavailable forbidden />;
   }
 
   return <>{children}</>;
@@ -56,12 +47,5 @@ export function NotFoundScreen() {
   useEffect(() => {
     document.title = "Такой страницы нет — Hub";
   }, []);
-  if (isHubBeta) return <Unavailable />;
-  return (
-    <StatusPanel
-      title="Такой страницы нет"
-      description="Возможно, ссылка устарела или в ней опечатка."
-      action={<Link to="/" className="btn btn-sm">На главную</Link>}
-    />
-  );
+  return <Unavailable />;
 }

@@ -1,9 +1,8 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import type { AdminAiSpendResponse } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE } from "@agency_hub_core/shared";
 import { StackedBarChart, type StackedBarChartSeries } from "@/components/shared/StackedBarChart";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
-import { formatDayRange, formatAiUsd, formatBusinessDateShort, type UsagePeriod } from "@/lib/format";
+import { formatAiUsd, formatBusinessDateShort, type UsagePeriod } from "@/lib/format";
 import { anyFeatureLabel, callsWord, sharePct, todayMoscow } from "./aiShared.js";
 
 type Spend = AdminAiSpendResponse;
@@ -89,14 +88,7 @@ export function AiPeriodBlock({ data, mode, onShowMonth }: { data: Spend; mode: 
     <section className="card" aria-labelledby="ai-period-title">
       <div className="card-header">
         <div className="min-w-0">
-          {isHubBeta ? (
-            <h2 id="ai-period-title" className="card-title">Расходы на ИИ</h2>
-          ) : (
-            <>
-              <h2 id="ai-period-title" className="card-title">За период</h2>
-              <p className="card-description">{formatDayRange(data.from, data.to)}</p>
-            </>
-          )}
+          <h2 id="ai-period-title" className="card-title">Расходы на ИИ</h2>
         </div>
       </div>
       {empty ? (
@@ -113,7 +105,7 @@ export function AiPeriodBlock({ data, mode, onShowMonth }: { data: Spend; mode: 
             {mode !== "day" && (
               <Stat label="В день" value={formatAiUsd(Math.round(total.costMicroUsd / daysSoFar(data.from, data.to)))} meta="Среднее по дням периода" />
             )}
-            <Stat label={isHubBeta ? "Запросы чаттеров" : "По кнопке чаттера"} value={sharePct(human, total.costMicroUsd)} meta={isHubBeta ? (`${formatAiUsd(human)} · сам Hub ${formatAiUsd(background)}`) : (`${formatAiUsd(human)}; сам Hub ${formatAiUsd(background)}`)} />
+            <Stat label="Запросы чаттеров" value={sharePct(human, total.costMicroUsd)} meta={`${formatAiUsd(human)} · сам Hub ${formatAiUsd(background)}`} />
             {/* Two overlapping sets (a failed regeneration is both): shown apart, never summed. */}
             <Stat label="Перегенерации" value={formatAiUsd(total.regenerationMicroUsd)} meta={`ошибки и отмены ${formatAiUsd(total.failedMicroUsd)}`} />
           </StatGrid>

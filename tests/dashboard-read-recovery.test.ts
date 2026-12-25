@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { KernelApiError } from "@agency_hub_core/ui/hubClient";
 import { queryClient } from "../apps/dashboard/src/lib/queryClient.ts";
 
-vi.mock("../apps/dashboard/src/lib/hubEdition.ts", () => ({ isHubBeta: true }));
-
 const gateway = new KernelApiError("Bad Gateway", "server", 502, null, null);
 const queryKey = ["overviewRevenue", "7d"];
 
@@ -12,7 +10,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("beta revenue during API replacement", () => {
+describe("home reads during API replacement", () => {
   it("recovers a cold report after a seven-second outage and shares the read", async () => {
     vi.useFakeTimers();
     const start = Date.now();

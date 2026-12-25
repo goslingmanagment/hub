@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import {
@@ -44,7 +43,7 @@ function Text({ children, label }: { children: string; label: string }) {
 
 function HeldList({ rows }: { rows: readonly PeopleMessageRow[] }) {
   const [all, setAll] = useState(false);
-  if (isHubBeta) return (
+  return (
     <div className="hub-held">
       <ol>
         {(all ? rows : rows.slice(0, 5)).map((row) => (
@@ -72,21 +71,6 @@ function HeldList({ rows }: { rows: readonly PeopleMessageRow[] }) {
         </button>
       )}
     </div>
-  );
-  return (
-    <ol className="space-y-3">
-      {rows.map((row) => (
-        <li key={row.id} className="space-y-1">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-            <span className="font-medium text-text-primary">{row.to}</span>
-            <span className="text-text-secondary">{row.about}</span>
-            <span className="text-text-secondary">{moscow(row.at)}</span>
-            <StatusBadge tone="off" bare>{row.words}</StatusBadge>
-          </div>
-          <Text label={`Задержанное сообщение: ${row.to}`}>{row.text}</Text>
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -155,7 +139,7 @@ function KindCard({ kind, tokenSet, onTurn, done }: {
         </div>
         {kind.held.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-sm font-medium text-text-secondary">{isHubBeta ? "Задержанные за 7 дней" : "Задержанные за 7 дней, новые сверху: дословно то, что ушло бы"}</h3>
+            <h3 className="text-sm font-medium text-text-secondary">Задержанные за 7 дней</h3>
             <HeldList rows={kind.held} />
           </div>
         )}
@@ -243,41 +227,35 @@ export function PeopleMessagesPage() {
           <Notice tone={data.tokenSet ? "info" : "warning"} role="status">
             {data.sentence} Включено видов: {on} из {data.kinds.length}. За 7 дней задержано {held} {ruPlural(held, "сообщение", "сообщения", "сообщений")}.
           </Notice>
-          {isHubBeta ? (
-            active && (
-              <div className="hub-messages">
-                <nav className="card" aria-label="Виды сообщений">
-                  <div className="card-header">
-                    <h2 className="card-title">Сообщения</h2>
-                    <a className="hub-drill" href="#people-messages-chats">Рабочие чаты</a>
-                  </div>
-                  {data.kinds.map((kind) => (
-                    <button type="button" key={kind.kind} onClick={() => setSelected(kind.kind)}
-                      aria-pressed={kind.kind === active.kind} aria-controls="hub-message-detail">
-                      <span>
-                        {kind.title}
-                        <small className="hub-meta">
-                          {kind.on ? "Включено" : "Выключено"} · {countsLine(kind)}
-                          {kind.blockedFor.length > 0 && <span className="hub-message-risk"> · Не все чаты заданы</span>}
-                        </small>
-                      </span>
-                      <ChevronRight size={16} aria-hidden />
-                    </button>
-                  ))}
-                  <select aria-label="Вид сообщения" className="select" value={active.kind} onChange={(event) => setSelected(event.target.value)}>
-                    {data.kinds.map((kind) => <option key={kind.kind} value={kind.kind}>{kind.title} · {kind.counts.held}</option>)}
-                  </select>
-                </nav>
-                <div id="hub-message-detail">
-                  <KindCard key={active.kind} kind={active} tokenSet={data.tokenSet}
-                    onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[active.kind]} />
+          {active && (
+            <div className="hub-messages">
+              <nav className="card" aria-label="Виды сообщений">
+                <div className="card-header">
+                  <h2 className="card-title">Сообщения</h2>
+                  <a className="hub-drill" href="#people-messages-chats">Рабочие чаты</a>
                 </div>
+                {data.kinds.map((kind) => (
+                  <button type="button" key={kind.kind} onClick={() => setSelected(kind.kind)}
+                    aria-pressed={kind.kind === active.kind} aria-controls="hub-message-detail">
+                    <span>
+                      {kind.title}
+                      <small className="hub-meta">
+                        {kind.on ? "Включено" : "Выключено"} · {countsLine(kind)}
+                        {kind.blockedFor.length > 0 && <span className="hub-message-risk"> · Не все чаты заданы</span>}
+                      </small>
+                    </span>
+                    <ChevronRight size={16} aria-hidden />
+                  </button>
+                ))}
+                <select aria-label="Вид сообщения" className="select" value={active.kind} onChange={(event) => setSelected(event.target.value)}>
+                  {data.kinds.map((kind) => <option key={kind.kind} value={kind.kind}>{kind.title} · {kind.counts.held}</option>)}
+                </select>
+              </nav>
+              <div id="hub-message-detail">
+                <KindCard key={active.kind} kind={active} tokenSet={data.tokenSet}
+                  onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[active.kind]} />
               </div>
-            )
-          ) : (
-            data.kinds.map((kind) => (
-              <KindCard key={kind.kind} kind={kind} tokenSet={data.tokenSet} onTurn={(one, next) => { turn.reset(); setAsking({ kind: one, on: next }); }} done={done[kind.kind]} />
-            ))
+            </div>
           )}
           <ChatsBlock chats={data.chats} />
         </>

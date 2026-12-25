@@ -5,7 +5,6 @@
   /* ── A screen of Анкеты: blocks 24 apart ────────────────────────────── */
   .team-screen { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .team-muted { font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
-  .team-count { margin-left: 4px; font-weight: 400; color: var(--color-text-secondary); }
 
   /* Names, labels and fans as links: quiet at rest, a line on hover. */
   .team-link {
@@ -16,10 +15,6 @@
   }
   .team-link:hover { text-decoration: underline; text-decoration-color: currentColor; }
   .team-row-link { cursor: pointer; }
-  /* A tile's change against the period before may wrap on a narrow screen. */
-  .team-screen .stat-meta .delta { white-space: normal; }
-  /* A row of several lines reads from its top. */
-  .data-table tr.align-top > td { vertical-align: top; }
 
   /* A table anywhere inside a card runs to the card's edges, without a frame of its own. */
   .team-screen .card .table-wrap { border: 0; border-radius: 0; background: transparent; }

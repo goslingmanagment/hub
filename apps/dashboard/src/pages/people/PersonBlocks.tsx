@@ -1,6 +1,5 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { Check, Pencil, RotateCcw, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { AdminPersonUpdateBody } from "@agency_hub_core/contracts";
 import { Badge, Button, Card, Field, KeyValue, Modal, Notice, Select, Switch, TextInput, Textarea, toast } from "@agency_hub_core/ui";
 import { formatDay } from "@agency_hub_core/ui/format";
@@ -157,32 +156,11 @@ export function proposalLines(proposal: Pick<Proposal, "change">): string[] {
 
 // ── the person ───────────────────────────────────────────────────────────────
 
-export function EditButton({ onClick, children = "Изменить" }: { onClick: () => void; children?: ReactNode }) {
-  return <Button size="sm" variant="ghost" icon={Pencil} onClick={onClick}>{children}</Button>;
-}
-
 export function PersonBlock({ person, onEdit }: { person: RegistryPerson; onEdit: (() => void) | undefined }) {
   const telegram = [person.telegram.handle ? `@${person.telegram.handle}` : null, person.telegram.userId ? `id ${person.telegram.userId}` : null].filter(Boolean).join(", ");
   const doneSteps = person.onboarding.filter((step) => step.doneAt !== null).length;
-  if (!isHubBeta) return (
-    <Card title="Человек" actions={onEdit && <EditButton onClick={onEdit} />}>
-      <KeyValue
-        items={[
-          { label: "Имя", value: person.displayName },
-          { label: "Код", value: <code className="registry-code">{person.code}</code> },
-          { label: "Роль", value: PERSON_ROLE_WORD[person.role] ?? person.role },
-          { label: "Состояние", value: `${PERSON_STATE_WORD[person.state] ?? person.state}${person.state === "left" && person.leftOn ? `, с ${formatDay(person.leftOn)}` : ""}` },
-          { label: "Telegram", value: telegram || "—" },
-          { label: "Тег отчёта", value: person.telegram.reportTag ?? "—" },
-          ...(person.onboarding.length > 0 ? [{ label: "Оформление", value: `${doneSteps} из ${person.onboarding.length} ${ruPlural(person.onboarding.length, "шага", "шагов", "шагов")}: ${person.onboarding.map((step) => `${step.step}${step.doneAt ? "" : " (нет)"}`).join(", ")}` }] : []),
-          ...(person.note ? [{ label: "Заметка", value: person.note }] : []),
-        ]}
-      />
-    </Card>
-  );
-
   return (
-    <Card title="Данные профиля" actions={onEdit && <EditButton onClick={onEdit} />}>
+    <Card title="Данные профиля" actions={onEdit && <Button size="sm" variant="ghost" icon={Pencil} onClick={onEdit}>Изменить</Button>}>
       <KeyValue
         items={[
           ...(person.state === "left" && person.leftOn ? [{ label: "Дата ухода", value: formatDay(person.leftOn) }] : []),
@@ -216,7 +194,7 @@ const RIGHT_SWITCHES: ReadonlyArray<{ right: RegistryPerson["rights"][number]["r
   },
 ];
 
-export function RightsBlock({ person, canEdit }: { person: RegistryPerson; canEdit: boolean }) {
+export function RightsBlock({ person }: { person: RegistryPerson }) {
   const update = useUpdatePerson(person.code);
   const held = new Set(person.rights.map((right) => right.right));
   const applicable = RIGHT_SWITCHES.filter((right) => right.kind === person.kind);
@@ -229,7 +207,7 @@ export function RightsBlock({ person, canEdit }: { person: RegistryPerson; canEd
   };
   return (
     <Card title="Права" description="Узкие права рядом с ролью.">
-      {canEdit && applicable.length > 0 ? <div className="registry-rights">{applicable.map((right) => (
+      {applicable.length > 0 ? <div className="registry-rights">{applicable.map((right) => (
         <Switch
           key={right.right}
           label={right.label}

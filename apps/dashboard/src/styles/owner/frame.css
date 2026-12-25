@@ -15,9 +15,8 @@
 .ui-side .ui-side__brand { width: fit-content; max-width: calc(100% - 34px); }
 .ui-side__brand--switch > span { flex: none; white-space: nowrap; }
 .ui-side .ui-side__brand--switch { gap: 8px; padding-inline: 8px; }
-.hub-shell[data-demo=true] .ui-side__brand > span::after { content: "Демо"; }
-.hub-shell .ui-side__brand > span::after {
-  content: "Бета";
+.hub-shell[data-demo=true] .ui-side__brand > span::after {
+  content: "Демо";
   margin-left: 9px;
   display: inline-block;
   vertical-align: 2px;

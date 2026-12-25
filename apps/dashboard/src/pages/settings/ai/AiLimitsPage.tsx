@@ -1,16 +1,15 @@
-import { useListState } from "@/components/layout/ListHistory";
-import { SearchFallback } from "@/components/ui/SearchFallback";
-import { isHubBeta } from "@/lib/hubEdition";
-import { FindField } from "@/components/ui/FindField";
-import { Initials } from "@/components/ui/Initials";
-import { Segmented } from "@/components/ui/Segmented";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AdminAiChatterLimit } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE, previousBusinessDate, toBusinessDate } from "@agency_hub_core/shared";
 import { useAdminAiChatterLimits } from "@/api/adminAiSpend";
+import { useListState } from "@/components/layout/ListHistory";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton, StatCardSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
+import { Initials } from "@/components/ui/Initials";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { personHref } from "@/lib/workboard";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -134,7 +133,7 @@ export function AiLimitsPage() {
         {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} />}
         <StatGrid className="settings-pool">
           <Stat
-            label={isHubBeta ? "Остаток общего запаса" : "Осталось в общем запасе"}
+            label="Остаток общего запаса"
             value={formatAiUsd(pool.remainingMicroUsd)}
             meta={pool.remainingMicroUsd <= 0 && pool.microUsd > 0 ? "Запас кончился" : undefined}
           />
@@ -146,16 +145,14 @@ export function AiLimitsPage() {
           <StatusPanel title="Сотрудников пока нет" description="Лимиты появятся, когда в команде будут люди." />
         ) : (
           <div className="card">
-            {isHubBeta && (
-              <div className="card-header hub-filters">
-                <Segmented label="Расход лимита" value={cut} onChange={setCut} options={[
-                  { value: "all", label: "Все", count: matching.length },
-                  { value: "pool", label: "Из запаса", count: usingPool.length },
-                  { value: "blocked", label: "Лимит исчерпан", count: blocked.length },
-                ]} />
-                <FindField label="Логин или роль" value={query} onChange={setQuery} />
-              </div>
-            )}
+            <div className="card-header hub-filters">
+              <Segmented label="Расход лимита" value={cut} onChange={setCut} options={[
+                { value: "all", label: "Все", count: matching.length },
+                { value: "pool", label: "Из запаса", count: usingPool.length },
+                { value: "blocked", label: "Лимит исчерпан", count: blocked.length },
+              ]} />
+              <FindField label="Логин или роль" value={query} onChange={setQuery} />
+            </div>
             {rows.length === 0 && <SearchFallback title="Нет подходящих сотрудников" count={term ? matching.length : 0}
               widen={() => setCut("all")} reset={reset} />}
             <div className="table-wrap" hidden={!rows.length}>
@@ -179,17 +176,12 @@ export function AiLimitsPage() {
                       <tr key={person.userId} id={`person-${person.userId}`} className={lit === person.userId ? "settings-row-flash" : undefined}>
                         <td>
                           <div className="settings-person">
-                            {isHubBeta ? (
-                              <Link to={personHref(person.userId, false)} className="settings-link hub-person">
-                                <Initials name={person.username} />
-                                <span>{person.username}<small className="hub-meta">{ROLE_WORDS[person.role] ?? person.role}</small></span>
-                              </Link>
-                            ) : (
-                              <a href={personHref(person.userId, false)} className="settings-link font-medium">{person.username}</a>
-                            )}
+                            <Link to={personHref(person.userId, false)} className="settings-link hub-person">
+                              <Initials name={person.username} />
+                              <span>{person.username}<small className="hub-meta">{ROLE_WORDS[person.role] ?? person.role}</small></span>
+                            </Link>
                             {badge && <StatusBadge status={badge} />}
                           </div>
-                          {!isHubBeta && <div className="settings-second">{ROLE_WORDS[person.role] ?? person.role}</div>}
                         </td>
                         <td className="num" data-label={dataLive ? "Сегодня" : dayLabel}>
                           <div>

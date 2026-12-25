@@ -1,18 +1,16 @@
-import { useListState } from "@/components/layout/ListHistory";
-import { SearchFallback } from "@/components/ui/SearchFallback";
-import { isHubBeta } from "@/lib/hubEdition";
-import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
 import { useMemo } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { FindField } from "@/components/ui/FindField";
-import { Segmented } from "@/components/ui/Segmented";
 import { ArrowUpRight, AudioLines, BookUser, Bot, ChevronDown, FileKey, Image, Images, MessagesSquare, NotebookPen, Paperclip, Search, type LucideIcon } from "lucide-react";
 import { useAdminConfig } from "@/api/adminConfig";
+import { useListState } from "@/components/layout/ListHistory";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { FindField } from "@/components/ui/FindField";
 import { KeyValue } from "@/components/ui/KeyValue";
 import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { HUB_FEATURES, featureSettingsHref } from "../featureCatalog.js";
@@ -61,7 +59,6 @@ export function AiFeaturesPage() {
   const expanded = params.get("feature");
   const rows = useMemo(() => (query.data ? HUB_FEATURES.map((feature) => ({ feature, state: featureState(feature, query.data!) })) : []), [query.data]);
   const tuning = hash === "#tuning";
-  useScrollToAnchor("tuning", !isHubBeta && tuning && query.data !== undefined);
   const [cut, setCut] = useListState<"all" | "off">("cut", "all");
   const [term, setTerm] = useListState<string>("term", "");
 
@@ -110,28 +107,19 @@ export function AiFeaturesPage() {
           </div>
         )}
 
-        {isHubBeta && (
-          <nav className="hub-feature-mode" aria-label="Настройки ИИ">
-            <Link to={{ search: params.toString() }} aria-current={tuning ? undefined : "page"}>Доступность функций</Link>
-            <Link to={{ search: params.toString(), hash: "#tuning" }} aria-current={tuning ? "page" : undefined}>Модели и параметры</Link>
-          </nav>
-        )}
-        {(!isHubBeta || !tuning) && (
+        <nav className="hub-feature-mode" aria-label="Настройки ИИ">
+          <Link to={{ search: params.toString() }} aria-current={tuning ? undefined : "page"}>Доступность функций</Link>
+          <Link to={{ search: params.toString(), hash: "#tuning" }} aria-current={tuning ? "page" : undefined}>Модели и параметры</Link>
+        </nav>
+        {!tuning && (
           <section className="card" aria-label="Доступность функций">
-            {isHubBeta ? (
-              <div className="card-header hub-filters">
-                <Segmented label="Состояние функций" value={cut} onChange={setCut} options={[
-                  { value: "all", label: "Все", count: matching.length },
-                  { value: "off", label: "Выключены", count: off.length },
-                ]} />
-                <FindField label="Название или описание" value={term} onChange={setTerm} />
-              </div>
-            ) : (
-              <div className="card-header">
-                <h2 id="features-title" className="card-title">Что включено</h2>
-                <span className="card-description tabular-nums">Выключено: {off.length} из {rows.length}</span>
-              </div>
-            )}
+            <div className="card-header hub-filters">
+              <Segmented label="Состояние функций" value={cut} onChange={setCut} options={[
+                { value: "all", label: "Все", count: matching.length },
+                { value: "off", label: "Выключены", count: off.length },
+              ]} />
+              <FindField label="Название или описание" value={term} onChange={setTerm} />
+            </div>
             {visible.length === 0 && <SearchFallback title="Нет подходящих функций" count={term.trim() ? matching.length : 0}
               widen={() => setCut("all")} reset={() => { setTerm(""); setCut("all"); }} />}
             <div className="settings-feature-list">
@@ -141,7 +129,7 @@ export function AiFeaturesPage() {
                 const status = featureStatus(feature, state);
                 return (
                   <article key={feature.id} className={`settings-feature ${isOpen ? "is-open" : ""}`}>
-                    <div className={isHubBeta ? "hub-feature-line" : undefined}>
+                    <div className="hub-feature-line">
                       <button
                         type="button"
                         className="settings-feature-row"
@@ -149,7 +137,7 @@ export function AiFeaturesPage() {
                         aria-controls={`feature-detail-${feature.id}`}
                         onClick={() => toggle(feature.id)}
                       >
-                        {isHubBeta && <span className="hub-glyph"><Symbol size={19} aria-hidden /></span>}
+                        <span className="hub-glyph"><Symbol size={19} aria-hidden /></span>
                         <span className="settings-feature-text">
                           <span className="settings-feature-title">{feature.title}</span>
                           <span className="settings-second">{feature.summary}</span>
@@ -160,11 +148,9 @@ export function AiFeaturesPage() {
                         </span>
                         <ChevronDown size={18} aria-hidden="true" className="settings-feature-chevron" />
                       </button>
-                      {isHubBeta && (
-                        <Link className="hub-drill" to={featureSettingsHref(feature)} aria-label={`Настроить · ${feature.title}`}>
-                          <span>Настроить</span> <ArrowUpRight size={16} aria-hidden />
-                        </Link>
-                      )}
+                      <Link className="hub-drill" to={featureSettingsHref(feature)} aria-label={`Настроить · ${feature.title}`}>
+                        <span>Настроить</span> <ArrowUpRight size={16} aria-hidden />
+                      </Link>
                     </div>
                     {isOpen && (
                       <div id={`feature-detail-${feature.id}`} className="settings-feature-detail">
@@ -175,7 +161,6 @@ export function AiFeaturesPage() {
                           { label: "Сейчас", value: `${state.label}: ${state.detail}` },
                         ]} />
                         <div className="settings-feature-links">
-                          {!isHubBeta && <Link className="btn btn-sm" to={featureSettingsHref(feature)}>Настроить</Link>}
                           <Link className="link" to={feature.evidenceHref}>{feature.evidenceLabel}</Link>
                         </div>
                       </div>
@@ -186,7 +171,7 @@ export function AiFeaturesPage() {
             </div>
           </section>
         )}
-        {(!isHubBeta || tuning) && <FeatureTuningTable data={query.data} stale={query.isError} />}
+        {tuning && <FeatureTuningTable data={query.data} stale={query.isError} />}
 
         <div className="settings-bottom">
           <Disclosure>

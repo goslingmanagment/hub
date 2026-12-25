@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 /**
  * Group system: Система (design/screens/system.md). Every screen here is the
  * owner's, but one: a team lead reads «Медиа» and «Выгрузки» of the OnlyFans API.
@@ -6,12 +5,12 @@ import { isHubBeta } from "@/lib/hubEdition";
 import { Route } from "react-router";
 import { named, Owner } from "./shared.js";
 
-const CollectionPage = named(() => isHubBeta ? import("@/pages/system/collection/CollectionPage.beta") : import("@/pages/system/collection/CollectionPage"), "CollectionPage");
+const CollectionPage = named(() => import("@/pages/system/collection/CollectionPage"), "CollectionPage");
 const CollectionPageDetail = named(() => import("@/pages/system/collection/CollectionPageDetail"), "CollectionPageDetail");
 const FailuresPage = named(() => import("@/pages/system/failures/FailuresPage"), "FailuresPage");
-const HistoryRequestsPage = named(() => isHubBeta ? import("@/pages/system/history/HistoryRequestsPage.beta") : import("@/pages/system/history/HistoryRequestsPage"), "HistoryRequestsPage");
+const HistoryRequestsPage = named(() => import("@/pages/system/history/HistoryRequestsPage"), "HistoryRequestsPage");
 const AgentKeysPage = named(() => import("@/pages/system/agent-keys/AgentKeysPage"), "AgentKeysPage");
-const AgentReportsPage = named(() => isHubBeta ? import("@/pages/system/reports/AgentReportsPage.beta") : import("@/pages/system/reports/AgentReportsPage"), "AgentReportsPage");
+const AgentReportsPage = named(() => import("@/pages/system/reports/AgentReportsPage"), "AgentReportsPage");
 const AgentReportPage = named(() => import("@/pages/system/reports/AgentReportPage"), "AgentReportPage");
 const SystemStatePage = named(() => import("@/pages/system/state/SystemStatePage"), "SystemStatePage");
 const PeopleMessagesPage = named(() => import("@/pages/system/people-messages/PeopleMessagesPage"), "PeopleMessagesPage");

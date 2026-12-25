@@ -1,11 +1,9 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState, type ComponentPropsWithoutRef } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { PLACES } from "@agency_hub_core/look";
 
 /** Same mark as the product switcher. Invitations belong to Workboard. */
 export function EntryBrand({ workboard }: { workboard: boolean }) {
-  if (!isHubBeta) return <h1 className="entry-logo">{workboard ? PLACES.workboard : PLACES.hub}</h1>;
   return (
     <h1 className="entry-logo" data-place={workboard ? "workboard" : "hub"}>
       <svg viewBox="0 0 32 32" width={34} height={34} aria-hidden>
@@ -21,7 +19,6 @@ export function EntryBrand({ workboard }: { workboard: boolean }) {
 
 export function PasswordInput(props: Omit<ComponentPropsWithoutRef<"input">, "type">) {
   const [shown, setShown] = useState(false);
-  if (!isHubBeta) return <input {...props} type="password" />;
   const title = shown ? "Скрыть пароль" : "Показать пароль";
   const Icon = shown ? EyeOff : Eye;
   return (

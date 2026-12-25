@@ -44,14 +44,6 @@
   .access-panel {
     display: flex;
     flex-direction: column;
-    gap: 28px;
-  }
-
-  .access-panel:focus {
-    outline: none;
-  }
-
-  .access-panel--page {
     gap: 24px;
   }
 
@@ -74,37 +66,10 @@
     }
   }
 
-  .access-block {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .access-block + .access-block {
-    padding-top: 24px;
-    border-top: 1px solid var(--ui-line);
-  }
-
   .access-block__body {
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-
-  .access-block__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 32px;
-  }
-
-  .access-block__title {
-    margin: 0;
-    color: var(--ui-text);
-    font-size: var(--ui-fs-16);
-    line-height: var(--ui-lh-16);
-    font-weight: 600;
   }
 
   .access-pages {

@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import { useAgentHydrationRequests } from "@/api/queries";
 import { usePageFilter } from "@/components/layout/usePageFilter";
+import { Segmented } from "@/components/ui/Segmented";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { freshOf, OfapiOffBanner, OfapiUnknownNotice, useOfapi } from "../shared.js";
@@ -17,6 +18,28 @@ export function HistoryRequestsPage() {
   // The same read the card makes: the header's freshness and refresh.
   const list = useAgentHydrationRequests({ ...(state === "all" ? {} : { state }), limit: filter.page ? 200 : 50 });
 
+  const setState = (value: string) => {
+    const next = new URLSearchParams(search);
+    if (value === "requested") next.delete("state");
+    else next.set("state", value);
+    setSearch(next);
+  };
+  const filterControl = (
+    <div className="hub-filters hub-hydration-filter">
+      <Segmented label="Отбор заявок агентов" value={state} onChange={setState} options={[
+        { value: "requested", label: "Ждут решения" },
+        { value: "all", label: "Все" },
+      ]} />
+      <select aria-label="Другое состояние заявки" className="select sys-select" value={state === "requested" || state === "all" ? "" : state}
+        onChange={(event) => setState(event.currentTarget.value)}>
+        <option disabled value="">По состоянию</option>
+        {HYDRATION_STATE_FILTERS.filter((entry) => !["requested", "all"].includes(entry.value)).map((entry) => (
+          <option key={entry.value} value={entry.value}>{entry.label}</option>
+        ))}
+      </select>
+    </div>
+  );
+
   return (
     <div className="space-y-6 sys-screen">
       <PageHeader fresh={freshOf(list)} />
@@ -25,33 +48,13 @@ export function HistoryRequestsPage() {
       )}
       <OfapiUnknownNotice ofapi={ofapi} />
 
-      <div className="space-y-3">
-        <div className="table-toolbar sys-toolbar">
-          <label className="sys-inline-field">
-            <span className="text-text-secondary">Состояние</span>
-            <select
-              className="select sys-select"
-              value={state}
-              onChange={(event) => {
-                const next = new URLSearchParams(search);
-                if (event.target.value === "requested") next.delete("state");
-                else next.set("state", event.target.value);
-                setSearch(next);
-              }}
-            >
-              {HYDRATION_STATE_FILTERS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-            </select>
-          </label>
-        </div>
-        {filter.page && (
-          <p className="table-toolbar-note">
-            Показаны заявки {filter.page}.{" "}
-            <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
-          </p>
-        )}
-      </div>
-
-      <AgentRequestsCard state={state} pageLabel={filter.page} ofapi={ofapi} onShowAllPages={() => filter.select(null)} />
+      {filter.page && (
+        <p className="table-toolbar-note">
+          Показаны заявки {filter.page}.{" "}
+          <button type="button" className="link" onClick={() => filter.select(null)}>Показать все страницы</button>
+        </p>
+      )}
+      <AgentRequestsCard state={state} filterControl={filterControl} pageLabel={filter.page} ofapi={ofapi} onShowAllPages={() => filter.select(null)} />
       <EngineRequestsCard pageLabel={filter.page ?? undefined} />
 
       <Disclosure label="Как это считается">

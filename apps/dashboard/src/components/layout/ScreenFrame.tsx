@@ -1,9 +1,6 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { useBetaLayout } from "@/lib/useBetaLayout";
-import { Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, CircleHelp } from "lucide-react";
-import { useOfapiStatus } from "@/api/waiting";
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link, Outlet, useLocation, useSearchParams } from "react-router";
 import { useAuthMe } from "@/api/queries";
 import { Notice } from "@/components/ui/Notice";
 import { SectionTabs, type SectionTabItem } from "@/components/ui/SectionTabs";
@@ -24,11 +21,12 @@ import {
 } from "@agency_hub_core/ui/screens";
 import { scopedTraffic, trafficBackLink } from "@/lib/trafficNavigation";
 import { workboardHere } from "@/lib/navigation";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { PageScopeGate } from "./PageScopeGate.js";
 import { PageFilterChip } from "./PageFilterChip.js";
 import { PeriodControl, PeriodMissingNote } from "./PeriodControl.js";
 import { usePageFilter, usePageFilterSync } from "./usePageFilter.js";
-import { BetaScreen, useListCrumb } from "./ListHistory.js";
+import { ScreenWithHistory, useListCrumb } from "./ListHistory.js";
 
 export function ScreenFallback() {
   return <div role="status" className="py-16 text-center text-sm text-text-muted">Загружаем экран…</div>;
@@ -50,7 +48,7 @@ function Crumbs({ crumbs }: { crumbs: readonly Crumb[] }) {
   const destination = useListCrumb();
   return (
     <nav aria-label="Где вы находитесь" className="page-crumbs">
-      {crumbs.filter((crumb, index) => !isHubBeta || !crumb.to || crumb.to !== crumbs[index + 1]?.to).map((crumb, index) => (
+      {crumbs.filter((crumb, index) => !crumb.to || crumb.to !== crumbs[index + 1]?.to).map((crumb, index) => (
         <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1">
           {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
           {crumb.to ? <Link {...destination(trafficBackLink(crumb.to))}>{crumb.label}</Link> : <span>{crumb.label}</span>}
@@ -79,7 +77,7 @@ function OutsideLinks({ outside, role }: { outside: NonNullable<Section["outside
     // Another section of Hub itself: a link inside the console.
     return (
       <span className="section-outside">
-        {isHubBeta && page && (pathname === "/stats" || pathname.startsWith("/stats/")) && (
+        {page && (pathname === "/stats" || pathname.startsWith("/stats/")) && (
           <Link className="section-tab" to={scopedTraffic("/traffic/sources", page)}>Трафик страницы <ArrowUpRight size={14} aria-hidden /></Link>
         )}
         {outside.links.map((link) => <Link key={link.to} className="section-tab" to={link.to} title={link.title}>{link.label}</Link>)}
@@ -91,7 +89,7 @@ function OutsideLinks({ outside, role }: { outside: NonNullable<Section["outside
   if (links.length === 0) return null;
   return (
     <span className="section-outside">
-      {links.map((link) => <a key={link.to} className="section-tab" href={workboardHere(link.to)} title={link.title}>{link.label}{isHubBeta && <ArrowUpRight size={14} aria-hidden />}</a>)}
+      {links.map((link) => <a key={link.to} className="section-tab" href={workboardHere(link.to)} title={link.title}>{link.label}<ArrowUpRight size={14} aria-hidden /></a>)}
     </span>
   );
 }
@@ -118,7 +116,7 @@ function SectionRow({ section, role, screen, search }: { section: Section; role:
 /** One navigation row leaves the full width for administration tables. Use
  * the screen registry for access and URLs, including entries without a deep page. */
 function AdminRow({ section, role, screen, search }: { section: Section; role: Role; screen: Screen; search: URLSearchParams }) {
-  const wide = useBetaLayout("(min-width: 1560px)");
+  const wide = useMediaQuery("(min-width: 1560px)");
   const tabs = visibleSectionTabs(section, role);
   const items = tabs.flatMap((tab) => tabRow(tab, role).map((target) => ({
     id: target.id,
@@ -150,89 +148,21 @@ function Help({ why }: { why: string }) {
   );
 }
 
-/** Settings and System: a list on the left, a select on a narrow screen. */
-function SideMenu({ section, role, screen, search, children }: {
-  section: Section;
-  role: Role;
-  screen: Screen;
-  search: URLSearchParams;
-  children: ReactNode;
-}) {
-  const navigate = useNavigate();
-  const ofapi = useOfapiStatus(role);
-  const tabs = visibleSectionTabs(section, role);
-  const currentTab = tabOfScreen(section, screen.id);
-  const entries = tabs.flatMap((item) => (item.listedInSideMenu
-    ? tabRow(item, role).map((target) => ({ to: linkTo(target, search), label: `${item.label}: ${target.label}`, tab: item, screen: target }))
-    : [{ to: linkTo(tabRow(item, role)[0]!, search), label: item.label, tab: item, screen: tabRow(item, role)[0]! }]));
-  const currentEntry = entries.find((entry) => entry.screen.id === screen.id) ?? entries.find((entry) => entry.tab.id === currentTab?.id);
-
-  // A section closed to this role: its refusal stands alone, beside no empty column.
-  if (entries.length === 0) return <>{children}</>;
-
+function RejectedPageNotice() {
+  const filter = usePageFilter();
+  if (!filter.rejected) return null;
+  // What is on the screen instead: one page, or every page. A screen that waits
+  // for a choice shows neither yet, and its table says so.
+  const shown = filter.page !== null
+    ? ` Показана ${filter.page}.`
+    : filter.mode === "one" ? "" : " Показаны все страницы.";
   return (
-    <div className="side-nav-layout">
-      <nav aria-label={`Разделы: ${section.label}`} className="side-nav">
-        <ul className="side-nav-list">
-          {tabs.map((item) => {
-            const isCurrent = item.id === currentTab?.id;
-            const first = tabRow(item, role)[0]!;
-            return (
-              <li key={item.id}>
-                <Link to={linkTo(first, search)} className="side-nav-link" aria-current={isCurrent && !item.listedInSideMenu ? "page" : undefined}>
-                  {item.label}
-                  {item.note && ofapi === "off" && <span className="side-nav-note">{item.note}</span>}
-                </Link>
-                {item.listedInSideMenu && isCurrent && (
-                  <ul className="side-nav-sub">
-                    {tabRow(item, role).map((target) => (
-                      <li key={target.id}>
-                        <Link to={linkTo(target, search)} className="side-nav-link" aria-current={target.id === screen.id ? "page" : undefined}>
-                          {target.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-      <div className="min-w-0">
-        <label className="side-nav-select mb-6">
-          <span className="field-label">Раздел</span>
-          <select className="select" value={currentEntry?.to ?? ""} onChange={(event) => navigate(event.target.value)}>
-            {entries.map((entry) => <option key={entry.to} value={entry.to}>{entry.label}</option>)}
-          </select>
-        </label>
-        {currentTab && !currentTab.listedInSideMenu && <SubRow sectionTab={currentTab} role={role} screen={screen} search={search} />}
-        {children}
-      </div>
+    <div className="screen-notices">
+      <Notice tone="warning" role="status">
+        Страница «{filter.rejected}» не найдена или недоступна.{shown}
+      </Notice>
     </div>
   );
-}
-
-function FilterNotices() {
-  const filter = usePageFilter();
-  const notices: ReactNode[] = [];
-  if (filter.rejected) {
-    // What is on the screen instead: one page, or every page. A screen that waits
-    // for a choice shows neither yet, and its table says so.
-    const shown = filter.page !== null
-      ? ` Показана ${filter.page}.`
-      : filter.mode === "one" ? "" : " Показаны все страницы.";
-    notices.push(
-      <Notice key="rejected" tone="warning" role="status">
-        Страница «{filter.rejected}» не найдена или недоступна.{shown}
-      </Notice>,
-    );
-  } else if (filter.substituted !== null && !isHubBeta) {
-    notices.push(
-      <Notice key="substituted" role="status">Статистика только по одной странице. Показана {filter.substituted}.</Notice>,
-    );
-  }
-  return notices.length > 0 ? <div className="screen-notices">{notices}</div> : null;
 }
 
 /**
@@ -258,7 +188,7 @@ export function ScreenFrame() {
   // its heading, before its own anchor or return-to-row effect takes over.
   const previousPath = useRef(location.pathname);
   useLayoutEffect(() => {
-    if (isHubBeta && previousPath.current !== location.pathname) {
+    if (previousPath.current !== location.pathname) {
       previousPath.current = location.pathname;
       window.scrollTo({ top: 0, behavior: "instant" });
     }
@@ -270,7 +200,7 @@ export function ScreenFrame() {
     slots: { title: titleSlot, subtitle: subtitleSlot, actions: actionsSlot, window: windowSlot },
   }), [actionsSlot, deep, subtitleSlot, titleSlot, windowSlot]);
 
-  const trafficDirectory = isHubBeta && match?.screen.id === "traffic-sources";
+  const trafficDirectory = match?.screen.id === "traffic-sources";
   const browserTitle = trafficDirectory ? ["Трафик", search.get("scope")].filter(Boolean).join(" · ") + " — Hub"
     : match ? `${match.screen.title}${filter.page ? ` · ${filter.page}` : ""} — Hub` : "Hub";
   // A layout effect: a deep screen's own name (a passive effect in PageHeader) comes after it.
@@ -288,7 +218,7 @@ export function ScreenFrame() {
   const title = screen.section === "stats" ? "Статистика страниц" : section?.title ?? screen.title;
   const body = (
     <>
-      <FilterNotices />
+      <RejectedPageNotice />
       <PageScopeGate>
         <Suspense fallback={<ScreenFallback />}>
           <Outlet />
@@ -297,41 +227,9 @@ export function ScreenFrame() {
     </>
   );
 
-  if (!isHubBeta) return (
-    <ScreenFrameContext.Provider value={frame}>
-      <div className="min-w-0">
-        {crumbs && <Crumbs crumbs={crumbs} />}
-        <div className="page-bar">
-          {/* The deep screen's own name lands here; until it is known, the screen's kind. */}
-          <h1 key={deep ? "deep" : "section"} ref={setTitleSlot} className="page-title empty:before:content-[attr(data-fallback)]" data-fallback={screen.title}>
-            {deep ? null : section?.title ?? screen.title}
-          </h1>
-          <div className="page-controls">
-            <div ref={setActionsSlot} className="page-actions" />
-            {headerPeriodOf(screen) && <PeriodControl />}
-            <PageFilterChip />
-          </div>
-        </div>
-        <div className="page-meta">
-          <p key={deep ? "deep" : "section"} ref={setSubtitleSlot} className="page-subtitle">{deep ? null : screen.why}</p>
-          <div className="page-window">
-            <PeriodMissingNote />
-            <span ref={setWindowSlot} />
-          </div>
-        </div>
-        {section?.nav === "tabs" && !deep && (
-          <SectionRow section={section} role={role} screen={screen} search={search} />
-        )}
-        {section?.nav === "side" && !deep
-          ? <SideMenu section={section} role={role} screen={screen} search={search}>{body}</SideMenu>
-          : body}
-      </div>
-    </ScreenFrameContext.Provider>
-  );
-
   return (
     <ScreenFrameContext.Provider value={frame}>
-      <BetaScreen key={`${auth?.user.id}:${role}`} id={screen.id} section={screen.section}>
+      <ScreenWithHistory key={`${auth?.user.id}:${role}`} id={screen.id} section={screen.section}>
         {crumbs && <Crumbs crumbs={crumbs} />}
         <div className="page-bar">
           {/* The deep screen's own name lands here; until it is known, the screen's kind. */}
@@ -364,7 +262,7 @@ export function ScreenFrame() {
         )}
         {section?.nav === "side" && !deep && <AdminRow section={section} role={role} screen={screen} search={search} />}
         {body}
-      </BetaScreen>
+      </ScreenWithHistory>
     </ScreenFrameContext.Provider>
   );
 }

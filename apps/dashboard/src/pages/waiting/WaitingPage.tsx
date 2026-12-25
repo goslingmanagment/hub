@@ -1,121 +1,179 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { toast } from "sonner";
-import { Button, ErrorState, Skeleton } from "@agency_hub_core/ui";
-import { groupOfAnchor } from "@agency_hub_core/ui/waiting/kinds";
-import { WaitingList, waitingSummary, type WaitingContext, type WaitingListProps } from "@agency_hub_core/ui/waiting/WaitingList";
-import { kernel, KernelApiError } from "@/api/sdk";
+import { CircleCheck, CircleHelp, Search, X } from "lucide-react";
+import { WAITING_GROUPS, WAITING_PRODUCTS } from "@agency_hub_core/contracts";
+import { ErrorState, Skeleton } from "@agency_hub_core/ui";
+import { groupOfAnchor, uncheckedWords } from "@agency_hub_core/ui/waiting/kinds";
+import { useNotificationIncidents } from "@/api/adminNotifications";
+import { useOwnerInbox } from "@/api/ownerInbox";
+import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { useListState } from "@/components/layout/ListHistory";
 import { usePageFilter } from "@/components/layout/usePageFilter";
+import { INBOX_SECTIONS, INBOX_VIEWS, inboxCount, inView, SECTION_NAMES, topicOf, withIncidentActivity, type InboxItem, type InboxView } from "@/lib/ownerInbox";
+import { InboxSection } from "./InboxSection";
+import { proposalLines } from "../people/PersonBlocks";
+import { useOpenProposals } from "../people/registry";
+import { useWaitingContext } from "./useWaitingContext";
 
-const MINUTE = 60_000;
+const VIEW_NAMES: Record<InboxView, string> = {
+  important: "Важное", review: "На контроле", notice: "Уведомления", team: "У команды", all: "Все",
+};
 
-/** Workboard's list, where its windows open (a dispute, «мимо площадки», a held send): one step, signed in. */
-const WORKBOARD_WAITING = "/workboard/waiting";
-
-/**
- * A matter's link from Hub: Hub's own paths open here; a Workboard address is a page load on Hub's name, which Hub's
- * server hands to the team's name signed in (signin-handoff.ts); ContentOps' is its own site.
- */
-function hubLink(link: string, children: ReactNode): ReactNode {
-  return <a href={link} className="wt-go">{children}</a>;
+function searchable(item: InboxItem) {
+  const { matter } = item;
+  if (!matter) return "кастомы к выдаче оплачены не отданы";
+  const { owner, evidence } = matter;
+  return [
+    topicOf(item), matter.title, ...matter.pageLabels, item.product, SECTION_NAMES[item.section],
+    owner.kind === "user" ? owner.displayName || owner.username : "",
+    evidence.summary, evidence.name, evidence.publicationId, evidence.check, evidence.incidentId,
+    matter.kind === "ledger.check" ? "ledger" : "", evidence.code, evidence.customCode,
+  ].filter(Boolean).join(" ").toLowerCase();
 }
 
-/** Why «Проверено» did not go through, in the console's words. */
-function ackRefusal(error: unknown): string {
-  const status = error instanceof KernelApiError ? error.status : null;
-  if (status === 404) return "Такого возврата нет: обновите страницу";
-  if (status === null || status >= 500) return "Hub не ответил: неизвестно, сохранилось ли.";
-  return "Не получилось. Hub вернул ошибку.";
-}
-
-/**
- * The owner's «Ждут вас» in Hub (products plan §2.2, §4.4): the whole list, grouped «Hub · Workboard · ContentOps» —
- * the same list Workboard draws (packages/ui waiting/WaitingList.tsx) over the same reads, never a second count. A Hub
- * matter is decided from here; a line of another product opens that product on the matter: Workboard's windows by
- * Workboard's address with the window's parameter, ContentOps' at its place. The menu's number is the same read's.
- */
+/** The links from other products and older screens still open their group across all sections. */
 export function WaitingPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { page, select } = usePageFilter();
-  const list = useQuery({
-    queryKey: ["matters", "list", "open"],
-    queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500 } }),
-    refetchInterval: MINUTE,
-  });
-  const waitingRead = useQuery({ queryKey: ["matters", "waiting", ""], queryFn: () => kernel.mattersWaiting({ query: {} }), refetchInterval: MINUTE });
-  const matters = list.data?.matters ?? [];
-  const has = (kind: string) => matters.some((matter) => matter.kind === kind);
-  // The question's words and the held send's parts make the line say what it is about.
-  const questions = useQuery({ queryKey: ["decisions", "sale-questions"], queryFn: () => kernel.teamLedgerQuestions(), enabled: has("ledger.sale_question"), refetchInterval: 5 * MINUTE });
-  const held = useQuery({
-    queryKey: ["decisions", "held", { limit: 100, offset: 0 }],
-    queryFn: () => kernel.clientSendCustodyList({ query: { state: "held", limit: 100, offset: 0 } }),
-    enabled: has("send.held"),
-    refetchInterval: MINUTE,
-  });
-  const queryClient = useQueryClient();
-  // «Проверено» on a chargeback to review: the event's own step, its matter resolved by the server in the same write.
-  const ack = useMutation({
-    mutationFn: (id: number) => kernel.paymentReversalAck({ params: { id } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["matters"] }),
-    onError: (error) => toast.error(ackRefusal(error)),
-  });
-  const toWorkboard = (param: string, value: string, group: string) => {
-    window.location.assign(`${WORKBOARD_WAITING}?${new URLSearchParams({ [param]: value }).toString()}#${group}`);
+  const { page } = usePageFilter();
+  const product = WAITING_PRODUCTS.find(({ id }) => location.hash === `#product-${id}`);
+  const only = WAITING_GROUPS.find(({ id }) => id === groupOfAnchor(location.hash));
+  const params = new URLSearchParams(location.search);
+  const selected = params.get("view");
+  const focus = selected === "risk" || selected === "decision" ? selected : null;
+  const [query, setQuery] = useListState<string>("query", "");
+  const [searchOpen, setSearchOpen] = useListState<boolean>("searchOpen", false);
+  const filters = useRef<HTMLDivElement>(null);
+  const [searchView, setSearchView] = useListState<InboxView>("searchView", "all");
+  const { list, totals, now, items: open, unchecked, incomplete, unknown, pending } = useOwnerInbox();
+  const signals = useNotificationIncidents({ status: "open", limit: 200 }, open.some(({ matter }) => matter?.kind === "incident.open"));
+  const items = withIncidentActivity(open, signals.data?.items ?? [], now);
+  const context = useWaitingContext(list.data?.matters ?? []);
+  const proposals = useOpenProposals(items.some(({ matter }) => matter?.mine && matter.kind === "people.proposal_open"));
+  const needle = query.trim().toLowerCase();
+  const current = INBOX_VIEWS.find((view) => view === selected) ?? (product || only ? "all" : "important");
+  const view = needle ? searchView : current;
+  function matches(item: InboxItem) {
+    if (!needle || searchable(item).includes(needle)) return true;
+    const matter = item.matter;
+    if (matter?.kind === "ledger.sale_question") return context.question(matter.evidence.questionId)?.question?.toLowerCase().includes(needle);
+    if (matter?.kind === "people.proposal_open") return proposals.data?.proposals.some((one) =>
+      one.personCode === matter.evidence.code && [one.reason, ...proposalLines(one)].join(" ").toLowerCase().includes(needle));
+    return false;
+  }
+  const scoped = items.filter((item) => (!product || item.product === product.id) && (!only || item.group === only.id) && matches(item));
+  const filtered = scoped.filter(({ matter }) => !page || (matter && (!matter.pageLabels.length || matter.pageLabels.includes(page))));
+  const belongs = (item: InboxItem) => focus && !needle ? item.section === focus : inView(item.section, view);
+  const visible = filtered.filter(belongs);
+  const elsewhere = page ? inboxCount(scoped.filter(belongs)) - inboxCount(visible) : 0;
+  const byView = (tab: InboxView) => inboxCount(filtered.filter((item) => inView(item.section, tab)));
+  const tabCount = (tab: InboxView) => {
+    if (!list.data || pending || tab === "all") return "";
+    if (signals.isLoading && (tab === "review" || tab === "notice")) return "…";
+    const count = byView(tab);
+    return unknown ? `${count || ""}?` : String(count);
   };
-  const context: WaitingContext = {
-    question: (id) => questions.data?.owner.find((one) => one.id === id),
-    held: (id) => held.data?.items.find((one) => one.attemptId === id),
-    fanOf: () => undefined,
-    openSend: (id) => toWorkboard("send", id, "held"),
-    open: (param, value) => toWorkboard(param, value, param === "offPlatform" ? "reports" : "questions"),
-    link: hubLink,
-    ackChargeback: (id) => (
-      <Button size="sm" variant="secondary" disabled={ack.isPending} onClick={() => ack.mutate(id)}>
-        {ack.isPending && ack.variables === id ? "Отмечаем…" : "Проверено"}
-      </Button>
-    ),
-  };
-  const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
-  const props: WaitingListProps = {
-    matters, kinds: list.data?.kinds ?? [], now, customOrders: waitingRead.data?.customOrders ?? 0,
-    page, only: groupOfAnchor(location.hash), context, byProduct: true,
-  };
-  const { waiting, info, elsewhere, onlyTitle } = waitingSummary(props);
-  const description = list.isLoading ? <Skeleton width={260} /> : (
-    <>
-      {onlyTitle !== null ? (
-        <>
-          Только «{onlyTitle}» ·{" "}
-          <button type="button" className="wt-link" onClick={() => navigate({ search: location.search, hash: "" }, { replace: true })}>показать всё</button>
-        </>
-      ) : waiting + info > 0 ? "Всё, что ждёт вас, по продуктам. Сначала то, что ждёт дольше. Время московское" : null}
-      {elsewhere > 0 && (
-        <>
-          {" · "}
-          <button type="button" className="wt-link" onClick={() => select(null)}>ещё {elsewhere} на других страницах</button>
-        </>
-      )}
-    </>
-  );
+
+  // The address already reflects a page choice while the router may still be rendering its old value.
+  function go(tab: InboxView, hash = window.location.hash) {
+    if (needle) {
+      setSearchView(tab);
+      if (hash === window.location.hash) return;
+    }
+    const search = new URLSearchParams(window.location.search);
+    if (tab === "important" && !hash) search.delete("view");
+    else search.set("view", tab);
+    navigate({ search: search.toString(), hash });
+  }
+  function reset() {
+    setQuery("");
+    setSearchOpen(false);
+    navigate({ search: "?page=all", hash: "" });
+  }
+  function refresh() {
+    void list.refetch();
+    void totals.refetch();
+    if (proposals.isEnabled) void proposals.refetch();
+    if (signals.isEnabled) void signals.refetch();
+  }
+  const warnings = [
+    list.isError && list.data ? "Не удалось обновить очередь." : "",
+    totals.isError ? "Часть проверок недоступна, число кастомов может быть неполным." : "",
+    signals.isError ? "Время последних сбоев не удалось обновить." : "",
+    incomplete ? `Показаны только первые ${list.data?.matters.length} записей.` : "",
+    unchecked.length ? `Нет свежих данных по источникам — ${uncheckedWords(unchecked).join(", ")}.`
+      : totals.data?.failed.length ? "Ответили не все источники." : "",
+  ].filter(Boolean);
+  const scopedView = Boolean(page || product || needle || only || focus);
   return (
-    <div className="wt-content">
-      <PageHeader
-        description={description}
-        fresh={list.dataUpdatedAt ? { at: list.dataUpdatedAt, onRefresh: () => void list.refetch(), refreshing: list.isFetching } : undefined}
-      />
-      {list.isLoading ? (
-        <div className="wt-sheet" aria-busy>
-          {[0, 1, 2].map((key) => <div key={key} className="wt-line wt-line--skeleton"><Skeleton width="60%" /><Skeleton width={48} /><span /></div>)}
+    <div className="owner-queue">
+      <PageHeader fresh={list.dataUpdatedAt ? {
+        at: list.dataUpdatedAt, onRefresh: refresh, refreshing: list.isFetching || totals.isFetching || signals.isFetching || proposals.isFetching,
+      } : undefined} />
+      <div className="queue-bar" ref={filters} data-search={searchOpen || Boolean(query)}>
+        <select className="select queue-mobile-view" aria-label="Раздел очереди" value={view}
+          onChange={(event) => go(event.target.value as InboxView)}>
+          {INBOX_VIEWS.map((tab) => <option key={tab} value={tab}>{VIEW_NAMES[tab]} {tabCount(tab)}</option>)}
+        </select>
+        <div className="queue-views" role="group" aria-label="Раздел очереди">
+          {INBOX_VIEWS.map((tab) => (
+            <button type="button" key={tab} aria-pressed={tab === view} onClick={() => go(tab)}>
+              {VIEW_NAMES[tab]}
+              {tabCount(tab) && <span>{tabCount(tab)}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="queue-tools">
+          <select className="select" aria-label="Продукт" value={product?.id ?? ""}
+            onChange={(event) => go(view, event.target.value ? `#product-${event.target.value}` : "")}>
+            <option value="">Все продукты</option>
+            {WAITING_PRODUCTS.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
+          </select>
+          <button type="button" className="btn queue-mobile-search" aria-expanded={searchOpen || Boolean(query)}
+            aria-label={searchOpen || query ? "Закрыть поиск" : "Искать во всех разделах"}
+            onClick={() => {
+              if (searchOpen || query) { setSearchOpen(false); setQuery(""); }
+              else { setSearchOpen(true); requestAnimationFrame(() => filters.current?.querySelector("input")?.focus()); }
+            }}>
+            {searchOpen || query ? <X size={17} /> : <Search size={17} />}
+          </button>
+          <FindField label="Поиск в очереди" value={query} onChange={(text) => { setQuery(text); setSearchView("all"); }} />
+        </div>
+      </div>
+      {(only || elsewhere > 0) && (
+        <div className="queue-chips">
+          {only && <button type="button" onClick={() => go(view, "")}>{only.title}<X size={14} /></button>}
+          {elsewhere > 0 && <button type="button" className="link" onClick={() => {
+            const next = new URLSearchParams(window.location.search);
+            next.set("page", "all");
+            navigate({ search: next.toString(), hash: window.location.hash });
+          }}>Ещё {elsewhere} на других страницах</button>}
+        </div>
+      )}
+      {warnings.length > 0 && <div className="queue-warning" role="status">
+        <CircleHelp size={17} /> <span>{warnings.join(" ")}</span>
+        <button type="button" className="link" onClick={refresh}>Повторить</button>
+      </div>}
+      {list.isLoading || (signals.isLoading && (view === "review" || view === "notice")) || (!totals.data && totals.isLoading && !visible.length) ? (
+        <div className="card queue-skeleton" aria-busy>
+          {[0, 1, 2].map((key) => <Skeleton key={key} width="62%" height={26} />)}
         </div>
       ) : list.isError && !list.data ? (
-        <ErrorState onRetry={() => void list.refetch()} retrying={list.isFetching} />
-      ) : (
-        <WaitingList {...props} />
-      )}
+        <ErrorState onRetry={refresh} retrying={list.isFetching} />
+      ) : visible.length === 0 ? (
+        <div className="card queue-empty" role="status">
+          {scopedView ? <Search size={22} /> : unknown ? <CircleHelp size={22} /> : <CircleCheck size={23} />}
+          <h2>{scopedView ? "Ничего не найдено" : unknown ? "Нет задач в полученных данных"
+            : view === "important" ? "Сейчас от вас ничего не требуется" : "В этом разделе пока пусто"}</h2>
+          {scopedView ? <button type="button" className="link" onClick={reset}>Сбросить фильтры</button>
+            : byView("review") > 0 && view !== "review" && <button type="button" className="link" onClick={() => go("review")}>На контроле · {byView("review")}</button>}
+        </div>
+      ) : INBOX_SECTIONS.map((section) => (
+        <InboxSection key={section} section={section} items={visible.filter((item) => item.section === section)}
+          now={now} context={context} proposals={proposals.data?.proposals}
+          onShowAll={focus === section && !needle ? () => go("important") : undefined} />
+      ))}
     </div>
   );
 }

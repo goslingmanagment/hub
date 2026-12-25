@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -149,8 +148,8 @@ function PageRow({ page, note, selected, onPick }: { page: ShellPage; note: stri
  * The page filter, first thing in the header's reach and in one place on every
  * screen. Off, it is a plain button. On, it is filled with the ink, names the
  * page and has a cross: a filter left on cannot be missed. A screen about every
- * page says so instead, and a screen with no pages shows nothing: a chip that
- * filters nothing is not drawn.
+ * page says so while a page is picked, and a screen with no pages shows nothing:
+ * a chip that filters nothing is not drawn.
  */
 export function PageFilterChip() {
   const filter = usePageFilter();
@@ -161,13 +160,9 @@ export function PageFilterChip() {
   useOverlay(open, () => setOpen(false), wrap);
 
   if (filter.mode === "none") return null;
-  if (isHubBeta && filter.mode === "all" && !filter.remembered) return null;
   if (filter.mode === "all") {
-    return (
-      <span className="page-scope">
-        Все страницы{filter.remembered ? ` · фильтр ${filter.remembered} здесь не действует` : ""}
-      </span>
-    );
+    if (!filter.remembered) return null;
+    return <span className="page-scope">Все страницы · фильтр {filter.remembered} здесь не действует</span>;
   }
 
   const substitutes = filter.mode === "one" && filter.onePageWay === "substitute";

@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useNotificationsSettings, useSendTestMessage, useUpdateNotificationsSettings } from "@/api/queries";
 import { StatusPanel } from "@/components/shared/StatusPanel";
 import { Notice } from "@/components/ui/Notice";
@@ -57,7 +56,7 @@ export function NotificationsPage() {
   return (
     <>
       {header}
-      <div className={isHubBeta ? "stack hub-notifications" : "stack"}>
+      <div className="stack hub-notifications">
         {isError && <StaleNotice at={dataUpdatedAt} retry={() => refetch()} extra="Введённое сохранено." />}
         <div className="settings-telegram">
           <TelegramCard settings={settings} isError={isError} update={update} sendTest={sendTest} />
@@ -67,17 +66,10 @@ export function NotificationsPage() {
             </Notice>
           )}
         </div>
-        {isHubBeta ? (
-          <div className="hub-notification-kinds">
-            <DailyReportCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
-            <AlertsCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
-          </div>
-        ) : (
-          <>
-            <DailyReportCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
-            <AlertsCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
-          </>
-        )}
+        <div className="hub-notification-kinds">
+          <DailyReportCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
+          <AlertsCard settings={settings} writesUnavailable={writesUnavailable} update={update} muted={!settings.enabled} />
+        </div>
       </div>
     </>
   );

@@ -6,7 +6,7 @@
  * that answer it: Hub's server (a Workboard address on the console's name, or on the team's former name `chatgoose.`,
  * goes to the team's name through the one-time hand-off, `signin-handoff.ts workboardOnConsoleRedirect` and
  * `workboardOnFormerTeamRedirect`; the retired second board's, `workboardSecondBoardRedirect`), the console (`/team/*`,
- * `apps/dashboard/src/lib/workboard.ts`), and Workboard's router (`workboardOldAddress` below). The browser keeps an
+ * `apps/dashboard/src/lib/workboard.ts`; `/beta/*`, `redirects.ts withoutBeta`), and Workboard's router (`workboardOldAddress` below). The browser keeps an
  * address's `#…` across a server's redirects.
  */
 
@@ -125,6 +125,10 @@ export const OLD_ADDRESSES: readonly OldAddressRow[] = [
   { who: "bookmark of the beta", from: `${CHATGOOSE}/workboard/beta/today`, to: `${TEAM}/workboard/today` },
   { who: "bookmark of the beta, «Глазами чаттера»", from: `${TEAM}/workboard/beta/preview/42/today`, to: `${TEAM}/workboard/preview/42/today` },
   { who: "source fans bookmark", from: `${TEAM}/workboard/fans/sources`, to: `${TEAM}/workboard/reactivation?mode=sources` },
+  // Hub's own address while the old console stood beside it, until 2026-12-25.
+  { who: "bookmark of Hub's beta", from: `${HUB}/beta`, to: `${HUB}/` },
+  { who: "bookmark of Hub's beta", from: `${HUB}/beta/system/dev?problems=1#log`, to: `${HUB}/system/dev?problems=1#log` },
+  { who: "bookmark of Hub's beta, moved twice", from: `${HUB}/beta/held-sends`, to: `${TEAM}/workboard/waiting#held` },
   // The agents' skills.
   { who: "agents' skills", from: `${CHATGOOSE}/workboard/customs`, to: `${TEAM}/workboard/customs` },
   { who: "agents' skills", from: `${HUB}/workboard/customs`, to: `${TEAM}/workboard/customs` },

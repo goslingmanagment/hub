@@ -43,31 +43,26 @@ export const ENGINE_CLASS_LABELS: Record<EngineWorkClass, string> = {
   planned: "Плановое",
 };
 
-/** Who reads the engine's words: the «Синк» tab is Russian, the analytics
- *  Coverage panel English. */
-export type EngineWordsLanguage = "ru" | "en";
-
 /** "Почему ждёт" (plan §10), the engine's closed dictionary — the one place a
  *  reason gets its words, for every surface that shows one. A route (an
  *  endpoint of Fansly) puts work off in two ways: `route_budget` is its own
  *  pace, `route_hold` a 429's hold of it — the one place the page's status
- *  shows such a hold. In English the three reasons of work that only waits for
- *  its turn (`RUNNABLE_REASONS`) read the same: queued. */
-const WAIT_LABELS: Record<string, Record<EngineWordsLanguage, string>> = {
-  not_due: { ru: "ждёт срока", en: "not due" },
-  pacer: { ru: "пауза между запросами", en: "queued" },
-  class_share: { ru: "ждёт очереди", en: "queued" },
-  page_hold: { ru: "страница ждёт", en: "page held" },
-  route_budget: { ru: "темп Fansly", en: "queued" },
-  route_hold: { ru: "Fansly просит подождать", en: "endpoint held (429)" },
-  resource_hold: { ru: "повтор после ошибок", en: "resource held" },
-  subject_breaker: { ru: "повтор после ошибок", en: "backing off" },
-  blocked_by_vendor: { ru: "Fansly отказывает", en: "refused by Fansly" },
-  quarantined: { ru: "отложено на разбор", en: "quarantined" },
-  paused: { ru: "на паузе", en: "paused" },
-  dependency: { ru: "ждёт другую работу", en: "waiting for other work" },
-  ownership_unconfirmed: { ru: "нет сервера сбора", en: "no owner" },
-  running: { ru: "читает", en: "reading" },
+ *  shows such a hold. */
+const WAIT_LABELS: Record<string, string> = {
+  not_due: "ждёт срока",
+  pacer: "пауза между запросами",
+  class_share: "ждёт очереди",
+  page_hold: "страница ждёт",
+  route_budget: "темп Fansly",
+  route_hold: "Fansly просит подождать",
+  resource_hold: "повтор после ошибок",
+  subject_breaker: "повтор после ошибок",
+  blocked_by_vendor: "Fansly отказывает",
+  quarantined: "отложено на разбор",
+  paused: "на паузе",
+  dependency: "ждёт другую работу",
+  ownership_unconfirmed: "нет сервера сбора",
+  running: "читает",
 };
 
 /** The reasons of work that is ready to run — the server counts those rows
@@ -78,11 +73,11 @@ const RUNNABLE_REASONS: ReadonlySet<string> = new Set(["pacer", "route_budget", 
 /** What holds a page. A 429 never does: it holds its route (`route_hold`).
  *  `unreadable`: rows of the page's hold set the running build cannot read —
  *  the engine admits nothing while they stand. */
-const PAGE_HOLD_WORDS: Record<string, Record<EngineWordsLanguage, string>> = {
-  auth: { ru: "Fansly не принимает вход", en: "Fansly refuses its credentials" },
-  identity_mismatch: { ru: "Вход от другого аккаунта", en: "its credentials are another account's" },
-  network: { ru: "Нет сети", en: "network errors" },
-  unreadable: { ru: "Записи ожидания не читаются этой версией Hub", en: "its hold rows cannot be read by this build" },
+const PAGE_HOLD_WORDS: Record<string, string> = {
+  auth: "Fansly не принимает вход",
+  identity_mismatch: "Вход от другого аккаунта",
+  network: "Нет сети",
+  unreadable: "Записи ожидания не читаются этой версией Hub",
 };
 
 /** The page holds only new credentials end. */
@@ -104,12 +99,12 @@ const LIMITED_BY_LABELS: Record<EngineHistoryRequest["eta"]["limitedBy"], string
 };
 
 /** The words of a waiting reason; null for a code the dictionary does not hold. */
-export function engineWaitWords(reason: string, language: EngineWordsLanguage): string | null {
-  return WAIT_LABELS[reason]?.[language] ?? null;
+export function engineWaitWords(reason: string): string | null {
+  return WAIT_LABELS[reason] ?? null;
 }
 
-export function engineWaitLabel(reason: string, language: EngineWordsLanguage = "ru"): string {
-  return engineWaitWords(reason, language) ?? reason;
+export function engineWaitLabel(reason: string): string {
+  return engineWaitWords(reason) ?? reason;
 }
 
 /** 1 234 567: the page's numbers are counts, grouped the Russian way. */
@@ -153,7 +148,7 @@ export function engineHoldText(status: EnginePageStatus, now: number = Date.now(
   const hold = status.holds.page;
   if (hold === null) return null;
   if (hold.until === "infinity") return "до нового входа";
-  const words = hold.kind === "network" ? "сеть" : PAGE_HOLD_WORDS[hold.kind]?.ru ?? hold.kind;
+  const words = hold.kind === "network" ? "сеть" : PAGE_HOLD_WORDS[hold.kind] ?? hold.kind;
   return `${words}, до ${engineClockText(hold.until, now)}`;
 }
 
@@ -222,46 +217,34 @@ export function isCredentialsStop(stop: EngineStop): boolean {
 }
 
 /**
- * A stop in words: what stops the keys, until when and — with `listKeys` —
- * which keys. `until` writes an instant the way the surface writes its times.
+ * A stop in words: what stops the keys and until when. `until` writes an instant
+ * the way the surface writes its times; `keysOf`: how many keys there are, for a
+ * pause that takes only some of them.
  */
 export function engineStopText(
   stop: EngineStop,
-  options: { language: EngineWordsLanguage; until: (iso: string) => string; listKeys?: boolean; keysOf?: number | undefined },
+  options: { until: (iso: string) => string; keysOf?: number | undefined },
 ): string {
-  const ru = options.language === "ru";
-  const end = stop.until === null ? "" : `${ru ? " до " : " until "}${options.until(stop.until)}`;
-  const named = stop.resources.join(", ");
-  const keys = options.listKeys === false || named === "" ? "" : `: ${named}`;
+  const end = stop.until === null ? "" : ` до ${options.until(stop.until)}`;
   switch (stop.reason) {
-    case "paused": {
-      if (!ru) {
-        if (stop.by.includes("page")) return "Paused by the owner: the whole page";
-        if (stop.by.includes("requests")) return `Paused by the owner: history requests${keys === "" ? "" : ` (${named})`}`;
-        return `Paused by the owner${keys}`;
-      }
+    case "paused":
       if (stop.by.includes("page")) return "На паузе: вся страница";
       if (stop.by.includes("requests")) return "На паузе: заявки на историю";
       // The codes of the keys are for «Подробнее».
-      return options.keysOf !== undefined && options.listKeys !== false
+      return options.keysOf !== undefined && stop.resources.length < options.keysOf
         ? `На паузе: ${engineCount(stop.resources.length)} из ${engineCount(options.keysOf)} ${ruPlural(options.keysOf, "задачи", "задач", "задач")}`
         : "На паузе";
-    }
     case "page_hold": {
       const kind = stop.by[0] ?? "";
-      const words = PAGE_HOLD_WORDS[kind]?.[options.language] ?? kind;
-      if (!ru) return `Page held: ${words}${isCredentialsStop(stop) ? " — until new ones are saved" : end}`;
+      const words = PAGE_HOLD_WORDS[kind] ?? kind;
       if (isCredentialsStop(stop)) return `${words}: ждёт нового входа`;
       if (kind === "network") return `${words}, ждёт${end}`;
       return `${words}${end}`;
     }
     case "resource_hold":
-      if (!ru) return `Resource ${stop.by.join(", ")} held after errors${end}${keys}`;
       return `Повтор после ошибок${stop.until === null ? "" : ` в ${options.until(stop.until)}`}`;
     case "route_hold":
-      return ru
-        ? `Fansly просит подождать${end}`
-        : `Endpoint ${stop.by.join(", ")} held (429)${end}${keys}`;
+      return `Fansly просит подождать${end}`;
   }
 }
 
@@ -317,56 +300,19 @@ export function engineReadingState(facts: EngineReadingFacts): EngineReadingStat
   return facts.everRead ? "idle" : "never_read";
 }
 
-const READING_STATE_WORDS: Record<EngineReadingState, Record<EngineWordsLanguage, { text: string; detail: string }>> = {
-  no_owner: {
-    ru: { text: "сервер сбора не ведёт страницу", detail: "Страницу не ведёт ни один сервер сбора: из неё ничего не читается." },
-    en: { text: "not running: no owner", detail: "No sync host owns the page: nothing of it is read." },
-  },
-  switching: {
-    ru: { text: "сервер сбора не ведёт страницу", detail: "Страница переключается на новый сбор: до конца переключения из неё ничего не читается." },
-    en: { text: "not running: switching", detail: "The page is switching to the engine: nothing of it is read until the switch completes." },
-  },
-  paused: {
-    ru: { text: "на паузе", detail: "Вы поставили на паузу всю страницу или все потоки блока." },
-    en: { text: "paused", detail: "The owner paused the page or every key of this stream." },
-  },
-  page_held: {
-    ru: { text: "страница ждёт", detail: "Сбор придержал страницу целиком: пока она ждёт, запросы не уходят." },
-    en: { text: "page held", detail: "The engine holds the whole page: nothing of it is sent until the hold ends." },
-  },
-  held: {
-    ru: { text: "ждёт", detail: "Сейчас ни один поток блока не может отправить запрос: что их держит, сказано ниже." },
-    en: { text: "held", detail: "No key of this stream can send now: what holds them is said below." },
-  },
-  attention: {
-    ru: { text: "нужно внимание", detail: "Часть работы отложена на разбор или Fansly в ней отказывает." },
-    en: { text: "needs attention", detail: "Some of its work is quarantined or refused by Fansly." },
-  },
-  partly_paused: {
-    ru: { text: "частично на паузе", detail: "Часть потоков на паузе, остальные читаются." },
-    en: { text: "partly paused", detail: "The owner paused some of its keys; the others are read." },
-  },
-  partly_held: {
-    ru: { text: "частично ждёт", detail: "Часть потоков сейчас не может отправить запрос, остальные читаются." },
-    en: { text: "partly held", detail: "Some of its keys cannot send now; the others are read." },
-  },
-  reading: {
-    ru: { text: "читается", detail: "Сервер сбора ведёт страницу, работа открыта, и её ничто не держит." },
-    en: { text: "reading", detail: "A sync host runs the page, work of this stream is open and nothing holds it." },
-  },
-  idle: {
-    ru: { text: "нет открытой работы", detail: "Открытой работы сейчас нет; раньше читалось." },
-    en: { text: "idle", detail: "No work of this stream is open now; it was read before." },
-  },
-  never_read: {
-    ru: { text: "ничего не запрошено", detail: "Работа ещё не заводилась." },
-    en: { text: "nothing asked yet", detail: "No work has been filed for this stream on this page." },
-  },
+export const READING_STATE_WORDS: Record<EngineReadingState, { text: string; detail: string }> = {
+  no_owner: { text: "сервер сбора не ведёт страницу", detail: "Страницу не ведёт ни один сервер сбора: из неё ничего не читается." },
+  switching: { text: "сервер сбора не ведёт страницу", detail: "Страница переключается на новый сбор: до конца переключения из неё ничего не читается." },
+  paused: { text: "на паузе", detail: "Вы поставили на паузу всю страницу или все потоки блока." },
+  page_held: { text: "страница ждёт", detail: "Сбор придержал страницу целиком: пока она ждёт, запросы не уходят." },
+  held: { text: "ждёт", detail: "Сейчас ни один поток блока не может отправить запрос: что их держит, сказано ниже." },
+  attention: { text: "нужно внимание", detail: "Часть работы отложена на разбор или Fansly в ней отказывает." },
+  partly_paused: { text: "частично на паузе", detail: "Часть потоков на паузе, остальные читаются." },
+  partly_held: { text: "частично ждёт", detail: "Часть потоков сейчас не может отправить запрос, остальные читаются." },
+  reading: { text: "читается", detail: "Сервер сбора ведёт страницу, работа открыта, и её ничто не держит." },
+  idle: { text: "нет открытой работы", detail: "Открытой работы сейчас нет; раньше читалось." },
+  never_read: { text: "ничего не запрошено", detail: "Работа ещё не заводилась." },
 };
-
-export function engineReadingWords(state: EngineReadingState, language: EngineWordsLanguage): { text: string; detail: string } {
-  return READING_STATE_WORDS[state][language];
-}
 
 /** How a state reads at a glance: `ok` — it is read; `quiet` — there is
  *  nothing to read, or the owner paused it; `warn` — it sends nothing, or less

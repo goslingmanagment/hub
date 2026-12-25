@@ -70,6 +70,11 @@ export function legacyTarget(rule: LegacyRule, params: RouteParams, search: stri
   return { pathname, search: text ? `?${text}` : "", hash: rule.hash ?? (hash || (section ? `#${section}` : rule.anchor ?? "")) };
 }
 
+/** Hub stood at `/beta` beside the old console until 2026-12-25: the same path without it, never another site's (`/beta//x`). */
+export function withoutBeta(pathname: string): string {
+  return pathname.replace(/^\/beta(?:\/+|$)/, "/");
+}
+
 /** Addresses that are only old now: a route of their own, numbers as in §8.2. */
 export const LEGACY_ROUTES: ReadonlyArray<LegacyRule & { path: string }> = [
   {

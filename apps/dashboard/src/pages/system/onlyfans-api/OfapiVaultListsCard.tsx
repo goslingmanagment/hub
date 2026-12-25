@@ -1,7 +1,6 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { FindField } from "@/components/ui/FindField";
 import { useState } from "react";
 import { requestOfapiVaultListsWalk, useOfapiVaultLists } from "@/api/ofapiMedia";
+import { FindField } from "@/components/ui/FindField";
 import { Notice } from "@/components/ui/Notice";
 import { formatAgo, formatDateTime } from "@/lib/format";
 import { ruPlural } from "@/lib/plural";
@@ -61,13 +60,13 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
             {failedLast && !refreshing && walk?.completedAt ? <span className="badge badge-warning ml-2">не до конца</span> : null}
           </p>
         </div>
-        {isHubBeta && <FindField label="Альбом или ID" value={name} onChange={setName} />}
-        {owner && (!isHubBeta || writeOff === null) && (
+        <FindField label="Альбом или ID" value={name} onChange={setName} />
+        {owner && writeOff === null && (
           <button
             type="button"
             className="btn btn-sm"
-            title={writeOff ?? "Только списки альбомов: до 12 запросов, до 12 кредитов"}
-            disabled={writeOff !== null || busy || refreshing || !pageId}
+            title="Только списки альбомов: до 12 запросов, до 12 кредитов"
+            disabled={busy || refreshing || !pageId}
             onClick={() => void refresh()}
           >
             {refreshing ? "Обновляется…" : "Обновить альбомы"}
@@ -85,7 +84,7 @@ export function OfapiVaultListsCard({ pageId, owner, writeOff }: { pageId: numbe
           </thead>
           <tbody>
             {data && albums.length === 0 && (
-              <tr><td colSpan={2} className="muted">{walk?.completedAt ? "Альбомов нет" : isHubBeta && (!owner || writeOff) ? "Список альбомов не получен" : "Нажмите «Обновить альбомы»"}</td></tr>
+              <tr><td colSpan={2} className="muted">{walk?.completedAt ? "Альбомов нет" : !owner || writeOff ? "Список альбомов не получен" : "Нажмите «Обновить альбомы»"}</td></tr>
             )}
             {albums.length > 0 && !filtered.length && <tr><td colSpan={2}>Совпадений нет.</td></tr>}
             {filtered.map((album) => (

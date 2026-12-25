@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { FindField } from "@/components/ui/FindField";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -97,28 +96,19 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
   const field = order === "paid" ? "grossMills" : order === "subs" ? "subscriptions" : "clicks";
   const live = links.filter((link) => link.missingSince === null);
   const found = links.filter((link) => [link.label, link.linkRef].join(" ").toLowerCase().includes(find.trim().toLowerCase()));
-  const shown = !isHubBeta ? live : found.filter((link) => live.includes(link)).sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
+  const shown = found.filter((link) => live.includes(link)).sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
   // A deleted link leaves the table; the days it brought stay in the chart.
   const refs = new Set(found.map((link) => link.linkRef));
   const chart = linkDays(days.filter((row) => refs.has(row.linkRef)), found);
   return (
     <section className="card" aria-labelledby="promo-tracking-title">
-      {isHubBeta ? (
-        <div className="card-header">
-          <div>
-            <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки <span className="hub-count">{shown.length}</span></h2>
-            <p className="card-description">Итоги с момента создания. Fansly показывает доход по ссылкам до комиссии.</p>
-          </div>
-          <FindField label="Название или номер ссылки" value={find} onChange={setFind} />
+      <div className="card-header">
+        <div>
+          <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки <span className="hub-count">{shown.length}</span></h2>
+          <p className="card-description">Итоги с момента создания. Fansly показывает доход по ссылкам до комиссии.</p>
         </div>
-      ) : (
-        <div className="card-header">
-          <div>
-            <h2 id="promo-tracking-title" className="card-title">Трекинг-ссылки</h2>
-            <p className="card-description">Всего с создания ссылки и прирост за 7 и 30 дней. Доход — до комиссии: после комиссии Fansly по ссылкам не отдаёт.</p>
-          </div>
-        </div>
-      )}
+        <FindField label="Название или номер ссылки" value={find} onChange={setFind} />
+      </div>
       {live.length === 0 ? <div className="card-body"><p className="fan-muted-line">Трекинг-ссылок нет.</p></div> : (
         <>
           {chart && (
@@ -136,12 +126,12 @@ function TrackingLinks({ links, days }: { links: Promo["trackingLinks"]; days: P
               />
             </div>
           )}
-          {isHubBeta && <div className="promo-sort">
+          <div className="promo-sort">
             <span>Сначала больше</span>
             <Segmented label="Сортировка ссылок" value={order} onChange={setOrder} options={[
               { value: "subs", label: "Подписок" }, { value: "paid", label: "Дохода" }, { value: "clicks", label: "Кликов" },
             ]} />
-          </div>}
+          </div>
           <div className="table-wrap">
             <table className="data-table fan-table promo-mobile promo-mobile-tracking">
               <thead>
@@ -318,7 +308,7 @@ export function PromoFansly() {
   const data = query.data;
   return (
     <div className="pc-promo">
-      {isHubBeta && <PageHeader fresh={{ at: query.dataUpdatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() }} />}
+      <PageHeader fresh={{ at: query.dataUpdatedAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() }} />
       <TrackingLinks key={pageLabel} links={data.trackingLinks} days={data.trackingDays} />
       <GiftLinks links={data.giftLinks} />
       <div className="promo-grid">

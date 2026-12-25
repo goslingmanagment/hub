@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Check } from "lucide-react";
@@ -82,7 +81,7 @@ export function OfapiMediaPage() {
   const needle = fileSearch.trim().toLowerCase();
   const catalog = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (isHubBeta && catalog.current) catalog.current.scrollTop = 0;
+    if (catalog.current) catalog.current.scrollTop = 0;
   }, [pageId, offset, needle]);
   const matches = !needle ? saved.data?.media : saved.data?.media.filter((item) =>
     [item.filename, item.mediaRef, item.providerType, item.providerType && providerTypeLabels[item.providerType]]
@@ -303,7 +302,7 @@ export function OfapiMediaPage() {
           />
         </div>
       )}
-      {isHubBeta && !unbound && pageId > 0 && (
+      {!unbound && pageId > 0 && (
         <div className="hub-filters">
           <Segmented label="Медиа" value={view} onChange={setView} options={[
             { value: "catalog", label: "Файлы", count: saved.data?.totalMedia },
@@ -313,11 +312,11 @@ export function OfapiMediaPage() {
           {view === "catalog" && <FindField label="Имя или ID на этой странице" value={fileSearch} onChange={setFileSearch} />}
         </div>
       )}
-      {!unbound && pageId > 0 && <div hidden={isHubBeta && view !== "albums"}>
+      {!unbound && pageId > 0 && <div hidden={view !== "albums"}>
         <OfapiVaultListsCard key={pageId} pageId={pageId} owner={owner} writeOff={writeOff} />
       </div>}
       {!unbound && (
-        <section className="card hub-api-catalog" hidden={isHubBeta && view !== "catalog"} aria-labelledby="media-catalog-title">
+        <section className="card hub-api-catalog" hidden={view !== "catalog"} aria-labelledby="media-catalog-title">
           <div className="card-header">
             <div className="min-w-0">
               <h2 id="media-catalog-title" className="card-title">Медиатека</h2>
@@ -327,7 +326,7 @@ export function OfapiMediaPage() {
                   : saved.isError ? "Недоступна" : pageId ? "Загружаем…" : "Выберите страницу"}
               </p>
             </div>
-            {owner && (!isHubBeta || ofapi.status !== "off") && (
+            {owner && ofapi.status !== "off" && (
               <button
                 type="button"
                 className="btn btn-sm"
@@ -468,7 +467,7 @@ export function OfapiMediaPage() {
         </section>
       )}
       {!unbound && (
-        <section className="card" hidden={isHubBeta && view !== "uploads"} aria-labelledby="media-uploads-title">
+        <section className="card" hidden={view !== "uploads"} aria-labelledby="media-uploads-title">
           <div className="card-header">
             <h2 id="media-uploads-title" className="card-title">Загрузки</h2>
           </div>

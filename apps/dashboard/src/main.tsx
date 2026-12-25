@@ -6,19 +6,23 @@ import { Toaster } from "sonner";
 import { App } from "./App.js";
 import { prefetchPages } from "./api/pages.js";
 import { queryClient } from "./lib/queryClient.js";
+import { withoutBeta } from "./lib/redirects.js";
 import { useThemeStore } from "./lib/theme.js";
 import { applySiteTitle } from "./lib/sites.js";
-import { hubBase, isHubBeta, routerPath } from "./lib/hubEdition.js";
 import "./globals.css";
 
 applySiteTitle();
+
+// An old bookmark of the beta: put right before the router or a request reads the address.
+const { pathname, search, hash } = window.location;
+const address = withoutBeta(pathname);
+if (address !== pathname) window.history.replaceState(window.history.state, "", address + search + hash);
 
 // «Статистика» can fire nothing until it has the page catalog. Starting that
 // request here — before React, before the lazily-chunked route, before the first
 // render — is worth ~0.5 s of the cold page. Route-scoped on purpose: a `/pages`
 // request on `/login` would be a request nobody reads.
-const initialPath = routerPath(window.location.pathname);
-if (initialPath.startsWith("/stats") || initialPath.startsWith("/analytics")) {
+if (address.startsWith("/stats") || address.startsWith("/analytics")) {
   prefetchPages();
 }
 
@@ -50,28 +54,10 @@ const router = createBrowserRouter([
       </>
     ),
   },
-], { basename: hubBase || "/" });
+]);
 
-const root = document.getElementById("root")!;
-function render() {
-  createRoot(root).render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-}
-
-if (isHubBeta) {
-  const icon = document.createElement("link");
-  icon.rel = "icon";
-  icon.href = "/hub-beta.svg";
-  document.head.append(icon);
-  // Wait for this edition's stylesheet. Classic never fetches it.
-  void import("./beta.css").then(render, () => {
-    const link = document.createElement("a");
-    link.href = "/";
-    link.className = "btn";
-    link.textContent = "Не удалось загрузить бету. Открыть обычный Hub";
-    root.replaceChildren(link);
-  });
-} else render();
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={queryClient}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
+);

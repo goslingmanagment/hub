@@ -1,141 +1,79 @@
-import { useQuery } from "@tanstack/react-query";
-import type { MattersWaitingResponse, WaitingProductId } from "@agency_hub_core/contracts";
-import { WAITING_PRODUCTS } from "@agency_hub_core/contracts";
-import { addDays, moscowDayStart, moscowToday } from "@agency_hub_core/ui/moscow";
-import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
-import { useAuthMe } from "@/api/queries";
-import { kernel } from "@/api/sdk";
-import { useTeamShifts } from "@/api/team";
-import { AppLink } from "@/components/shared/AppLink";
-import { ruPlural } from "@/lib/plural";
-import { contentopsScreen } from "@/lib/contentops";
+import { ArrowUpRight, CircleCheck, CircleHelp, ShieldAlert, SquareCheckBig } from "lucide-react";
+import { Link } from "react-router";
+import { useOwnerInbox } from "@/api/ownerInbox";
+import { ALL_PAGES_PARAM } from "@/lib/pageParam";
+import { inboxCount, SECTION_NAMES, topicsOf, type InboxItem } from "@/lib/ownerInbox";
 
-/**
- * The owner's lines above the money on Главная (products plan §2.2): «Ждут вас» as three tiles, one per product (its
- * number and the matter waiting longest), and «Продукты», one line per product that leads into it. They only count
- * and lead; who is on shift lives in Workboard. Every number is a read the product's own screens make: the tiles are
- * `mattersWaiting.products` (the menu's read), the lines the matters, the shifts and the publications of today.
- */
-const MINUTE = 60_000;
-const TONE_DOT: Readonly<Record<"bad" | "warn", string>> = { bad: "status-dot-error", warn: "status-dot-warn" };
+const INBOX = `/waiting?page=${ALL_PAGES_PARAM}`;
 
-/** A shift's window, its end on the minute: one query key per minute, not per render. */
-function lastDay(now = Date.now()): { from: string; to: string } {
-  const to = Math.floor(now / MINUTE) * MINUTE;
-  return { from: new Date(to - 24 * 60 * MINUTE).toISOString(), to: new Date(to).toISOString() };
+function shortTitle(item: InboxItem, fallback: string, count: number) {
+  switch (item.matter?.kind) {
+    case "ledger.check":
+      if (item.matter.evidence.check === "card_anchors") return "Сверка карт";
+      if (item.matter.evidence.check === "bybit_cash") return "Касса Bybit";
+      return fallback;
+    case "incident.open":
+      if (item.matter.evidence.incidentKind === "ofapi_platform_notice" && item.matter.pageLabels.length === 1) {
+        return `Письмо OnlyFans (${item.matter.pageLabels[0]})`;
+      }
+      return fallback;
+    case "content.week_approve":
+      if (count > 1) return "Планы на неделю";
+      return item.matter.pageLabels.length === 1 ? `План недели для ${item.matter.pageLabels[0]}` : "План недели";
+    case "people.proposal_open": return "Сотрудники";
+    case "send.held": return "Отправки без отчёта";
+    case "people.login_unlinked": return "Вход без сотрудника";
+    case "people.page_without_access": return "Доступ к странице";
+    case "ledger.sale_question": return "Чья продажа";
+    case "chargeback.review": return "Вычеты";
+    case "sale.dispute": return "Споры";
+    default: return fallback;
+  }
 }
 
-/** What a publication of today counts as: going out or gone out (not a draft, not refused, not taken back). */
-const OUT_TODAY: ReadonlySet<string> = new Set(["approved", "submitting", "scheduled", "processing", "published", "unknown"]);
-
-function WaitingTiles() {
-  const read = useQuery({
-    queryKey: ["matters", "waiting", ""],
-    queryFn: () => kernel.mattersWaiting({ query: {} }),
-    refetchInterval: MINUTE,
-    meta: { suppressGlobalError: true },
-  });
-  const data: MattersWaitingResponse | undefined = read.data;
-  const now = data ? Date.parse(data.serverNow) : Date.now();
+function Preview({ items, section }: { items: InboxItem[]; section: "risk" | "decision" }) {
+  const part = items.filter((item) => item.section === section);
+  if (!part.length) return null;
+  const groups = topicsOf(part);
+  const total = inboxCount(part);
+  const visible = groups.slice(0, 3);
+  const titles = visible.map(({ title, rows, count }) =>
+    shortTitle(rows[0]!, title, count) + (count > 1 ? ` (${count})` : ""));
+  const rest = total - visible.reduce((sum, group) => sum + group.count, 0);
+  if (rest > 0) titles.push(`ещё ${rest}`);
+  const Icon = section === "risk" ? ShieldAlert : SquareCheckBig;
   return (
-    <div className="home-waiting" aria-label="Ждут вас по продуктам">
-      {WAITING_PRODUCTS.map((product) => {
-        const part = data?.products.find((one) => one.id === product.id);
-        return (
-          <AppLink key={product.id} to={`/waiting#product-${product.id}`} className="home-tile card">
-            <span className="home-tile-head">
-              {part?.tone && <span className={`status-dot ${TONE_DOT[part.tone]}`} aria-hidden="true" />}
-              <span className="home-tile-name">{product.title}</span>
-            </span>
-            {!data ? (
-              <span className="home-tile-none">{read.isError ? "Не удалось проверить" : "Проверяем…"}</span>
-            ) : !part || part.count === 0 ? (
-              <span className="home-tile-none">{part && !part.checked ? "Не удалось проверить" : "Ничего не ждёт"}</span>
-            ) : (
-              <>
-                <span className="home-tile-count">{part.checked ? part.count : `${part.count}+`}</span>
-                {part.oldest && (
-                  <span className="home-tile-oldest" title={part.oldest.title}>
-                    <span className="home-tile-oldest-text">{part.oldest.title}</span>
-                    <span className="home-tile-age">{waitedFor(part.oldest.since, now)}</span>
-                  </span>
-                )}
-              </>
-            )}
-          </AppLink>
-        );
-      })}
-    </div>
+    <Link to={`${INBOX}&view=${section}`} className="inbox-preview" data-section={section}>
+      <span className="inbox-symbol"><Icon size={18} aria-hidden /></span>
+      <span>
+        <b>{SECTION_NAMES[section]} <span>{total}</span></b>
+        <span className="inbox-example" title={groups.map((group) => group.title).join(" · ")}>{titles.join(" · ")}</span>
+      </span>
+    </Link>
   );
 }
 
-function count(value: number, one: string, few: string, many: string): string {
-  return `${value} ${ruPlural(value, one, few, many)}`;
-}
-
-function ProductLines() {
-  const matters = useQuery({
-    queryKey: ["matters", "list", "open"],
-    queryFn: () => kernel.mattersList({ query: { state: "open", limit: 500 } }),
-    refetchInterval: MINUTE,
-    meta: { suppressGlobalError: true },
-  });
-  const shifts = useTeamShifts(lastDay());
-  const today = moscowToday();
-  const publications = useQuery({
-    queryKey: ["publications", "today", today],
-    queryFn: () => kernel.adminPublicationList({ query: { from: moscowDayStart(today), to: moscowDayStart(addDays(today, 1)), limit: 1000 } }),
-    refetchInterval: 5 * MINUTE,
-    meta: { suppressGlobalError: true },
-  });
-  const open = (kind: string): number | null => (matters.data ? matters.data.matters.filter((matter) => matter.kind === kind).length : null);
-  const known = (value: number | null, words: (value: number) => string) => (value === null ? "?" : words(value));
-  const onShift = shifts.data ? shifts.data.shifts.filter((shift) => shift.ongoing).length : null;
-  const notHandedIn = open("shift.report.missing");
-  const outToday = publications.data ? publications.data.publications.filter((one) => OUT_TODAY.has(one.status)).length : null;
-  const gaps = open("content.schedule_gap");
-  const failures = open("incident.open");
-  const lines: { id: WaitingProductId | "system"; name: string; to: string; external?: boolean; text: string }[] = [
-    {
-      id: "workboard", name: "Workboard", to: "/workboard/shifts",
-      text: `на смене ${known(onShift, String)}, не сдано отчётов ${known(notHandedIn, String)}`,
-    },
-    {
-      // What goes out today is ContentOps' «Публикации» (package C2): Hub's hop opens it there, signed in.
-      id: "contentops", name: "ContentOps", to: contentopsScreen("publications"), external: true,
-      text: `сегодня выйдет ${known(outToday, String)}, ${known(gaps, (value) => count(value, "дыра", "дыры", "дыр"))} на неделе`,
-    },
-    { id: "system", name: "Система", to: "/system/failures", text: `сбоев ${known(failures, String)}` },
-  ];
-  return (
-    <div className="home-strip-row">
-      <span className="home-strip-label">Продукты</span>
-      <div className="home-strip-items">
-        {lines.map((line) => (line.external ? (
-          <a key={line.id} href={line.to} target="_blank" rel="noreferrer" className="home-strip-item">
-            <span className="font-medium">{line.name}</span>
-            <span className="text-text-secondary">{line.text}</span>
-          </a>
-        ) : (
-          <AppLink key={line.id} to={line.to} className="home-strip-item">
-            <span className="font-medium">{line.name}</span>
-            <span className="text-text-secondary">{line.text}</span>
-          </AppLink>
-        )))}
-      </div>
-    </div>
-  );
-}
-
+/** Only the matters in the owner's first tab, independent of the revenue period. */
 export function HomeStrip() {
-  const user = useAuthMe();
-  if (user.data?.user.role !== "owner") return null;
+  const { count, items, pending, unknown } = useOwnerInbox();
   return (
-    <section className="home-strip-block" aria-label="Что ждёт вас и что в продуктах">
-      <WaitingTiles />
-      <section className="home-strip card" aria-label="Продукты">
-        <ProductLines />
-      </section>
-    </section>
+    <aside className="card owner-inbox" aria-label="Ждут вас">
+      <Link to={INBOX} className="inbox-title">
+        <h2 className="card-title">Ждут вас</h2>
+        {(count > 0 || unknown) && <span className="hub-count">{count || ""}{unknown && "?"}</span>}
+        <ArrowUpRight size={16} aria-hidden />
+      </Link>
+      {count > 0 ? (
+        <>
+          <Preview items={items} section="risk" />
+          <Preview items={items} section="decision" />
+        </>
+      ) : (
+        <div className="inbox-quiet" role="status">
+          {pending ? "Проверяем…" : unknown ? <><CircleHelp size={17} />Часть данных недоступна</> : <><CircleCheck size={17} />Важных задач нет</>}
+          {items.some((item) => item.section === "review") && <Link to={`${INBOX}&view=review`}>На контроле</Link>}
+        </div>
+      )}
+    </aside>
   );
 }

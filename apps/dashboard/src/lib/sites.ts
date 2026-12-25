@@ -4,7 +4,7 @@
 // with Workboard: packages/ui/src/sites.ts.
 import { peerOriginOf, siteOf, silentSignInNamesOf } from "@agency_hub_core/ui/sites";
 
-export { CHATTER_SITE_ORIGIN, NO_SILENT_SIGNIN, WORKBOARD_ORIGIN, contentopsEntryHref, peerOriginOf, signInHopHref, silentSignInHref, workboardEntryHref } from "@agency_hub_core/ui/sites";
+export { NO_SILENT_SIGNIN, contentopsEntryHref, peerOriginOf, signInHopHref, silentSignInHref, workboardEntryHref } from "@agency_hub_core/ui/sites";
 
 /** What the browser tab is called there (sign-in, the invitation, the password link): the product the person opens, Workboard. */
 export const CHATTER_SITE_TITLE = "Workboard";

@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useState } from "react";
 import { useAdminDbStats } from "@/api/queries";
 import { staleDataText } from "@/components/shared/QueryNotice";
@@ -88,17 +87,8 @@ export function DbStatsPage() {
 
       <section className="card" aria-labelledby="db-tables-title">
         <div className="card-header">
-          {isHubBeta ? (
-            <>
-              <h2 id="db-tables-title" className="card-title">Таблицы <span className="hub-count">{foundTables.length}</span></h2>
-              <FindField label="Название таблицы" value={tableFilter} onChange={setTableFilter} />
-            </>
-          ) : (
-            <div>
-              <h2 id="db-tables-title" className="card-title">Таблицы</h2>
-              <p className="card-description">Самые большие сверху.</p>
-            </div>
-          )}
+          <h2 id="db-tables-title" className="card-title">Таблицы <span className="hub-count">{foundTables.length}</span></h2>
+          <FindField label="Название таблицы" value={tableFilter} onChange={setTableFilter} />
         </div>
         <div className="table-wrap">
           <table className="data-table hub-records">
@@ -121,8 +111,8 @@ export function DbStatsPage() {
                   <td><span className="sys-code sys-code-strong">{t.table}</span></td>
                   <td data-field="Строк, оценка" className="num">{t.rowEstimate != null ? Number(t.rowEstimate).toLocaleString("ru-RU") : "—"}</td>
                   <td data-field="Всего" className="num">
-                    <div className={isHubBeta ? "hub-storage" : undefined}>
-                      {isHubBeta && total !== null && total > 0 && t.totalBytes != null && t.totalBytes >= 0 && (
+                    <div className="hub-storage">
+                      {total !== null && total > 0 && t.totalBytes != null && t.totalBytes >= 0 && (
                         <meter min={0} max={total} value={t.totalBytes}
                           aria-label="Доля в известном объёме базы" title={`${(100 * t.totalBytes / total).toFixed(1)}%`} />
                       )}
@@ -140,17 +130,8 @@ export function DbStatsPage() {
 
       <section className="card" aria-labelledby="db-migrations-title">
         <div className="card-header">
-          {isHubBeta ? (
-            <>
-              <h2 id="db-migrations-title" className="card-title">Миграции <span className="hub-count">{foundMigrations.length}</span></h2>
-              <FindField label="Название миграции" value={migrationFilter} onChange={setMigrationFilter} />
-            </>
-          ) : (
-            <div>
-              <h2 id="db-migrations-title" className="card-title">Миграции</h2>
-              <p className="card-description">Последние применённые сверху.</p>
-            </div>
-          )}
+          <h2 id="db-migrations-title" className="card-title">Миграции <span className="hub-count">{foundMigrations.length}</span></h2>
+          <FindField label="Название миграции" value={migrationFilter} onChange={setMigrationFilter} />
         </div>
         <div className="table-wrap">
           <table className="data-table hub-records">

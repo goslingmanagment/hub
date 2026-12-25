@@ -1,4 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -164,7 +163,7 @@ export function PageBrowserDraftPage() {
     <div className="connect-page">
       <PageHeader
         title={editing === null ? "Подключить страницу Fansly" : `Браузер ${editing}`}
-        description={isHubBeta ? "Проверьте прокси и подтвердите окружение. По черновику администратор создаст браузер." : "Вставьте и проверьте прокси, подтвердите окружение: по этому черновику сервер создаст браузер."}
+        description="Проверьте прокси и подтвердите окружение. По черновику администратор создаст браузер."
       />
       <ConnectSteps states={["current", "locked", "locked", "locked", "locked"]} />
       {editing !== null && drafts.isError && !drafts.data && (
@@ -173,11 +172,11 @@ export function PageBrowserDraftPage() {
         </Notice>
       )}
       <form onSubmit={submit} autoComplete="off" className="connect-column">
-        <Card title={isHubBeta ? "Страница" : "Чей браузер"}>
+        <Card title="Страница">
           <div className="connect-fields">
-            <div className="connect-radios" role="radiogroup" aria-label={isHubBeta ? "Тип подключения" : "Чей браузер"}>
+            <div className="connect-radios" role="radiogroup" aria-label="Тип подключения">
               <label><input type="radio" checked={kind === "new"} onChange={() => { setKind("new"); check.reset(); }} disabled={editing !== null} /> Новая страница</label>
-              <label><input type="radio" checked={kind === "existing"} onChange={() => { setKind("existing"); check.reset(); }} disabled={editing !== null} /> {isHubBeta ? "Уже есть в Hub" : "Существующая страница переходит на браузер"}</label>
+              <label><input type="radio" checked={kind === "existing"} onChange={() => { setKind("existing"); check.reset(); }} disabled={editing !== null} /> Уже есть в Hub</label>
             </div>
             {kind === "new" ? (
               <div>

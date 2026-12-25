@@ -1,12 +1,18 @@
+import { FileText } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { pathSegment } from "@agency_hub_core/ui/path";
 import { useAgentReports } from "@/api/reports";
+import { useListState } from "@/components/layout/ListHistory";
 import { AGENT_REPORT_SECTION_WORD, reportFreshness } from "@/components/shared/AgentReportCard";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
 import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { FindField } from "@/components/ui/FindField";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { SearchFallback } from "@/components/ui/SearchFallback";
+import { Segmented } from "@/components/ui/Segmented";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatCount, formatMomentAgo } from "@/lib/format";
-import { pathSegment } from "@agency_hub_core/ui/path";
+import { formatMomentAgo } from "@/lib/format";
 import { isPlainRowClick } from "@/lib/rowClick";
 
 /**
@@ -17,17 +23,26 @@ import { isPlainRowClick } from "@/lib/rowClick";
  */
 export function AgentReportsPage() {
   const navigate = useNavigate();
-  const { data, isLoading, isError, refetch, dataUpdatedAt } = useAgentReports();
+  const [query, setQuery] = useListState<string>("query", "");
+  const [cut, setCut] = useListState<"all" | "stale" | "shared">("cut", "all");
+  const { data, isLoading, isError, refetch, dataUpdatedAt, isFetching } = useAgentReports();
 
   if (!data) return isLoading ? <TableSkeleton rows={4} columns={5} /> : <NoAnswerPanel retry={refetch} />;
 
   const now = Date.parse(data.serverNow);
+  const term = query.trim().toLowerCase();
+  const matches = data.reports.filter((report) =>
+    [report.title, AGENT_REPORT_SECTION_WORD[report.section], report.publishedBy?.name].join(" ").toLowerCase().includes(term));
+  const stale = matches.filter((report) => report.stale);
+  const shared = matches.filter((report) => report.teamLeads);
+  const rows = cut === "all" ? matches : cut === "stale" ? stale : shared;
   const open = (event: React.MouseEvent<HTMLElement>, slug: string) => {
     if (isPlainRowClick(event)) navigate(`/system/reports/${pathSegment(slug)}`);
   };
 
   return (
     <div className="space-y-6 sys-screen">
+      <PageHeader fresh={{ at: dataUpdatedAt, onRefresh: () => void refetch(), refreshing: isFetching }} />
       <QueryNotice error={isError} stale retry={refetch} at={dataUpdatedAt} />
       {data.reports.length === 0 ? (
         <StatusPanel
@@ -36,36 +51,43 @@ export function AgentReportsPage() {
           action={<Link to="/system/agent-keys" className="btn btn-sm">Агенты и ключи</Link>}
         />
       ) : (
-        <section className="card" aria-labelledby="agent-reports-title">
-          <header className="card-header">
-            <div className="min-w-0">
-              <h2 id="agent-reports-title" className="card-title">
-                Отчёты <span className="team-count">{formatCount(data.reports.length)}</span>
-              </h2>
-              <p className="card-description">Новые сверху. «Устарел»: агент не прислал новую страницу в срок, который сам назвал.</p>
-            </div>
+        <section className="card hub-reports" aria-label="Отчёты агентов">
+          <header className="card-header hub-filters">
+            <Segmented label="Отбор отчётов" value={cut} onChange={setCut} options={[
+              { value: "all", label: "Все", count: matches.length },
+              { value: "stale", label: "Устарели", count: stale.length },
+              { value: "shared", label: "Видны тимлидам", count: shared.length },
+            ]} />
+            <FindField label="Отчёт, агент или раздел" value={query} onChange={setQuery} />
           </header>
-          <div className="table-wrap">
+          {rows.length === 0 && <SearchFallback title="Нет подходящих отчётов" count={term ? matches.length : 0}
+            widen={() => setCut("all")} reset={() => { setCut("all"); setQuery(""); }} />}
+          <div className="table-wrap" hidden={!rows.length}>
             <table className="data-table">
               <thead>
                 <tr>
                   <th scope="col">Отчёт</th>
                   <th scope="col">Раздел</th>
                   <th scope="col">Кто читает</th>
-                  <th scope="col">Обновлено (по Москве)</th>
+                  <th scope="col">Обновлено, МСК</th>
                   <th scope="col">Состояние</th>
                 </tr>
               </thead>
               <tbody>
-                {data.reports.map((report) => {
+                {rows.map((report) => {
                   const freshness = reportFreshness(report);
                   return (
                     <tr key={report.slug} className="sys-click-row" onClick={(event) => open(event, report.slug)}>
                       <td>
-                        <Link to={`/system/reports/${pathSegment(report.slug)}`} className="sys-row-link">{report.title}</Link>
-                        <span className="cell-second">
-                          {report.publishedBy === null ? "агент неизвестен" : `агент «${report.publishedBy.name}»`} · версия {report.version}
-                        </span>
+                        <div className="hub-report-title">
+                          <span className="hub-glyph"><FileText size={18} aria-hidden /></span>
+                          <div>
+                            <Link to={`/system/reports/${pathSegment(report.slug)}`} className="sys-row-link">{report.title}</Link>
+                            <span className="cell-second">
+                              {report.publishedBy === null ? "агент неизвестен" : `агент «${report.publishedBy.name}»`} · версия {report.version}
+                            </span>
+                          </div>
+                        </div>
                       </td>
                       <td>{AGENT_REPORT_SECTION_WORD[report.section]}</td>
                       <td>{report.teamLeads ? "Владелец и тимлиды" : "Владелец"}</td>

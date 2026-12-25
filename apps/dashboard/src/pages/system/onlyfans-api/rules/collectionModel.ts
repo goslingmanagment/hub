@@ -82,14 +82,10 @@ export function draftBlockReason(draft: CollectionDraft | null): string | null {
   return null;
 }
 
-export function buildChangeBody(
-  draft: CollectionDraft,
-  backgroundPaused?: boolean,
-): OfapiCollectionChangeBody {
+export function buildChangeBody(draft: CollectionDraft): OfapiCollectionChangeBody {
   return {
     expectedRevision: draft.revision,
     changes: draftEntries(draft).map((entry) => entry.settings),
-    ...(backgroundPaused === undefined ? {} : { backgroundPaused }),
   };
 }
 

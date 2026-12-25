@@ -1,7 +1,9 @@
+import { useRef, useState } from "react";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { CrossPageTransactionItem, CrossPageTransactionListQuery } from "@agency_hub_core/contracts";
-import { BUSINESS_TIME_ZONE, reportableTransactionTypes, startOfBusinessDay } from "@agency_hub_core/shared";
+import { BUSINESS_TIME_ZONE, isValidBusinessDateString, reportableTransactionTypes, startOfBusinessDay, toBusinessDate } from "@agency_hub_core/shared";
 import { useAuthMe } from "@/api/queries";
 import { useRevenueTransactions } from "@/api/transactions";
 import { useOfapiStatus } from "@/api/waiting";
@@ -11,20 +13,21 @@ import { useScreenPeriod } from "@/components/layout/useScreenPeriod";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Segmented } from "@/components/ui/Segmented";
-import { Stat, StatGrid } from "@/components/ui/StatGrid";
+import { Initials } from "@/components/ui/Initials";
+import { ModalShell } from "@/components/shared/ModalShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Pagination } from "@/components/shared/Pagination";
 import { ChainMoney } from "@/components/shared/ChainMoney";
 import { QueryNotice } from "@/components/shared/QueryNotice";
 import { NoAnswerPanel, StatusPanel } from "@/components/shared/StatusPanel";
-import { TableSkeleton } from "@/components/shared/TableSkeleton";
+import { SkeletonRows } from "@/components/shared/TableSkeleton";
 import { formatCount, formatDateTime, formatMills, formatWindowRange } from "@/lib/format";
 import { buildFanProfileNavigation, buildPageRoute } from "@/lib/navigation";
 import { safeBackTo } from "@/lib/overviewNavigation";
 import { PERIOD_LABELS } from "@/lib/period";
 import { SOURCE_LABELS } from "@/lib/revenueDisplay";
 import { OFAPI_FEED_NOTE, TRANSACTION_STATUS } from "@/lib/statusWords";
-import { matchesTransactionScope, parseTransactionUrl } from "@/lib/transactionNavigation";
+import { inclusiveTransactionWindow, matchesTransactionScope, parseTransactionUrl } from "@/lib/transactionNavigation";
 import { usePeriodStore, type PeriodOption } from "@/stores/periodStore";
 
 type Query = CrossPageTransactionListQuery;
@@ -44,6 +47,42 @@ function windowWords(query: Query): string {
   return `с ${formatDateTime(query.from)} до ${formatDateTime(query.to)}`;
 }
 
+function DateRangeDialog({ query, onApply, onClose }: {
+  query: Query | undefined;
+  onApply: (window: { from: string; to: string }) => void;
+  onClose: () => void;
+}) {
+  const today = toBusinessDate(new Date());
+  const [from, setFrom] = useState(query?.from ? toBusinessDate(new Date(query.from)) : today);
+  const [to, setTo] = useState(query?.to ? toBusinessDate(new Date(Date.parse(query.to) - 1)) : today);
+  const invalid = !isValidBusinessDateString(from) || !isValidBusinessDateString(to) || from > to || to > today;
+  return (
+    <ModalShell title="Период операций" onClose={onClose} size="confirm">
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (!invalid) onApply(inclusiveTransactionWindow(from, to));
+      }}>
+        <div className="tx-range">
+          <label><span className="field-label">С</span>
+            <input className="input" type="date" required max={today} value={from} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label><span className="field-label">По</span>
+            <input className="input" type="date" required max={today} min={from} value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
+        </div>
+        <p className="card-description mt-3" aria-live="polite">
+          {from && to && from > to ? "Начало должно быть не позже конца периода."
+            : to > today ? "Последний доступный день — сегодня." : "Оба дня входят в период. Время московское."}
+        </p>
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>Отмена</button>
+          <button type="submit" className="btn btn-primary" disabled={invalid}>Показать операции</button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
 function FanCell({ item, backTo }: { item: CrossPageTransactionItem; backTo: string }) {
   const fan = item.fan;
   if (!fan) return <span className="text-text-muted">—</span>;
@@ -52,16 +91,16 @@ function FanCell({ item, backTo }: { item: CrossPageTransactionItem; backTo: str
   // The row's own page and platform: the fan opens on the page he paid on.
   const navigation = buildFanProfileNavigation(item.pageLabel, item.platform, fan.platformUserId, backTo, name);
   return (
-    <div className="min-w-0">
-      <Link className="money-link font-medium" to={navigation.to} state={navigation.state}>{name}</Link>
-      {fan.displayName && handle && <div className="tx-sub">{handle}</div>}
-    </div>
+    <Link className="hub-person tx-fan" to={navigation.to} state={navigation.state}>
+      <Initials name={name} />
+      <span>{name}{fan.displayName && handle && <small className="tx-sub">{handle}</small>}</span>
+    </Link>
   );
 }
 
 function StateCell({ state }: { state: string }) {
   const word = TRANSACTION_STATUS[state];
-  if (word === null) return <span>{STATE_WORD.posted}</span>;
+  if (word === null) return <span className="tx-posted">{STATE_WORD.posted}</span>;
   return word ? <StatusBadge status={word} /> : <span className="text-text-secondary">{state}</span>;
 }
 
@@ -93,6 +132,9 @@ function SortHeader({ label, column, query, onSort, num = false }: {
  */
 export function TransactionsPage() {
   const [search, setSearch] = useSearchParams();
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const table = useRef<HTMLElement>(null);
+  const compact = useMediaQuery("(max-width: 767px)");
   const location = useLocation();
   const filter = usePageFilter();
   const { pages } = useDashboardShell();
@@ -108,16 +150,14 @@ export function TransactionsPage() {
     ? "onlyfans" as const
     : "fansly" as const;
   const parsed = parseTransactionUrl(search, { pageLabel: filter.page, platform, period });
-  const params = parsed.success ? parsed.data : undefined;
+  const params = parsed.success ? { ...parsed.data, limit: compact ? 15 : parsed.data.limit } : undefined;
   const query = useRevenueTransactions(params);
-  const data = query.data;
-  const compatible = Boolean(data && params && (query.isPlaceholderData || matchesTransactionScope(data, params)));
+  // Only an answer for these very filters has a sum and rows here.
+  const data = query.data && params && matchesTransactionScope(query.data, params) ? query.data : undefined;
   const back = search.has("backTo") ? safeBackTo(search) : null;
   const here = `${location.pathname}${location.search}`;
   const showPage = !params?.pageLabel;
   const columns = showPage ? 6 : 5;
-  const bothPlatforms = pages.some((page) => page.platform === "fansly") && pages.some((page) => page.platform === "onlyfans");
-  const scopeWord = params?.pageLabel ?? "Все страницы";
 
   function update(changes: Record<string, string | null>) {
     const next = new URLSearchParams(search);
@@ -129,7 +169,7 @@ export function TransactionsPage() {
     setSearch(next, { state: location.state });
   }
   function choosePeriod(key: PeriodChoice) {
-    if (key === "custom") return;
+    if (key === "custom") return setRangeOpen(true);
     // A choice by hand: remembered, and the exact window of a clicked sum goes.
     setStored(key);
     update({ period: key, from: null, to: null });
@@ -147,12 +187,15 @@ export function TransactionsPage() {
       onChange={choosePeriod}
       options={[
         ...PERIODS.map((key) => ({ value: key as PeriodChoice, label: PERIOD_LABELS[key] })),
-        { value: "custom" as const, label: "Свои даты", disabled: true, title: exact ? "Окно из ссылки: выберите период, чтобы его сменить" : "Открывается по сумме с Главной" },
+        { value: "custom" as const, label: "Свои даты" },
       ]}
     />
   );
+  const backHome = back && new URL(back, "http://hub").pathname === "/";
   const backLink = back && (
-    <Link className="btn btn-ghost btn-sm" to={back}>{new URL(back, "http://hub").pathname === "/" ? "На Главную" : "Назад"}</Link>
+    <Link className="btn btn-ghost btn-sm" to={back} state={backHome ? { restoreOverview: true } : null}>
+      {backHome ? "На Главную" : "Назад"}
+    </Link>
   );
 
   let body;
@@ -164,59 +207,57 @@ export function TransactionsPage() {
         action={<Link to="/" className="btn btn-sm">К доходу</Link>}
       />
     );
-  } else if (!data && query.isError) {
-    body = <NoAnswerPanel retry={query.refetch} />;
-  } else if (!data) {
-    body = <div className="card"><TableSkeleton rows={8} columns={columns} /></div>;
-  } else if (!compatible) {
-    body = <StatusPanel title="Сервер не подтвердил выбранные фильтры" description="По такому ответу сумму не сверить, поэтому список скрыт." />;
   } else {
+    const noSum = query.isLoading ? "…" : "—";
     const types = [...reportableTransactionTypes, ...(!params.reportableOnly ? ["payout_reversal"] : [])];
     const filtered = Boolean(params.type || params.state);
-    const mayDiffer = !params.pageLabel && !exact && (period === "7d" || period === "30d") && bothPlatforms;
     body = (
       <>
-        <StatGrid className="tx-tiles">
-          <Stat
-            label="Сумма после комиссии"
-            value={formatMills(data.summary!.netAmountMills)}
-            meta={<>{scopeWord}, {windowWords(params)}{mayDiffer && <span className="tx-differ">Может отличаться от Главной: там у OnlyFans окно на день длиннее.</span>}</>}
-          />
-          <Stat label="Операций" value={formatCount(data.total)} meta="С учётом выбранных фильтров" />
-        </StatGrid>
-        <div className="tx-filters">
-          <label className="tx-field">
-            <span className="field-label">Вид дохода</span>
-            <select className="select" value={params.type ?? ""} onChange={(event) => update({ type: event.target.value })}>
-              <option value="">Все виды дохода</option>
-              {types.map((type) => <option key={type} value={type}>{SOURCE_LABELS[type] ?? type}</option>)}
-            </select>
-          </label>
-          <div className="tx-field">
-            <span className="field-label">Статус</span>
-            <Segmented<"" | (typeof STATES)[number]>
-              label="Статус"
-              value={params.state ?? ""}
-              onChange={(value) => update({ state: value })}
-              options={[{ value: "", label: "Все" }, ...STATES.map((state) => ({ value: state, label: STATE_WORD[state] }))]}
-            />
-          </div>
-          <p className="tx-reportable">
-            {params.reportableOnly ? "Только операции, входящие в доход" : "Все операции, и те, что не входят в доход"}
-            {" · "}
-            <button
-              type="button"
-              className="link"
-              onClick={() => update(params.reportableOnly
+        <section className="card tx-overview" aria-label="Итого и фильтры">
+          <div className="tx-totals" aria-live="polite" aria-busy={query.isLoading}>
+            <div>
+              <span>После комиссии</span>
+              <strong>{data ? formatMills(data.summary!.netAmountMills) : noSum}</strong>
+            </div>
+            <div>
+              <span>Операций</span>
+              <strong>{data ? formatCount(data.total) : noSum}</strong>
+            </div>
+            <label className="tx-reportable">
+              <input type="checkbox" checked={params.reportableOnly} onChange={() => update(params.reportableOnly
                 ? { reportableOnly: "false" }
-                : { reportableOnly: "true", ...(params.type === "payout_reversal" ? { type: null } : {}) })}
-            >
-              {params.reportableOnly ? "Показать все" : "Только входящие в доход"}
-            </button>
-          </p>
-        </div>
-        <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />
-        {data.items.length === 0 ? (
+                : { reportableOnly: "true", ...(params.type === "payout_reversal" ? { type: null } : {}) })} />
+              Только входящие в доход
+            </label>
+          </div>
+          <div className="tx-filters">
+            <label className="tx-field">
+              <span className="sr-only">Вид дохода</span>
+              <select className="select" value={params.type ?? ""} onChange={(event) => update({ type: event.target.value })}>
+                <option value="">Все виды дохода</option>
+                {types.map((type) => <option key={type} value={type}>{SOURCE_LABELS[type] ?? type}</option>)}
+              </select>
+            </label>
+            <div className="tx-field">
+              <span className="sr-only">Статус</span>
+              <Segmented<"" | (typeof STATES)[number]>
+                label="Статус"
+                value={params.state ?? ""}
+                onChange={(value) => update({ state: value })}
+                options={[{ value: "", label: "Все" }, ...STATES.map((state) => ({ value: state, label: STATE_WORD[state] }))]}
+              />
+            </div>
+            {filtered && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => update({ type: null, state: null })}>Сбросить фильтры</button>
+            )}
+          </div>
+        </section>
+        {data && <QueryNotice error={query.isError} stale retry={query.refetch} at={query.dataUpdatedAt} />}
+        {!data && query.isError ? (
+          <NoAnswerPanel retry={query.refetch} />
+        ) : !data && query.data ? (
+          <StatusPanel title="Сервер не подтвердил выбранные фильтры" description="По такому ответу сумму не сверить, поэтому список скрыт." />
+        ) : data?.items.length === 0 ? (
           data.total > 0 ? (
             <StatusPanel title="На этой странице списка записей нет" action={<button type="button" className="btn btn-sm" onClick={() => update({ offset: null })}>К первой странице</button>} />
           ) : !filtered && params.pageLabel ? (
@@ -231,7 +272,7 @@ export function TransactionsPage() {
             />
           )
         ) : (
-          <section className={`card${query.isPlaceholderData ? " is-refreshing" : ""}`}>
+          <section ref={table} className="card scroll-mt-4" aria-busy={!data} tabIndex={-1}>
             <div className="table-wrap">
               <table className="data-table data-table-sticky data-table-page tx-table" aria-label="Операции">
                 <thead>
@@ -245,7 +286,7 @@ export function TransactionsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map((item) => (
+                  {data ? data.items.map((item) => (
                     <tr key={`${item.pageLabel}:${item.transactionId}`}>
                       <td className="whitespace-nowrap" title={`ID операции: ${item.transactionId} · ${UTC_TIME.format(new Date(item.occurredAt))} UTC`}>
                         {formatDateTime(item.occurredAt, { yearUnlessCurrent: true })}
@@ -260,11 +301,17 @@ export function TransactionsPage() {
                           : formatMills(item.netAmountMills)}
                       </td>
                     </tr>
-                  ))}
+                  )) : <SkeletonRows rows={8} columns={columns} />}
                 </tbody>
               </table>
             </div>
-            <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => update({ offset: String(offset) })} />
+            {data && (
+              <Pagination offset={params.offset} limit={params.limit} total={data.total} onPageChange={(offset) => {
+                update({ offset: String(offset) });
+                table.current?.scrollIntoView({ block: "start" });
+                table.current?.focus({ preventScroll: true });
+              }} />
+            )}
           </section>
         )}
       </>
@@ -272,18 +319,24 @@ export function TransactionsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="stack">
       <PageHeader
         actions={<>{periodControl}{backLink}</>}
-        window={params ? `${scopeWord} · ${windowWords(params)}` : undefined}
+        window={params ? `${windowWords(params)} · МСК` : undefined}
         fresh={data?.summary ? { at: data.summary.readAt, refreshing: query.isFetching, onRefresh: () => void query.refetch() } : undefined}
       />
+      {rangeOpen && (
+        <DateRangeDialog query={params} onClose={() => setRangeOpen(false)} onApply={(window) => {
+          update({ ...window, period: null });
+          setRangeOpen(false);
+        }} />
+      )}
       {body}
       {feed && <p className="home-footnote">{OFAPI_FEED_NOTE}</p>}
       <Disclosure>
         <p>
           Операции, которые сохранил Hub, после комиссии площадок. Сутки считаются по Москве, с полуночи до полуночи.
-          Сумма совпадает со строкой страницы на Главной за тот же период.
+          Для сверки с обзором выберите ту же страницу и период, оставьте все виды и статусы и включите «Только входящие в доход».
         </p>
       </Disclosure>
     </div>

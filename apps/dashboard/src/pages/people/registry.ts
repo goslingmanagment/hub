@@ -44,11 +44,11 @@ export function useTeamPeople() {
 }
 
 /** The owner's card of one person (`adminPerson`). */
-export function useOwnerCard(code: string, enabled = true) {
+export function useOwnerCard(code: string) {
   return useQuery({
     queryKey: cardKey(code),
     queryFn: () => kernel.adminPerson({ params: { code } }),
-    enabled: enabled && code !== "",
+    enabled: code !== "",
     staleTime: MINUTE,
   });
 }

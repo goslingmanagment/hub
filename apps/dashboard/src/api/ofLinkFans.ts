@@ -12,13 +12,12 @@ export const OF_LINK_FANS_PAGE = 20;
 type LinkKey = { pageId: number; linkKind: "tracking" | "trial"; linkRef: string };
 
 /** One link's fans, 20 at a time: each next page is the next 20 («Показать ещё»). */
-export function useOfLinkFans(link: LinkKey, options: { enabled?: boolean } = {}) {
+export function useOfLinkFans(link: LinkKey) {
   return useInfiniteQuery({
     queryKey: ["admin", "of-links", "fans", link],
     queryFn: ({ pageParam }) => kernel.ofLinkFansGet({ query: { ...link, limit: OF_LINK_FANS_PAGE, offset: pageParam } }),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.offset + last.fans.length < last.total ? last.offset + last.fans.length : undefined),
-    enabled: options.enabled ?? true,
     refetchInterval: OF_LINKS_REFRESH_MS,
     meta: { suppressGlobalError: true },
   });

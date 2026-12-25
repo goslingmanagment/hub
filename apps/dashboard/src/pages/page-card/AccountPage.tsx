@@ -1,7 +1,5 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { pathSegment } from "@agency_hub_core/ui/path";
 import { useMemo } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { PageProfileResponse, PageSettingsResponse } from "@agency_hub_core/contracts";
 import { useAuthMe } from "@/api/queries";
 import { usePageProfile } from "@/api/page-profile";
@@ -15,12 +13,11 @@ import { Disclosure } from "@/components/ui/Disclosure";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Stat, StatGrid } from "@/components/ui/StatGrid";
 import { SectionIndex } from "@/components/ui/SectionIndex";
-import { formatAgo, formatBusinessDateShort, formatCount, formatDate, formatMills } from "@/lib/format";
-import { decodeRouteSegment } from "@/lib/navigation";
-import { useScrollToAnchor } from "@/lib/useScrollToAnchor";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { formatAgo, formatBusinessDateShort, formatCount, formatDate, formatMills, formatUpdated } from "@/lib/format";
+import { buildPageSectionRoute, decodeRouteSegment } from "@/lib/navigation";
 import { accountChanges, SOCIAL_PROVIDERS, socialLabel } from "./accountChanges.js";
 import { fanslySettingWords, SETTING_ROUTES } from "./fanslySettingWords.js";
-import { CollectionBlock } from "./summary/SummaryBlocks.js";
 import { usePageCollection } from "./usePageCollection.js";
 
 type Profile = PageProfileResponse;
@@ -53,8 +50,6 @@ function pendingBalance(settings: PageSettingsResponse | undefined): number | nu
 export function AccountPage() {
   const { pageLabel = "" } = useParams<{ pageLabel: string }>();
   const label = decodeRouteSegment(pageLabel);
-  const { hash } = useLocation();
-  useScrollToAnchor("fansly-settings", !isHubBeta && hash === "#fansly-settings");
   const { findPageByLabel } = useDashboardShell();
   const page = findPageByLabel(label);
   const { data: auth } = useAuthMe();
@@ -66,50 +61,59 @@ export function AccountPage() {
 
   return (
     <div className="pc-account">
-      {isHubBeta && <SectionIndex label="К разделу аккаунта" items={[
+      <SectionIndex label="К разделу аккаунта" items={[
         { id: "summary-collection", label: "Вход и сбор" },
         { id: "account-looks-title", label: "Профиль" },
         { id: "fansly-settings", label: "Настройки Fansly" },
         { id: "account-changes-title", label: "История изменений" },
-      ]} />}
+      ]} />
       <AccountCollection page={page} role={role} />
       <CountersBlock profile={profile} settings={settings} />
-      <LooksBlock query={profile} pageLabel={label} />
+      <LooksBlock query={profile} />
       <SettingsBlock query={settings} />
       <ChangesBlock profile={profile.data} settings={settings.data} changes={changes} loading={profile.isPending || settings.isPending} failed={profile.isError && settings.isError} retry={() => { void profile.refetch(); void settings.refetch(); }} />
     </div>
   );
 }
 
-function AccountCollection({ page, role }: { page: Parameters<typeof usePageCollection>[0] & { followerCount?: unknown; lastLightSyncAt: string | null }; role: "owner" | "team_lead" }) {
+/** «Вход и сбор»: the word, why, and the owner's way to fix it. */
+function AccountCollection({ page, role }: { page: Parameters<typeof usePageCollection>[0] & { lastLightSyncAt: string | null }; role: "owner" | "team_lead" }) {
   const collection = usePageCollection(page, role);
-  return <CollectionBlock page={{ ...page, followerCount: null }} collection={collection} owner={role === "owner"} compact />;
+  if (page.platform === "telegram" || collection.hidden) return null;
+  const { word } = collection;
+  return (
+    <section id="summary-collection" className="card" aria-labelledby="summary-collection-title">
+      <h2 id="summary-collection-title" className="sr-only">Вход и сбор</h2>
+      <div className="card-body summary-collection">
+        <div className="summary-collection-word">
+          <strong>Сбор данных</strong>
+          {word === null ? <Skeleton width={96} /> : <StatusBadge status={word} />}
+          {collection.reason && collection.kind !== "working" && <span className="summary-row-note">{collection.reason}</span>}
+          {collection.kind === "working" && page.lastLightSyncAt && <span className="summary-row-note">{formatUpdated(page.lastLightSyncAt)}</span>}
+        </div>
+        {role === "owner" && collection.kind === "login" && (
+          <div className="summary-collection-actions">
+            {page.platform === "fansly" && <Link className="btn btn-sm" to={buildPageSectionRoute(page.label, "browser-login")}>Войти в Fansly</Link>}
+            {page.platform === "onlyfans" && <Link className="link" to="/system/onlyfans-api">OnlyFans API</Link>}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 
-function LooksBlock({ query, pageLabel }: { query: ReturnType<typeof usePageProfile>; pageLabel: string }) {
+function LooksBlock({ query }: { query: ReturnType<typeof usePageProfile> }) {
   const current = query.data?.current ?? null;
   return (
     <section className="card" aria-labelledby="account-looks-title">
-      {isHubBeta ? (
-        <div className="card-header">
-          <div>
-            <h2 id="account-looks-title" className="card-title">Профиль на Fansly</h2>
-            <p className="card-description">
-              {current ? `Проверено ${formatAgo(current.lastSeenAt)}. Читается раз в час.` : "Проверяем раз в час."}
-            </p>
-          </div>
+      <div className="card-header">
+        <div>
+          <h2 id="account-looks-title" className="card-title">Профиль на Fansly</h2>
+          <p className="card-description">
+            {current ? `Проверено ${formatAgo(current.lastSeenAt)}. Читается раз в час.` : "Проверяем раз в час."}
+          </p>
         </div>
-      ) : (
-        <div className="card-header">
-          <div>
-            <h2 id="account-looks-title" className="card-title">Как выглядит</h2>
-            <p className="card-description">
-              {current ? `Так страница выглядит на Fansly, проверено ${formatAgo(current.lastSeenAt)}. Читается раз в час.` : "Так страница выглядит на Fansly. Читается раз в час."}
-            </p>
-          </div>
-          <Link to={`/settings/pages/${pathSegment(pageLabel)}/manage`} className="btn btn-sm">Управление страницей →</Link>
-        </div>
-      )}
+      </div>
       {!query.data ? (
         <div className="card-body">{query.isError ? <NoAnswerPanel retry={query.refetch} /> : <><Skeleton width="60%" /><Skeleton width="40%" /></>}</div>
       ) : current === null ? (
@@ -208,12 +212,12 @@ function CountersBlock({ profile, settings }: { profile: ReturnType<typeof usePa
   const stream = last.streamStatus === null ? "канала нет" : last.streamStatus === 2 ? "в эфире" : "не в эфире";
   const rows = daily.map((row) => ({ bucketStart: row.day, followers: row.followers, subscribers: row.subscribers, postLikes: row.postLikes, mediaLikes: row.mediaLikes }));
   return (
-    <section className={isHubBeta ? "card account-counters" : "account-counters"} aria-label="Баланс и счётчики">
-      <StatGrid className={isHubBeta ? "hub-inside" : ""}>
+    <section className="card account-counters" aria-label="Баланс и счётчики">
+      <StatGrid className="hub-inside">
         <Stat label="Баланс к выводу" value={last.earningsBalanceMills === null ? "—" : formatMills(last.earningsBalanceMills)} />
         <Stat label="Баланс в холде" value={hold === null ? "—" : formatMills(hold)} meta={settings.isError && !settings.data ? "Hub не ответил" : undefined} />
         <Stat label="Фолловеры" value={count(last.followers)} />
-        <Stat label={isHubBeta ? "Подписчики Fansly" : "Подписчиков по данным Fansly"} value={count(last.subscribers)} />
+        <Stat label="Подписчики Fansly" value={count(last.subscribers)} />
       </StatGrid>
       <dl className="account-line">
         <div><dt>Лайки постов</dt><dd>{count(last.postLikes)}</dd></div>
@@ -257,7 +261,7 @@ function SettingsBlock({ query }: { query: ReturnType<typeof usePageSettings> })
     <section id="fansly-settings" className="card scroll-mt-16" aria-labelledby="fansly-settings-title">
       <div className="card-header">
         <div>
-          <h2 id="fansly-settings-title" className="card-title">{isHubBeta ? "Настройки Fansly" : "Как настроено на Fansly"}</h2>
+          <h2 id="fansly-settings-title" className="card-title">Настройки Fansly</h2>
           <p className="card-description">{checked ? `Проверено ${formatAgo(checked)}. Читается раз в сутки.` : "Проверяем раз в сутки."}</p>
         </div>
       </div>
@@ -303,7 +307,7 @@ function ChangesBlock({ profile, settings, changes, loading, failed, retry }: {
     <section className="card" aria-labelledby="account-changes-title">
       <div className="card-header">
         <div>
-          <h2 id="account-changes-title" className="card-title">{isHubBeta ? "История изменений" : "Что менялось"}</h2>
+          <h2 id="account-changes-title" className="card-title">История изменений</h2>
           {since && <p className="card-description">Что менялось {since}</p>}
         </div>
       </div>

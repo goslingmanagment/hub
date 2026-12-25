@@ -110,7 +110,7 @@ const RUNNING: Readonly<Record<string, Scalar>> = {
   // As on production: both publishing switches on (publications group).
   publishingEnabled: true,
   publishingOnlyfansEnabled: true,
-  // OnlyFans vault albums (publish-of-albums.ts): their own day ceiling.
+  // OnlyFans vault albums: their own day ceiling.
   onlyfansVaultDailyCredits: 15_000,
 };
 

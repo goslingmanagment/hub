@@ -844,10 +844,6 @@ export interface SectionTab {
   /** The screens of this tab, the first is where it opens. A deep screen marks
    *  its tab current but is not listed in the row. */
   screens: readonly string[];
-  /** A word beside the label in a side menu. */
-  note?: string;
-  /** The tab's screens are listed in the side menu, not in a row above the screen. */
-  listedInSideMenu?: boolean;
   /** Not in the row itself: under «Ещё» at its end (a list nobody opened, kept: it costs nothing). */
   more?: boolean;
 }

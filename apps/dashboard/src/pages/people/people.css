@@ -1,7 +1,6 @@
 /* Hub «Люди»: the list and the person's card stack their blocks; the blocks themselves are packages/ui styles/people.css. */
 @layer components {
   .hub-people,
-  .hub-person,
   .hub-profile {
     display: flex;
     flex-direction: column;
@@ -9,7 +8,6 @@
     min-width: 0;
   }
 
-  .hub-person > .ui-tabs,
   .hub-profile > .ui-tabs {
     margin-bottom: 4px;
   }

@@ -1,7 +1,6 @@
 import { KernelApiError, createHubClient } from "@agency_hub_core/ui/hubClient";
 
 import { clearDashboardSession } from "@/lib/queryClient";
-import { hubBase, routerPath } from "@/lib/hubEdition";
 import { buildLoginRoute } from "@/lib/navigation";
 
 // The dashboard's single API client — every domain module
@@ -14,13 +13,13 @@ function redirectToLogin() {
     return;
   }
 
-  const path = routerPath(window.location.pathname);
-  if (path === "/login") {
+  const { pathname, search, hash } = window.location;
+  if (pathname === "/login") {
     return;
   }
 
   clearDashboardSession();
-  window.location.assign(hubBase + buildLoginRoute(`${path}${window.location.search}${window.location.hash}`));
+  window.location.assign(buildLoginRoute(`${pathname}${search}${hash}`));
 }
 
 // The shared client (packages/ui/src/hubClient.ts): an expired session — any

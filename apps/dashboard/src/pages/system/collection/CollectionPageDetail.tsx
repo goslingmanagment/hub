@@ -1,5 +1,3 @@
-import { isHubBeta } from "@/lib/hubEdition";
-import { formatMomentAgo } from "@/lib/format";
 import type { ReactNode } from "react";
 import type { SyncBlocksPage } from "@agency_hub_core/contracts";
 import { Link, useParams } from "react-router";
@@ -13,6 +11,7 @@ import { Notice } from "@/components/ui/Notice";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { formatMomentAgo } from "@/lib/format";
 import { buildPageCollectionRoute, buildPageRoute, buildPageSectionRoute, decodeRouteSegment } from "@/lib/navigation";
 import { KernelApiError } from "@/api/sdk";
 import { browserAlertLines, browserBufferTroubleLines } from "@/pages/settings/engine/engineBrowserDisplay";
@@ -94,9 +93,7 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
       <div className="card-header">
         <h2 id="page-requests-title" className="card-title">
           Заявки на историю
-          {open.data && (isHubBeta
-            ? list.length > 0 && <span className="hub-count">{list.length}</span>
-            : ` · открыто ${list.length}`)}
+          {list.length > 0 && <span className="hub-count">{list.length}</span>}
         </h2>
         <Link to={`/system/history-requests?page=${encodeURIComponent(pageLabel)}`} className="link sys-header-link">Все заявки страницы</Link>
       </div>
@@ -116,16 +113,6 @@ function PageRequests({ pageLabel }: { pageLabel: string }) {
 function FanslyBody({ page }: { page: SyncBlocksPage }) {
   const statusOf = useEngineStatusOf();
   const state = statusOf(page.pageLabel);
-  if (!isHubBeta) return (
-    <>
-      <EngineNotices page={page} state={state} />
-      <EngineBlocksTable page={page} />
-      <PageRequests pageLabel={page.pageLabel} />
-      <CoverageBlock pageLabel={page.pageLabel} pageId={page.pageId} />
-      <EngineDetails page={page} state={state} />
-    </>
-  );
-
   return (
     <>
       <EngineNotices page={page} state={state} />
@@ -172,10 +159,10 @@ function Body({ pageLabel }: { pageLabel: string }) {
   const actions = (
     <>
       <OtherPageChip current={pageLabel} to={buildPageCollectionRoute} />
-      <Link to={buildPageRoute(pageLabel)} className="btn">{isHubBeta ? "Обзор страницы" : "Открыть на Главной"}</Link>
+      <Link to={buildPageRoute(pageLabel)} className="btn">Обзор страницы</Link>
       {isFansly && (
-        <Link to={buildPageSectionRoute(pageLabel, !isHubBeta || row?.login ? "browser-login" : "account")} className={row?.login ? "btn btn-primary" : "btn"}>
-          {!isHubBeta || row?.login ? "Войти в Fansly" : "Аккаунт"}
+        <Link to={buildPageSectionRoute(pageLabel, row?.login ? "browser-login" : "account")} className={row?.login ? "btn btn-primary" : "btn"}>
+          {row?.login ? "Войти в Fansly" : "Аккаунт"}
         </Link>
       )}
     </>
@@ -205,16 +192,10 @@ function Body({ pageLabel }: { pageLabel: string }) {
       ) : (
         <>
           {row?.word && page.platform !== "telegram" && (
-            <div className={isHubBeta ? "card sys-status-line hub-sync-status" : "sys-status-line"} data-page-status>
+            <div className="card sys-status-line hub-sync-status" data-page-status>
               <StatusBadge status={row.word} />
-              {isHubBeta ? (
-                <>
-                  {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-text-secondary">{row.second}</span>}
-                  {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
-                </>
-              ) : (
-                row.second && <span className="text-text-secondary">{row.second}</span>
-              )}
+              {row.second && !row.login && (!isFansly || row.word.tone !== "attention") && <span className="text-text-secondary">{row.second}</span>}
+              {row.lastAt && <span className="hub-meta">Последние данные · {formatMomentAgo(row.lastAt)}</span>}
             </div>
           )}
           {query.isError && (

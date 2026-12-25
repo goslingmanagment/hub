@@ -1,6 +1,7 @@
 /* The shared design system's layer sits between the reset and the console's own, as in Workboard. */
 @layer theme, base, ui, components, utilities;
 @import "tailwindcss";
+@import "../../../packages/ui/src/styles/fonts/inter.css";
 @import "../../../packages/ui/src/styles/console-tokens.css";
 /* The frame of the owner's place is packages/ui's, the same file as Workboard's: its tokens, its components, its frame. */
 @import "../../../packages/ui/src/styles/tokens.css";
@@ -20,6 +21,18 @@
 @import "./styles/screens/system.css";
 @import "./styles/screens/traffic.css";
 @import "./styles/screens/traffic-link.css";
+/* The owner's look: after everything above, which it dresses. */
+@import "./styles/owner/theme.css";
+@import "./styles/owner/frame.css";
+@import "./styles/owner/controls.css";
+@import "./styles/owner/overview.css";
+@import "./styles/owner/waiting.css";
+@import "./styles/owner/money.css";
+@import "./styles/owner/stats.css";
+@import "./styles/owner/traffic.css";
+@import "./styles/owner/team.css";
+@import "./styles/owner/settings.css";
+@import "./styles/owner/system.css";
 
 /*
  * The console's tokens (colours, the type scale, radii, the two shadows) are
@@ -32,8 +45,8 @@
 :root {
   color-scheme: light dark;
   --bar-height: 56px;
-  --content-max: 1280px;
-  --gutter: 32px;
+  --content-max: 1480px;
+  --gutter: clamp(24px, 2.85vw, 52px);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -43,9 +56,9 @@ html {
 }
 
 body {
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 15px;
-  line-height: 22px;
+  font: 430 14px/1.48 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.012em;
   background: var(--color-bg);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;

@@ -9,11 +9,10 @@ import { kernel } from "./sdk.js";
 
 const AGENT_KEYS_QUERY_KEY = ["admin", "agentKeys"] as const;
 
-export function useAgentKeys(enabled = true) {
+export function useAgentKeys() {
   return useQuery({
     queryKey: AGENT_KEYS_QUERY_KEY,
     queryFn: () => kernel.agentKeyList(),
-    enabled,
   });
 }
 
@@ -63,14 +62,13 @@ export function useUpdateAgentKeyCapabilities() {
  * The agents a key may belong to: the people registry's persons of kind agent
  * who are not gone (the team's people list, which the owner reads).
  */
-export function useKeyAgents(enabled = true) {
+export function useKeyAgents() {
   return useQuery({
     queryKey: ["admin", "agentKeys", "agents"] as const,
     queryFn: () => kernel.teamPeople(),
     select: (data) => data.people
       .filter((person) => person.kind === "agent" && person.state !== "left")
       .map((person) => ({ code: person.code, displayName: person.displayName })),
-    enabled,
   });
 }
 

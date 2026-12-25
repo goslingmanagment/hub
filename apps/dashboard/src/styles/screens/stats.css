@@ -22,15 +22,7 @@
     gap: 4px 12px;
     margin-bottom: 12px;
   }
-  .stats-strip-compare {
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--color-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .stats-strip-action { margin-left: auto; font-size: 14px; line-height: 20px; }
   .stats-strip .stat-meta + .stat-meta { margin-top: 2px; }
-  .stats-hub-line { display: inline-block; font-size: 14px; line-height: 20px; color: var(--color-text-secondary); }
   .stats-quiet-link { color: inherit; text-decoration: none; transition: color 0.15s; }
   .stats-quiet-link:hover {
     color: var(--color-text-primary);
@@ -46,7 +38,6 @@
   .stats-part { white-space: nowrap; }
   .stats-check-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
   .stats-check-line .stats-check-note { display: inline; margin-top: 0; }
-  .stats-strip-open { white-space: nowrap; }
 
   /* ── Money: the tiles and, under them, the refunds' own line ─────────── */
   .stats-money-block { display: grid; gap: 8px; min-width: 0; }
@@ -191,7 +182,6 @@
 
   /* ── A phone (375–390 px): every number whole on the screen, every choice in sight ── */
   @media (max-width: 639px) {
-    .stats-strip-action { margin-left: 0; width: 100%; }
     /* The share bars are decoration; the numbers beside them are not. */
     .stats-bar-col,
     .stats-bar-col-sm { display: none; }
