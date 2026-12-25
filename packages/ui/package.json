@@ -5,7 +5,7 @@
   "description": "The one kit of Hub's web apps: tokens, base CSS and React components, and the helpers both apps need (screens and menus, the period model, the theme, the Hub client).",
   "dependencies": {
     "lucide-react": "^0.511.0",
-    "react-router": "^7.17.0",
+    "react-router": "^7.18.5",
     "sonner": "^2.0.3",
     "zustand": "^5.0.5"
   },
