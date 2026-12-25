@@ -587,6 +587,9 @@ export async function applyMessageEventsToArchive(
       const isTip = dataField(event.data, "isTip") === true;
       const tipMills = isTip ? tipMillsFromEventData(event.data, price) ?? 0n : 0n;
       const text = dataField(event.data, "text");
+      // The raw text goes in with the plain one: a Campaign receipt names its post only in its link, and the sale is
+      // given out within seconds, before the message's material head comes (pot-posts.ts).
+      const textHtml = typeof text === "string" && text !== "" ? sanitizePostgresText(text) : null;
       // First REAL writer wins: the conflict-update only hydrates
       // tombstone-first stubs (content_pending), never a content row. The
       // stub's deleted_at is deliberately NOT in the SET list — hydration
@@ -604,7 +607,7 @@ export async function applyMessageEventsToArchive(
       const result = await db.execute(sql`
         insert into ${target} (
           account_id, platform, conversation_ref, message_ref, fan_native_id,
-          sender_role, is_sent_by_me, occurred_at, text_plain, price_mills,
+          sender_role, is_sent_by_me, occurred_at, text_plain, text_html, price_mills,
           is_tip, tip_amount_mills, source_event_id
         ) select
           ${input.accountId},
@@ -616,6 +619,7 @@ export async function applyMessageEventsToArchive(
           ${event.type === "message.sent"},
           ${event.occurredAt},
           ${sanitizePostgresText(normalizeDmMessageText(typeof text === "string" ? text : ""))},
+          ${textHtml}::text,
           ${price},
           ${isTip},
           ${tipMills},
@@ -634,6 +638,7 @@ export async function applyMessageEventsToArchive(
           is_sent_by_me = excluded.is_sent_by_me,
           occurred_at = excluded.occurred_at,
           text_plain = excluded.text_plain,
+          text_html = excluded.text_html,
           price_mills = excluded.price_mills,
           is_tip = excluded.is_tip,
           tip_amount_mills = excluded.tip_amount_mills,
