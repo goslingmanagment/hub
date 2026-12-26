@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, type TestContext } from "vitest";
 
 import {
   acquireSyncPageOwnership,
@@ -14,11 +14,7 @@ import type { FanslySendOsProbe } from "../apps/runtime/src/services/fansly-send
 import { SyncEngineHost, type SyncHostOptions } from "../apps/runtime/src/sync/engine/host.ts";
 import { createPacer } from "../apps/runtime/src/sync/engine/pacer.ts";
 import { confirmStoppedSyncOwners } from "../apps/runtime/src/sync/inspect.ts";
-import {
-  resetIntegrationDatabase,
-  startIntegrationTestDatabase,
-  type StartedTestDatabase,
-} from "./helpers/db.ts";
+import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import {
   childPollRegistry,
   countRows,
@@ -36,32 +32,32 @@ import {
 // Docker-level confirmation — and then not before 1.2 × S. A lost session
 // alone is never a confirmation, and a resumed old owner cannot send.
 
-let testDb: StartedTestDatabase | null = null;
-const children: ChildProcess[] = [];
+//
+// The tests of a block go side by side, each on a database and with processes
+// of its own: nearly all of their time is waiting by the wall clock (a process
+// starting, the 5 s before a page is asked for again, the takeover floor).
 
-beforeAll(async () => {
-  testDb = await startIntegrationTestDatabase();
-}, 120_000);
+/** A database and the processes of one test, gone with it. */
+interface Stand {
+  testDb: StartedTestDatabase;
+  db: Database;
+  children: ChildProcess[];
+}
 
-afterAll(async () => {
-  await testDb?.stop();
-});
-
-beforeEach(async () => {
-  if (testDb) await resetIntegrationDatabase(testDb.pool);
-});
-
-afterEach(async () => {
-  for (const child of children.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGCONT");
-      child.kill("SIGKILL");
+async function standOf(context: TestContext): Promise<Stand> {
+  const testDb = await startIntegrationTestDatabase();
+  if (!testDb) return context.skip();
+  const children: ChildProcess[] = [];
+  context.onTestFinished(async () => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGCONT");
+        child.kill("SIGKILL");
+      }
     }
-  }
-});
-
-function db(): Database {
-  return testDb!.db as unknown as Database;
+    await testDb.stop();
+  });
+  return { testDb, db: testDb.db as unknown as Database, children };
 }
 
 const SETTING_MS = 300;
@@ -75,9 +71,9 @@ interface SyncChild {
   output(): string;
 }
 
-async function spawnSyncHost(env: Record<string, string> = {}): Promise<SyncChild> {
+async function spawnSyncHost({ testDb, children }: Stand, env: Record<string, string> = {}): Promise<SyncChild> {
   const child = spawn(process.execPath, ["--import", "tsx/esm", "tests/helpers/sync-engine-child.ts", "host"], {
-    env: { ...process.env, DATABASE_URL: testDb!.connectionString, SETTING_MS: String(SETTING_MS), ...env },
+    env: { ...process.env, DATABASE_URL: testDb.connectionString, SETTING_MS: String(SETTING_MS), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
@@ -94,22 +90,22 @@ async function spawnSyncHost(env: Record<string, string> = {}): Promise<SyncChil
   return { process: child, pid: child.pid!, exited, output: () => output };
 }
 
-async function owner(pageId: number) {
-  return (await getSyncPage(db(), pageId))!.owner;
+async function owner({ db }: Stand, pageId: number) {
+  return (await getSyncPage(db, pageId))!.owner;
 }
 
 /** Every pair of sends of the page, across owners, at least S apart. */
-async function assertNoPaceViolation(pageId: number): Promise<number> {
-  const sends = await listSendsForPaceAudit(db(), { pageId, since: new Date(0) });
+async function assertNoPaceViolation({ db }: Stand, pageId: number): Promise<number> {
+  const sends = await listSendsForPaceAudit(db, { pageId, since: new Date(0) });
   for (const send of sends) {
     if (send.gapMs !== null) expect(send.gapMs, `attempt ${send.attemptId}`).toBeGreaterThanOrEqual(SETTING_MS);
   }
   return sends.length;
 }
 
-async function firstSendOfGeneration(pageId: number, generation: number): Promise<Date> {
+async function firstSendOfGeneration({ testDb }: Stand, pageId: number, generation: number): Promise<Date> {
   return waitFor(async () => {
-    const result = await testDb!.pool.query<{ sent_at: Date | null }>(
+    const result = await testDb.pool.query<{ sent_at: Date | null }>(
       "select min(sent_at) as sent_at from sync_attempts where page_id = $1 and owner_generation = $2 and sent_at is not null",
       [pageId, generation],
     );
@@ -118,16 +114,16 @@ async function firstSendOfGeneration(pageId: number, generation: number): Promis
 }
 
 /** A live page the engine owns at the wire (the guard row's owner). */
-function seedLivePage() {
-  return seedSyncPage({ db: db(), pool: testDb!.pool }, { mode: "live", guard: "fansly_sync_engine" });
+function seedLivePage({ testDb, db }: Stand) {
+  return seedSyncPage({ db, pool: testDb.pool }, { mode: "live", guard: "fansly_sync_engine" });
 }
 
-function hostOptions(probe: FanslySendOsProbe, overrides: Partial<SyncHostOptions> = {}): SyncHostOptions {
+function hostOptions({ testDb, db }: Stand, probe: FanslySendOsProbe, overrides: Partial<SyncHostOptions> = {}): SyncHostOptions {
   return {
-    db: db(),
-    connectionString: testDb!.connectionString,
-    config: testConfig(testDb!.connectionString),
-    rawConfig: testConfig(testDb!.connectionString),
+    db,
+    connectionString: testDb.connectionString,
+    config: testConfig(testDb.connectionString),
+    rawConfig: testConfig(testDb.connectionString),
     logger: quietLogger,
     registry: childPollRegistry(),
     probe,
@@ -155,68 +151,69 @@ function stubProbe(overrides: Partial<FanslySendOsProbe> = {}): FanslySendOsProb
   };
 }
 
-describe("two sync processes on one page", () => {
+describe.concurrent("two sync processes on one page", () => {
   it("only one owns it; killed -9, the other takes over by the OS proof, not before 1.2 × S", async (context) => {
-    if (!testDb) return context.skip();
-    const { pageId } = await seedLivePage();
-    const a = await spawnSyncHost();
-    await waitFor(async () => ((await owner(pageId)).pid === a.pid ? true : null), 20_000, "process A owns the page");
-    const b = await spawnSyncHost();
+    const stand = await standOf(context);
+    const { pageId } = await seedLivePage(stand);
+    const a = await spawnSyncHost(stand);
+    await waitFor(async () => ((await owner(stand, pageId)).pid === a.pid ? true : null), 20_000, "process A owns the page");
+    const b = await spawnSyncHost(stand);
     await sleep(2_000);
     // B holds no lock and no generation while A lives.
-    expect(await owner(pageId)).toMatchObject({ generation: 1n, pid: a.pid });
-    await firstSendOfGeneration(pageId, 1);
+    expect(await owner(stand, pageId)).toMatchObject({ generation: 1n, pid: a.pid });
+    await firstSendOfGeneration(stand, pageId, 1);
 
     a.process.kill("SIGKILL");
     expect(await a.exited).toEqual({ code: null, signal: "SIGKILL" });
-    await waitFor(async () => ((await owner(pageId)).pid === b.pid ? true : null), 20_000, "process B takes the page over");
-    const taken = await owner(pageId);
+    await waitFor(async () => ((await owner(stand, pageId)).pid === b.pid ? true : null), 20_000, "process B takes the page over");
+    const taken = await owner(stand, pageId);
     expect(taken.generation).toBe(2n);
     // A died without a release: the takeover came from the OS proof.
     expect(taken.releasedAt).toBeNull();
 
-    const firstSend = await firstSendOfGeneration(pageId, 2);
+    const firstSend = await firstSendOfGeneration(stand, pageId, 2);
     expect(firstSend.getTime() - taken.acquiredAt!.getTime()).toBeGreaterThanOrEqual(TAKEOVER_FLOOR_MS - 50);
     await sleep(1_000);
     b.process.kill("SIGTERM");
     expect(await b.exited).toEqual({ code: 0, signal: null });
-    expect(await assertNoPaceViolation(pageId)).toBeGreaterThan(2);
+    expect(await assertNoPaceViolation(stand, pageId)).toBeGreaterThan(2);
     // B's graceful stop released its generation.
-    expect(await owner(pageId)).toMatchObject({ generation: 2n, releaseGeneration: 2n });
+    expect(await owner(stand, pageId)).toMatchObject({ generation: 2n, releaseGeneration: 2n });
   }, 120_000);
 
   it("a stopped owner whose session was cut is not taken over until confirmed; resumed, it cannot send", async (context) => {
-    if (!testDb) return context.skip();
-    const { pageId } = await seedLivePage();
+    const stand = await standOf(context);
+    const { testDb, db } = stand;
+    const { pageId } = await seedLivePage(stand);
     // A's answers take 250 ms: a request of it stays in flight long enough to
     // be frozen there.
-    const a = await spawnSyncHost({ SYNC_TEST_HOSTNAME: "sync-host-a", SYNC_TEST_LATENCY_MS: "250" });
-    await waitFor(async () => ((await owner(pageId)).pid === a.pid ? true : null), 20_000, "process A owns the page");
-    await firstSendOfGeneration(pageId, 1);
+    const a = await spawnSyncHost(stand, { SYNC_TEST_HOSTNAME: "sync-host-a", SYNC_TEST_LATENCY_MS: "250" });
+    await waitFor(async () => ((await owner(stand, pageId)).pid === a.pid ? true : null), 20_000, "process A owns the page");
+    await firstSendOfGeneration(stand, pageId, 1);
     // Frozen with a request in flight (an attempt stays `admitted` from its
     // grant to its capture), not inside one of its transactions: a frozen
     // transaction would hold the page's row and B could not even start.
-    await waitFor(async () => (await countRows(testDb!.pool,
+    await waitFor(async () => (await countRows(testDb.pool,
       "select count(*)::int as n from sync_attempts where page_id = $1 and owner_generation = 1 and outcome = 'admitted'",
       [pageId])) > 0 ? true : null, 20_000, "a request of A in flight");
 
     a.process.kill("SIGSTOP");
     // Its lock session ends (as when a frozen process's connection is dropped).
     await testDb.pool.query("select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'fansly-sync-owner' and datname = current_database()");
-    const b = await spawnSyncHost({ SYNC_TEST_HOSTNAME: "sync-host-b" });
+    const b = await spawnSyncHost(stand, { SYNC_TEST_HOSTNAME: "sync-host-b" });
     await sleep(6_000);
     // The lock is free, but a lost session is no confirmation: B waits.
-    expect(await owner(pageId)).toMatchObject({ generation: 1n, pid: a.pid });
+    expect(await owner(stand, pageId)).toMatchObject({ generation: 1n, pid: a.pid });
 
-    const confirmed = await confirmStoppedSyncOwners(db(), {
+    const confirmed = await confirmStoppedSyncOwners(db, {
       runningHosts: ["sync-host-b"],
       ownHost: "test-runner",
       confirmedBy: "test",
       dryRun: false,
     });
     expect(confirmed.map((row) => row.pageId)).toEqual([pageId]);
-    await waitFor(async () => ((await owner(pageId)).pid === b.pid ? true : null), 20_000, "process B takes the page over");
-    const takenAt = (await owner(pageId)).acquiredAt!;
+    await waitFor(async () => ((await owner(stand, pageId)).pid === b.pid ? true : null), 20_000, "process B takes the page over");
+    const takenAt = (await owner(stand, pageId)).acquiredAt!;
 
     a.process.kill("SIGCONT");
     await sleep(3_000);
@@ -224,52 +221,53 @@ describe("two sync processes on one page", () => {
     expect(await countRows(testDb.pool,
       "select count(*)::int as n from sync_attempts where page_id = $1 and owner_generation = 1 and admitted_at >= $2",
       [pageId, takenAt])).toBe(0);
-    expect(await owner(pageId)).toMatchObject({ generation: 2n, pid: b.pid });
-    await firstSendOfGeneration(pageId, 2);
+    expect(await owner(stand, pageId)).toMatchObject({ generation: 2n, pid: b.pid });
+    await firstSendOfGeneration(stand, pageId, 2);
 
     b.process.kill("SIGTERM");
     a.process.kill("SIGTERM");
     await Promise.all([a.exited, b.exited]);
-    await assertNoPaceViolation(pageId);
+    await assertNoPaceViolation(stand, pageId);
   }, 120_000);
 });
 
-describe("the previous owner's stop, confirmed in-process", () => {
+describe.concurrent("the previous owner's stop, confirmed in-process", () => {
   it("a graceful stop's safe release hands the page over, with the takeover floor", async (context) => {
-    if (!testDb) return context.skip();
-    const { pageId } = await seedLivePage();
-    const first = new SyncEngineHost(hostOptions(stubProbe()));
+    const stand = await standOf(context);
+    const { pageId } = await seedLivePage(stand);
+    const first = new SyncEngineHost(hostOptions(stand, stubProbe()));
     await first.start();
-    const second = new SyncEngineHost(hostOptions(stubProbe()));
+    const second = new SyncEngineHost(hostOptions(stand, stubProbe()));
     try {
       await waitFor(() => (first.state(pageId).kind === "running" ? true : null), 10_000, "the first host owns the page");
       await second.start();
       await second.tick();
       expect(second.state(pageId)).toMatchObject({ kind: "waiting", reason: "lock_held_elsewhere" });
-      await firstSendOfGeneration(pageId, 1);
+      await firstSendOfGeneration(stand, pageId, 1);
       await first.stop();
-      expect(await owner(pageId)).toMatchObject({ generation: 1n, releaseGeneration: 1n });
+      expect(await owner(stand, pageId)).toMatchObject({ generation: 1n, releaseGeneration: 1n });
       await waitFor(() => (second.state(pageId).kind === "running" ? true : null), 10_000, "the second host takes over");
-      const taken = await owner(pageId);
+      const taken = await owner(stand, pageId);
       expect(taken.generation).toBe(2n);
-      const firstSend = await firstSendOfGeneration(pageId, 2);
+      const firstSend = await firstSendOfGeneration(stand, pageId, 2);
       expect(firstSend.getTime() - taken.acquiredAt!.getTime()).toBeGreaterThanOrEqual(TAKEOVER_FLOOR_MS - 50);
     } finally {
       await first.stop();
       await second.stop();
     }
-    await assertNoPaceViolation(pageId);
+    await assertNoPaceViolation(stand, pageId);
   }, 60_000);
 
   it("an owner that is neither released nor provably gone keeps the page: the page waits", async (context) => {
-    if (!testDb) return context.skip();
-    const { pageId } = await seedLivePage();
-    await acquireSyncPageOwnership(db(), {
+    const stand = await standOf(context);
+    const { testDb, db } = stand;
+    const { pageId } = await seedLivePage(stand);
+    await acquireSyncPageOwnership(db, {
       pageId,
       owner: testOwner({ host: "in-process-host", pid: 99_999, pidStart: "alive" }),
     });
     // Same host and pid namespace, the pid alive with the same start token.
-    const host = new SyncEngineHost(hostOptions(stubProbe({ processStartToken: () => "alive" })));
+    const host = new SyncEngineHost(hostOptions(stand, stubProbe({ processStartToken: () => "alive" })));
     await host.start();
     try {
       await host.tick();
@@ -277,7 +275,7 @@ describe("the previous owner's stop, confirmed in-process", () => {
     } finally {
       await host.stop();
     }
-    expect((await owner(pageId)).generation).toBe(1n);
+    expect((await owner(stand, pageId)).generation).toBe(1n);
     expect(await countRows(testDb.pool, "select count(*)::int as n from sync_attempts")).toBe(0);
   }, 30_000);
 });

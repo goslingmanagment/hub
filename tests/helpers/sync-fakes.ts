@@ -1,6 +1,6 @@
 import type { AppConfig } from "@agency_hub_core/shared";
 
-import type { Clock, PauseSource, Rng, SettingsSource } from "../../apps/runtime/src/sync/engine/ports.ts";
+import { systemClock, type Clock, type PauseSource, type Rng, type SettingsSource } from "../../apps/runtime/src/sync/engine/ports.ts";
 
 // Deterministic doubles of the Fansly Sync Engine ports (engine/ports.ts) for
 // unit tests: a virtual clock whose sleeps advance time instantly, a seeded
@@ -85,6 +85,23 @@ export class FakeClock implements Clock {
     if (signal?.aborted) return Promise.reject(signal.reason);
     return Promise.resolve();
   }
+}
+
+/**
+ * Real time, `times` as fast: the engine waits its own 5 s before it takes a
+ * failed page again, or 1 s between two tries of a commit, and a test that only
+ * asks what comes after them waits that much less. Every wait and every bound
+ * the engine measures by its clock shrink together, so their order stays; the
+ * wall clock (the journal) and the database's are left as they are. Not for a
+ * test of the pace between two sends: that one is measured in real time.
+ */
+export function fasterClock(times: number): Clock {
+  const from = performance.now();
+  return {
+    monoNow: () => from + (performance.now() - from) * times,
+    wallNow: () => systemClock.wallNow(),
+    sleep: (ms, signal) => systemClock.sleep(ms / times, signal),
+  };
 }
 
 /** The owner's setting as a test controls it. */
