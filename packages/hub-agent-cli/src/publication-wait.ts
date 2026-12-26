@@ -1,5 +1,7 @@
 import { KernelApiError, type KernelClient, type KernelOperationResponse } from "@kernel/sdk";
 
+import { publicationLockOf } from "@agency_hub_core/shared";
+
 import type { HubRunDeps } from "./commands.ts";
 
 /**
@@ -24,10 +26,11 @@ import type { HubRunDeps } from "./commands.ts";
  *   (`missing_platform_ref`), a withdrawal sent (`withdrawing`) or refused by
  *   the platform (`withdraw_rejected`: the post stays in its schedule), a story
  *   or a vault album approved for later (`waits_for_time`: Hub sends those at
- *   their time, never into a schedule), or no such publication of the key's
- *   pages (`not_found`);
+ *   their time, never into a schedule), one the owner's lock holds (`locked`,
+ *   `why` names it: a switch off, the key's scope — waiting does not help), or
+ *   no such publication of the key's pages (`not_found`);
  * - pending: `approved` or `submitting`: Hub has not finished with it yet
- *   (`why`: its status reason, e.g. a page held), or a post whose last read
+ *   (`why`: its status reason, e.g. the day's credits spent), or a post whose last read
  *   could not be confirmed at the end (`why: "unconfirmed"`).
  *
  * WHEN IT STOPS: nothing pending; every page with posts still pending is
@@ -137,7 +140,7 @@ export function publicationVerdict(publication: PublicationDetail, pinnedRev: nu
       if (AT_THEIR_TIME_KINDS.has(publication.kind) && Date.parse(publication.publishAt) > nowMs + PUBLICATION_WAIT_DUE_NOW_SECONDS * MS) {
         return { kind: "problem", reason: WAITS_FOR_TIME };
       }
-      return { kind: "pending" };
+      return publicationLockOf(publication.statusReason) === null ? { kind: "pending" } : { kind: "problem", reason: "locked" };
     case "submitting":
       return { kind: "pending" };
     case "published":

@@ -142,6 +142,9 @@ export const PUBLICATION_FINDING_CODES = [
   "price_out_of_range",
   /** Paid posts on OnlyFans stay off until a price at creation is verified (spec §6, §12). Blocking. */
   "paid_post_off_on_onlyfans",
+  /** Hub sends no posts to OnlyFans: a switch is off, or its key's declared scope has no posts or uploads
+   *  (`detail.lock`, one of PUBLICATION_LOCKS). An approval would only wait for its time to pass. Blocking. */
+  "onlyfans_publishing_off",
   /** The day holds twice the page's usual posts or more. Warning. */
   "volume_high",
   /** The day would pass the page's hard daily limit. Blocking. */
@@ -170,6 +173,27 @@ export const PUBLICATION_FINDING_CODES = [
    *  the dictionary's word, `detail.found` the text as written. Blocking or a warning, as the dictionary names it. */
   "forbidden_word",
 ] as const;
+
+/**
+ * What holds an approved publication until the owner changes it: a switch, a
+ * page's stop, the declared scope of the OnlyFansAPI key, a credit ceiling of
+ * 0. The status reason says `held: <lock>`; a hold not named here passes by
+ * itself (a page busy, the day's credits spent).
+ */
+export const PUBLICATION_LOCKS = [
+  "publishing_off",
+  "onlyfans_posts_off",
+  "page_publishing_off",
+  "key_scope_no_posts",
+  "key_scope_no_uploads",
+  "post_credits_paused",
+] as const;
+export type PublicationLock = (typeof PUBLICATION_LOCKS)[number];
+
+/** The lock a status reason names, or null. */
+export function publicationLockOf(statusReason: string | null): PublicationLock | null {
+  return PUBLICATION_LOCKS.find((lock) => statusReason === `held: ${lock}`) ?? null;
+}
 
 export const PUBLICATION_FINDING_SEVERITIES = ["blocking", "warning", "info"] as const;
 

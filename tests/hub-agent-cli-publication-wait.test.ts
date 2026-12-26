@@ -275,6 +275,17 @@ describe("hub publication-wait", () => {
     expect(meta(alone).rounds).toBe(1);
   });
 
+  it("a post the owner's lock holds ends the wait at once, with the lock named; the day's spent credits only make it wait", async () => {
+    const locked = hub(() => ({ status: "approved", page: "of-1", reason: "held: onlyfans_posts_off" }));
+    const result = await locked.run("--items", "60,61", "--fail-on-partial");
+    expect(result.exitCode).toBe(3);
+    expect(locked.elapsed()).toBe(0);
+    expect(data(result)).toMatchObject({ outcome: "problems", pending: [], problems: [{ id: 60, reason: "locked", why: "held: onlyfans_posts_off" }, { id: 61, reason: "locked" }] });
+
+    const spent = hub(() => ({ status: "approved", page: "of-1", reason: "held: post_credits_day_spent" }));
+    expect(data(await spent.run("--items", "60", "--fail-on-partial"))).toMatchObject({ outcome: "stalled", pending: [{ id: 60, why: "held: post_credits_day_spent" }] });
+  });
+
   it("a page Hub holds, touching the post every minute, is stalled all the same; pending says why", async () => {
     const reason = `held: the page's daily credits are spent ${"x".repeat(200)}`;
     const { run, elapsed } = hub(() => ({ status: "approved", reason }));

@@ -66,6 +66,7 @@ import {
 import { AppError, BadRequestError, NotFoundError } from "./errors.ts";
 import { readModelForbiddenRules } from "./forbidden-words.ts";
 import { OFAPI_LINK_UPLOAD_MAX_BYTES_DEFAULT } from "./ofapi-media-sources.ts";
+import { onlyfansPostLock, pagePublishingLock, type OnlyfansSending } from "./publications-onlyfans-hold.ts";
 import { canonicalJson } from "./signed-cursor.ts";
 
 // Publications: wall posts and vault albums through Hub
@@ -352,8 +353,16 @@ function normalizeVaultAlbum(body: PublicationContentBody, context: PublicationD
   };
 }
 
+/** The live settings a draft is checked by, read by the route (`liveChecks`). */
+export interface PublicationLiveChecks {
+  /** An OnlyFans album's largest file by a link (onlyfansVaultLinkMaxMb); absent: the default 1000 MB. */
+  vaultLinkMaxBytes?: number | undefined;
+  /** What the owner set for OnlyFans posts; absent: not checked. */
+  onlyfansSending?: OnlyfansSending | undefined;
+}
+
 /** Everything the draft checks read; pure input so the rules are testable without a database. */
-export interface PublicationCheckFacts {
+export interface PublicationCheckFacts extends PublicationLiveChecks {
   now: Date;
   page: PublicationPageFacts;
   settings: PagePublishingSettingsRecord;
@@ -366,8 +375,6 @@ export interface PublicationCheckFacts {
   volume: PublicationDayVolume;
   /** Why the page's latest schedule read may miss entries (empty: none known). */
   scheduleGaps: readonly string[];
-  /** An OnlyFans album's largest file by a link (onlyfansVaultLinkMaxMb); absent: the default 1000 MB. */
-  vaultLinkMaxBytes?: number | undefined;
   /** The page's model's forbidden words (0461); absent or empty: the dictionary is not set. */
   forbiddenWords?: readonly ForbiddenWordRule[] | undefined;
 }
@@ -388,6 +395,12 @@ export function evaluatePublicationFindings(content: PublicationContent, facts: 
   for (const hit of findForbiddenWords(content.text, facts.forbiddenWords ?? [])) {
     out.push(finding("forbidden_word", hit.rule.severity, { detail: { term: hit.rule.term, found: hit.found } }));
   }
+  // OnlyFans posts are off, or the key does not let them through: an approval
+  // would only wait for its time to pass, so nobody gives one.
+  const lock = album || page.platform !== "onlyfans" || facts.onlyfansSending === undefined
+    ? null
+    : onlyfansPostLock(facts.onlyfansSending, { newFiles: content.media.some((item) => item.source === "file") });
+  if (lock !== null) out.push(finding("onlyfans_publishing_off", "blocking", { detail: { lock } }));
   if (!album && content.publishAt.getTime() <= facts.now.getTime()) {
     out.push(finding("publish_time_past", "blocking", { at: content.publishAt.toISOString() }));
   }
@@ -549,9 +562,7 @@ export async function checkPublication(db: Database, input: {
   publicationId: number | null;
   content: PublicationContent;
   now: Date;
-  /** The live link limit of an OnlyFans album (vaultLinkMaxBytes); absent: the default. */
-  vaultLinkMaxBytes?: number | undefined;
-}): Promise<PublicationFinding[]> {
+} & PublicationLiveChecks): Promise<PublicationFinding[]> {
   const { page, content } = input;
   const mediaOnly = content.media.filter((item) => item.role === "media");
   const vaultRefs = content.media.flatMap((item) => item.source === "vault" && item.platformMediaRef ? [item.platformMediaRef] : []);
@@ -589,6 +600,7 @@ export async function checkPublication(db: Database, input: {
     // confirm, not one); a page not read yet has no schedule to compare.
     scheduleGaps: snapshot?.readAt == null ? [] : snapshot.incompleteReasons.filter((reason) => reason !== "list_whole_unverified"),
     vaultLinkMaxBytes: input.vaultLinkMaxBytes,
+    onlyfansSending: input.onlyfansSending,
     forbiddenWords,
   });
 }
@@ -761,13 +773,11 @@ export async function createPublicationDraft(db: Database, input: {
   author: PublicationAuthor;
   idempotencyKey: string | null;
   now?: Date;
-  /** An OnlyFans album's link limit (the route's vaultLinkMaxBytes); absent: the default. */
-  vaultLinkMaxBytes?: number;
-}): Promise<PublicationWire> {
+} & PublicationLiveChecks): Promise<PublicationWire> {
   const now = input.now ?? new Date();
   const context = await readDraftContext(db, input.pageId, input.body);
   const content = normalizePublicationDraft(input.body, context);
-  const findings = await checkPublication(db, { page: context.page, publicationId: null, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes });
+  const findings = await checkPublication(db, { page: context.page, publicationId: null, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes, onlyfansSending: input.onlyfansSending });
   const { created, id } = await insertPublication(db, {
     ...content,
     pageId: input.pageId,
@@ -802,8 +812,7 @@ export async function updatePublicationDraft(db: Database, input: {
   onlyAuthorAgentKeyId?: number;
   allowedPageIds?: readonly number[];
   now?: Date;
-  vaultLinkMaxBytes?: number;
-}): Promise<PublicationWire> {
+} & PublicationLiveChecks): Promise<PublicationWire> {
   const now = input.now ?? new Date();
   const current = await mustGet(db, input.id);
   if (input.allowedPageIds && !input.allowedPageIds.includes(current.pageId)) throw new NotFoundError("Publication not found");
@@ -818,7 +827,7 @@ export async function updatePublicationDraft(db: Database, input: {
   }
   const context = await readDraftContext(db, current.pageId, input.body);
   const content = normalizePublicationDraft(input.body, context);
-  const findings = await checkPublication(db, { page: context.page, publicationId: current.id, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes });
+  const findings = await checkPublication(db, { page: context.page, publicationId: current.id, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes, onlyfansSending: input.onlyfansSending });
   const updated = await updatePublicationContent(db, {
     id: current.id, expectedVersion: input.version, content, findings, actor: input.actor,
   });
@@ -857,8 +866,7 @@ export type PublicationApprover =
 export async function approvePublications(db: Database, input: {
   items: ReadonlyArray<{ id: number; version: number }>;
   now?: Date;
-  vaultLinkMaxBytes?: number;
-} & ({ userId: number } | { approver: PublicationApprover })): Promise<PublicationApproveResult[]> {
+} & PublicationLiveChecks & ({ userId: number } | { approver: PublicationApprover })): Promise<PublicationApproveResult[]> {
   const approver: PublicationApprover = "approver" in input ? input.approver : { kind: "human", userId: input.userId };
   const actor: PublicationActor = approver.kind === "human"
     ? { kind: "human", userId: approver.userId }
@@ -893,7 +901,7 @@ export async function approvePublications(db: Database, input: {
         continue;
       }
       const content = contentOf(record);
-      const findings = await checkPublication(tx, { page, publicationId: record.id, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes });
+      const findings = await checkPublication(tx, { page, publicationId: record.id, content, now, vaultLinkMaxBytes: input.vaultLinkMaxBytes, onlyfansSending: input.onlyfansSending });
       if (isBlocked(findings)) {
         await setPublicationFindings(tx, record.id, findings);
         results.push({ id: item.id, outcome: "refused", reason: "blocking_findings", publication: toPublicationWire({ ...record, findings }) });
@@ -1103,13 +1111,13 @@ export async function replaceWithdrawnPublication(db: Database, input: { id: num
 }
 
 /** One publication with its findings re-checked (drafts only), its journal and its approval. */
-export async function getPublicationDetail(db: Database, id: number, options: { allowedPageIds?: readonly number[]; now?: Date; vaultLinkMaxBytes?: number } = {}): Promise<PublicationDetail> {
+export async function getPublicationDetail(db: Database, id: number, options: { allowedPageIds?: readonly number[]; now?: Date } & PublicationLiveChecks = {}): Promise<PublicationDetail> {
   let record = await mustGet(db, id);
   if (options.allowedPageIds && !options.allowedPageIds.includes(record.pageId)) throw new NotFoundError("Publication not found");
   if (record.status === "draft") {
     const page = await getPublicationPageFacts(db, record.pageId);
     if (page) {
-      const findings = await checkPublication(db, { page, publicationId: record.id, content: contentOf(record), now: options.now ?? new Date(), vaultLinkMaxBytes: options.vaultLinkMaxBytes });
+      const findings = await checkPublication(db, { page, publicationId: record.id, content: contentOf(record), now: options.now ?? new Date(), vaultLinkMaxBytes: options.vaultLinkMaxBytes, onlyfansSending: options.onlyfansSending });
       await setPublicationFindings(db, record.id, findings);
       record = { ...record, findings };
     }
@@ -1248,9 +1256,13 @@ export function toPublicationSettingsWire(page: { label: string; platform: strin
   };
 }
 
-export async function listPublicationSettings(db: Database, pages: ReadonlyArray<{ id: number; label: string; platform: string }>) {
+/** Each page's settings, with what stops its approved posts now (the platform's switches and key, or its own). */
+export async function listPublicationSettings(db: Database, pages: ReadonlyArray<{ id: number; label: string; platform: string }>, sending: OnlyfansSending) {
   const settings = await listPagePublishingSettings(db, pages.map((page) => page.id));
-  return pages.map((page, index) => toPublicationSettingsWire(page, settings[index] as PagePublishingSettingsRecord));
+  return pages.map((page, index) => {
+    const own = settings[index] as PagePublishingSettingsRecord;
+    return { ...toPublicationSettingsWire(page, own), lock: pagePublishingLock(page, own, sending) };
+  });
 }
 
 export async function updatePublicationSettings(db: Database, input: {

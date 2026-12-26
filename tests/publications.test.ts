@@ -184,6 +184,21 @@ describe("publications: the checks (spec §8.1)", () => {
     expect(codes(ofPaid, { page: ONLYFANS })).toContain("paid_post_off_on_onlyfans:blocking");
   });
 
+  it("an OnlyFans post nobody would send cannot be approved, and the finding names the lock; Fansly and an album are not touched", () => {
+    const of = { ...CONTEXT, page: ONLYFANS, walls: [] };
+    const sending = { publishingEnabled: true, onlyfansEnabled: false, keyCapabilities: null };
+    const closed = evaluatePublicationFindings(normalizePublicationDraft(body({ kind: "subscriber_post" }), of), facts({ page: ONLYFANS, onlyfansSending: sending }));
+    expect(closed).toEqual([expect.objectContaining({ code: "onlyfans_publishing_off", severity: "blocking", detail: { lock: "onlyfans_posts_off" } })]);
+    // A key without uploads stops a new file, not one of the vault.
+    const noUploads = { ...sending, onlyfansEnabled: true, keyCapabilities: ["reads", "commands"] };
+    const withFile = normalizePublicationDraft(body({ kind: "subscriber_post", media: [{ source: "file", fileId: 10 }] }), of);
+    expect(codes(withFile, { page: ONLYFANS, onlyfansSending: noUploads })).toEqual(["onlyfans_publishing_off:blocking"]);
+    expect(codes(normalizePublicationDraft(body({ kind: "subscriber_post" }), of), { page: ONLYFANS, onlyfansSending: noUploads })).toEqual([]);
+    expect(codes(normalizePublicationDraft(body(), CONTEXT), { onlyfansSending: sending })).toEqual([]);
+    const album = normalizePublicationDraft(body({ kind: "vault_album", text: "Set 1" }), of);
+    expect(codes(album, { page: ONLYFANS, onlyfansSending: sending })).toEqual([]);
+  });
+
   it("a file of another model and a vault ref the page does not have are blocking", () => {
     const content = normalizePublicationDraft(body({ media: [{ source: "file", fileId: 11 }, { source: "vault", mediaRef: "elsewhere" }] }), CONTEXT);
     expect(codes(content)).toEqual(expect.arrayContaining(["file_of_another_model:blocking", "media_not_on_page:blocking"]));

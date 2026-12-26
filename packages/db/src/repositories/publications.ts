@@ -609,12 +609,17 @@ export interface TransitionPublicationInput {
   findings?: unknown[];
 }
 
-/** Why an approved publication was held back this minute (no status change):
- *  the screen shows it, and a miss at its window's end names it. */
-export async function notePublicationHeld(db: Database, id: number, reason: string): Promise<void> {
+/**
+ * What holds an approved publication back, on its status reason (`held: …`, no
+ * status change): the screen shows it, and a miss at its window's end names it;
+ * null takes the note off once nothing does. Written only when it changes: a
+ * hold of days is one change of the row, not one a minute.
+ */
+export async function notePublicationHeld(db: Database, id: number, reason: string | null): Promise<void> {
+  const note = reason === null ? null : `held: ${reason}`.slice(0, 300);
   await db.execute(sql`
-    update publications set status_reason = ${`held: ${reason}`.slice(0, 300)}, updated_at = now()
-     where id = ${id} and status = 'approved'
+    update publications set status_reason = ${note}, updated_at = now()
+     where id = ${id} and status = 'approved' and status_reason is distinct from ${note}
   `);
 }
 
@@ -1455,48 +1460,37 @@ export async function listSubmittingOnlyfansPublications(db: Database): Promise<
   }));
 }
 
-/**
- * Approved OnlyFans publications whose turn has come, earliest first: posts at
- * once, however far ahead (the platform's schedule takes them), stories once
- * their time is here. Only pages whose publishing is on and not stopped.
- */
-export async function listDueOnlyfansPublications(db: Database, input: { now: Date }): Promise<Array<{ id: number; pageId: number; kind: PublicationKind; publishAt: Date }>> {
+/** An approved OnlyFans post or story, as the minutely sender decides on it. */
+export interface ApprovedOnlyfansPublication {
+  id: number;
+  pageId: number;
+  kind: PublicationKind;
+  publishAt: Date;
+  /** The page is active, its publishing on and not stopped. */
+  pageEnabled: boolean;
+  /** It carries a file uploaded to Hub, which goes to OnlyFans before the post. */
+  newFiles: boolean;
+  statusReason: string | null;
+}
+
+/** Every approved OnlyFans post and story, earliest first, whatever stops it: what holds one is the sender's to say. */
+export async function listApprovedOnlyfansPublications(db: Database): Promise<ApprovedOnlyfansPublication[]> {
   const result = await db.execute<Row>(sql`
-    select p.id, p.page_id, p.kind, p.publish_at
+    select p.id, p.page_id, p.kind, p.publish_at, p.status_reason,
+           pg.status = 'active' and coalesce(s.enabled and s.autostopped_at is null, false) as page_enabled,
+           exists (select 1 from publication_media m where m.publication_id = p.id and m.source = 'file') as new_files
       from publications p
       join pages pg on pg.id = p.page_id
-      join page_publishing_settings s on s.page_id = p.page_id
-     where p.status = 'approved' and pg.platform::text = 'onlyfans' and pg.status = 'active'
-       and s.enabled and s.autostopped_at is null
+      left join page_publishing_settings s on s.page_id = p.page_id
+     where p.status = 'approved' and pg.platform::text = 'onlyfans'
        -- A vault album never becomes a post: its own executor sends it.
        and p.kind <> 'vault_album'
-       and (p.kind <> 'story' or p.publish_at <= ${input.now})
      order by p.publish_at, p.id
   `);
   return result.rows.map((row) => ({
     id: num(row.id), pageId: num(row.page_id), kind: row.kind as PublicationKind, publishAt: date(row.publish_at),
+    pageEnabled: row.page_enabled === true, newFiles: row.new_files === true, statusReason: (row.status_reason as string | null) ?? null,
   }));
-}
-
-/**
- * Approved OnlyFans publications with a new file whose upload may start (plan
- * PR 4c): posts at once, stories up to `storiesUntil`; only on pages whose
- * publishing is on and not stopped. Earliest first.
- */
-export async function listOnlyfansPublicationsForUpload(db: Database, input: { storiesUntil: Date }): Promise<Array<{ id: number; pageId: number }>> {
-  const result = await db.execute<Row>(sql`
-    select p.id, p.page_id
-      from publications p
-      join pages pg on pg.id = p.page_id
-      join page_publishing_settings s on s.page_id = p.page_id
-     where p.status = 'approved' and pg.platform::text = 'onlyfans' and pg.status = 'active'
-       and s.enabled and s.autostopped_at is null
-       and p.kind <> 'vault_album'
-       and exists (select 1 from publication_media m where m.publication_id = p.id and m.source = 'file')
-       and (p.kind <> 'story' or p.publish_at <= ${input.storiesUntil})
-     order by p.publish_at, p.id
-  `);
-  return result.rows.map((row) => ({ id: num(row.id), pageId: num(row.page_id) }));
 }
 
 /** Fansly publications whose post or story chain has not settled yet (plan PR 9), with their create dispatch. */

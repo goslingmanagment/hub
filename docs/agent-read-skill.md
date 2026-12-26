@@ -819,6 +819,7 @@ person cannot approve the draft as it is:
 | `price_range_not_set` | blocking | Paid post on a page with no price range. | The owner sets the range; report it. |
 | `price_out_of_range` | blocking | `detail.priceMills` outside `minMills`..`maxMills`. | Use the price the task gives, inside the range. |
 | `paid_post_off_on_onlyfans` | blocking | Paid posts on OnlyFans are off for now. | Do not draft them. |
+| `onlyfans_publishing_off` | blocking | Hub sends no posts to OnlyFans now: `detail.lock` says why (`onlyfans_posts_off`, `publishing_off` — a switch; `key_scope_no_posts`, `key_scope_no_uploads` — the OnlyFansAPI key's scope). | Stop: do not draft the rest of the pack. Tell the owner the lock; only the owner opens it. |
 | `volume_high` | warning | The day holds twice the page's usual posts or more (`detail.dayCount`, `usualPerDay`). | Spread the posts or say why. |
 | `daily_limit_exceeded` | blocking | Past the page's hard daily limit. | Another day. |
 | `wall_not_on_page`, `wall_default_unknown` | blocking | A Fansly wall the page lacks, or no wall named and no default known. | Name a wall of the page. |
@@ -831,7 +832,8 @@ page in a row, the next five 10 minutes later: `submitting`, `scheduled`,
 or `not_published`, `rejected` (the platform refused), `unknown` (the answer was
 lost: a person checks the wall; for a vault album, Hub does not know whether
 Fansly applied its last step — the album made, the files added: do not send it
-again or retry, tell the owner, Dima), `missed` (a story not started in time),
+again or retry, tell the owner), `missed` (its time passed before Hub
+sent it; `statusReason` says what held it),
 `withdrawn` (taken off the schedule), `cancelled` (by a person before sending).
 
 **Waiting until approved posts are on the schedule** (`hub publication-wait`).
@@ -848,15 +850,18 @@ OnlyFans' «now» mode), `problems[]` (`id`, `page`, `publishAt`, `status`,
 `withdrawn`, `cancelled`, `revision_changed`, `missing_platform_ref`,
 `withdrawing`, `withdraw_rejected` — the platform refused to take it off, it
 stays in the schedule —, `waits_for_time` — a story or a vault album approved
-for later: Hub sends those at their time, so pass only wall posts —,
-`not_found`), `pending[]` (`approved` or `submitting`, with `quietSeconds` and
-`why`: its status reason, e.g. a page held, or `unconfirmed`), then
+for later: Hub sends those at their time, so pass only wall posts —, `locked`
+— an OnlyFans post the owner's lock holds, `why` names it (`held:
+onlyfans_posts_off`, `held: page_publishing_off`, …): waiting and approving
+again do not help, tell the owner —, `not_found`), `pending[]` (`approved` or
+`submitting`, with `quietSeconds` and `why`: its status reason, e.g. `held:
+post_credits_day_spent` — the next UTC day —, or `unconfirmed`), then
 `conclusion`, and last `counts` and `outcome` (a reader of the answer's tail
 still sees them). It stops when nothing is pending (`scheduled` or
 `problems`), when every page with pending posts is `stalled` (none of its posts
 moved — status, its change, events — for `--stall-seconds`, 20 minutes by
-default, 35 at least while one is `submitting`: a page whose publishing is off
-or stopped waits there; a post never read counts as quiet since the start), at
+default, 35 at least while one is `submitting`: a Fansly page whose publishing
+is off or stopped waits there; a post never read counts as quiet since the start), at
 `--max-wait-seconds` (`timed_out`; no new read starts past it; left out — from
 the busiest page's posts as each is first read, one to four hours), or with Hub
 unreachable (`hub_unreachable`, exit 4, the last known state printed: five
