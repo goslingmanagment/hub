@@ -64,7 +64,7 @@ describe("the rows of «Пульс»", () => {
     await testDb?.stop();
   });
 
-  // That a fan's row learns of every change: wb-pulse-touch-1-of-2 and the other (helpers/workboard-touch-parts.ts).
+  // That a fan's row learns of every change: wb-pulse-touch-1-of-3 and the others (helpers/workboard-touch-parts.ts).
   it("learn of a mailing, of the pages and of what is added up", async (context) => {
     if (!testDb) return context.skip();
     expect(await benchOf("burst").touch("burst")).toMatchObject({ missed: [], unseeded: [], unlisted: [], idle: [], broken: [] });
