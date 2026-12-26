@@ -6,7 +6,8 @@ name: Nightly
 # tests a PR never runs are the REST of that api file, so that is what the
 # daily job runs (~2 minutes). The whole suite in one process — the rebuild
 # proofs, the ratchets, vitest's parallel file mode — still runs weekly and on
-# manual dispatch, as the backstop that keeps the split honest.
+# manual dispatch, as the backstop that keeps the split honest. Beside it the
+# types go through TypeScript 6, as CI's own check uses 7.
 #
 # Runners: GitHub-hosted only, as in ci.yml (owner, 2026-10-21: the
 # repository is public, so they are free, and it must never reach the
@@ -16,7 +17,7 @@ on:
   schedule:
     # Daily except Monday: the api.integration remainder.
     - cron: "20 2 * * 0,2-6"
-    # Monday: the full suite.
+    # Monday: the full suite, and the types under TypeScript 6.
     - cron: "20 2 * * 1"
   workflow_dispatch:
 
@@ -78,3 +79,35 @@ jobs:
       # (tests/helpers/global-setup.ts).
       - name: Full test suite (unit + integration + rebuild proofs + ratchets)
         run: pnpm test
+
+  # CI checks the types with TypeScript 7 (scripts/type-programs.mjs). Once a week
+  # the same four programs go through TypeScript 6, the compiler they were
+  # written under and the one the clients' vendor ships with: an error 7 does
+  # not report turns this job red. A job of its own, so a red test beside it
+  # does not hide it.
+  types-ts6:
+    name: Types under TypeScript 6 (weekly)
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'schedule' || github.event.schedule == '20 2 * * 1'
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Types under TypeScript 6
+        run: pnpm typecheck:ts6
