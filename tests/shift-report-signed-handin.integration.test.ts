@@ -290,7 +290,8 @@ describe("«Сдать смену» as the person's signature", () => {
     expect(declined.statusCode, declined.body).toBe(200);
     const reopened = await asSession("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`);
     expect(reopened.statusCode, reopened.body).toBe(200);
-    const second = await handIn("anna", shift, (await board("anna", shift)).totals);
+    const draft = await board("anna", shift);
+    const second = await handIn("anna", shift, draft.totals);
     expect(second.candidate!.id).not.toBe(first.candidate!.id);
     expect(second.candidate).toMatchObject({ signed: true });
     // The same card on the new candidate: nothing is written, the answer is «замечаний нет».
@@ -300,7 +301,10 @@ describe("«Сдать смену» as the person's signature", () => {
     expect(await cards()).toEqual(["declined"]);
     await runShiftReportBoardPass(app, new Date(Date.now() + 60_000));
     expect((await board("anna", shift)).phase).toBe("counted");
-    expect((await stored(shift)).version).toMatchObject({ version: 1, total_mills: String(NET) });
+    // Exactly what was signed the second time, the declined sale in it as the person's own.
+    const { version } = await stored(shift);
+    expect(Number(version!.total_mills)).toBe(draft.totals.nowMills);
+    expect(version!.lines.find((line) => Number(line.transactionId) === own)?.amountMills).toBe(NET);
   });
 
   it("leaves a signed hand-in that a colleague's answer changes in «Подтвердите», its signature cleared", async (context) => {
