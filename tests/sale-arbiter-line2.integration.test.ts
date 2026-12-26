@@ -184,49 +184,55 @@ async function disputedMove(netMills: number, hoursAgo: number) {
   return { ...setting, move };
 }
 
-describe("Gengar's line of a sale's dispute, his decision, its announcement and its appeal (PR-H3)", () => {
-  beforeAll(async () => {
-    testDb = await startIntegrationTestDatabase();
-    if (!testDb) return;
-    app = createTestAppContext(testDb);
-    await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
-    for (const name of ["anna", "bella", "cora"]) await createUserAccount(app, { username: name, role: "chatter" }, AUDIT);
-    for (const name of ["boss", "anna", "bella", "cora"]) {
-      users[name] = await fixtureUserId(app, name);
-      if (name !== "boss") await setUserPassword(app, { userId: users[name]!, password: `${name}-password-for-tests` }, AUDIT);
-    }
-    const mia = await createModel(app.db, { slug: "mia", name: "Mia" });
-    pages["mia-1"] = (await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-1" }))!.id;
-    pages["mia-2"] = (await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-2" }))!.id;
-    for (const name of ["anna", "bella", "cora"]) for (const pageId of Object.values(pages)) await assignUserToPage(app.db, users[name]!, pageId);
-    fan = Number((await q(`insert into fans (platform, platform_user_id, username, display_name) values ('fansly', '880102', 'fan_arbiter', 'Arbiter Fan') returning id`)).rows[0].id);
-    const register = (body: AdminPersonCreateBody) => createPerson(app, body, { source: "cli" }, new Date("2026-01-01T09:00:00Z"));
-    await register({ code: "boss", displayName: "Владелец", role: "owner", state: "working", rights: [], logins: { add: [users.boss!] }, workingPageLabels: [] });
-    await register({ code: "anna", displayName: "Аня", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.anna!] }, workingPageLabels: ["mia-1", "mia-2"] });
-    await register({ code: "bella", displayName: "Боря", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.bella!] }, workingPageLabels: ["mia-1", "mia-2"] });
-    await register({ code: "cora", displayName: "Вера", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.cora!] }, workingPageLabels: ["mia-1", "mia-2"] });
-    await q("update person_rights set granted_at = '2026-11-01T00:00:00Z' where \"right\" = 'submits_shift'");
-    for (const [code, id] of Object.entries(TG)) await q("update people set telegram_user_id = $1 where code = $2", [id, code]);
-    // Gengar: an agent person reviewing reports, his one key covering both pages.
-    gengarKeyId = (await insertReviewerAgentKey(testDb.db, {
-      name: "sale-arbiter-gengar", token: GENGAR, pageIds: Object.values(pages), createdBy: users.boss!, agentCode: "gengar",
-      capabilities: ["review:shift_reports", "write:shift_reports"],
-    })).agentKeyId;
-    server = await buildApiServer(app);
-    await server.ready();
-    for (const name of ["boss", "anna", "bella", "cora"]) {
-      const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: name, password: `${name}-password-for-tests` } });
-      expect(login.statusCode, name).toBe(200);
-      cookies[name] = String(login.headers["set-cookie"]).split(";")[0]!;
-    }
-    const now = Date.now();
-    bellaGoing = await insertShift(users.bella!, ["mia-1", "mia-2"], new Date(now - 30 * MINUTE_MS), new Date(now), "going");
-  }, 180_000);
+/** Everything of the file, on a database of its own. */
+async function begin(): Promise<void> {
+  testDb = await startIntegrationTestDatabase();
+  if (!testDb) return;
+  app = createTestAppContext(testDb);
+  await createUserAccount(app, { username: "boss", role: "owner", password: "boss-password-for-tests" }, AUDIT);
+  for (const name of ["anna", "bella", "cora"]) await createUserAccount(app, { username: name, role: "chatter" }, AUDIT);
+  for (const name of ["boss", "anna", "bella", "cora"]) {
+    users[name] = await fixtureUserId(app, name);
+    if (name !== "boss") await setUserPassword(app, { userId: users[name]!, password: `${name}-password-for-tests` }, AUDIT);
+  }
+  const mia = await createModel(app.db, { slug: "mia", name: "Mia" });
+  pages["mia-1"] = (await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-1" }))!.id;
+  pages["mia-2"] = (await createFanslyPage(app.db, { modelId: mia!.id, label: "mia-2" }))!.id;
+  for (const name of ["anna", "bella", "cora"]) for (const pageId of Object.values(pages)) await assignUserToPage(app.db, users[name]!, pageId);
+  fan = Number((await q(`insert into fans (platform, platform_user_id, username, display_name) values ('fansly', '880102', 'fan_arbiter', 'Arbiter Fan') returning id`)).rows[0].id);
+  const register = (body: AdminPersonCreateBody) => createPerson(app, body, { source: "cli" }, new Date("2026-01-01T09:00:00Z"));
+  await register({ code: "boss", displayName: "Владелец", role: "owner", state: "working", rights: [], logins: { add: [users.boss!] }, workingPageLabels: [] });
+  await register({ code: "anna", displayName: "Аня", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.anna!] }, workingPageLabels: ["mia-1", "mia-2"] });
+  await register({ code: "bella", displayName: "Боря", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.bella!] }, workingPageLabels: ["mia-1", "mia-2"] });
+  await register({ code: "cora", displayName: "Вера", role: "chatter", state: "working", rights: ["submits_shift"], logins: { add: [users.cora!] }, workingPageLabels: ["mia-1", "mia-2"] });
+  await q("update person_rights set granted_at = '2026-11-01T00:00:00Z' where \"right\" = 'submits_shift'");
+  for (const [code, id] of Object.entries(TG)) await q("update people set telegram_user_id = $1 where code = $2", [id, code]);
+  // Gengar: an agent person reviewing reports, his one key covering both pages.
+  gengarKeyId = (await insertReviewerAgentKey(testDb.db, {
+    name: "sale-arbiter-gengar", token: GENGAR, pageIds: Object.values(pages), createdBy: users.boss!, agentCode: "gengar",
+    capabilities: ["review:shift_reports", "write:shift_reports"],
+  })).agentKeyId;
+  server = await buildApiServer(app);
+  await server.ready();
+  for (const name of ["boss", "anna", "bella", "cora"]) {
+    const login = await server.inject({ method: "POST", url: "/api/v1/auth/login", payload: { username: name, password: `${name}-password-for-tests` } });
+    expect(login.statusCode, name).toBe(200);
+    cookies[name] = String(login.headers["set-cookie"]).split(";")[0]!;
+  }
+  const now = Date.now();
+  bellaGoing = await insertShift(users.bella!, ["mia-1", "mia-2"], new Date(now - 30 * MINUTE_MS), new Date(now), "going");
+}
 
-  afterAll(async () => {
-    await server?.close();
-    await testDb?.stop();
-  });
+async function end(): Promise<void> {
+  await server?.close();
+  await testDb?.stop();
+}
+
+// Each half of the tests begins on an empty stand: a decision or a claim computes anew the reports of its people, and a
+// test adds one to them, so the last tests of one stand cost several times the first.
+describe("Gengar's line of a sale's dispute, his decision, its announcement and its appeal (PR-H3)", () => {
+  beforeAll(begin, 180_000);
+  afterAll(end);
 
   it("a board dispute waits for Gengar: hidden from the decider, both sides told until when; past it, «Ждут вас» surfaces it and Gengar is too late", async (context) => {
     if (!testDb) return context.skip();
@@ -701,6 +707,11 @@ describe("Gengar's line of a sale's dispute, his decision, its announcement and 
     expect(given.statusCode, given.body).toBe(200);
     expect(await countedLineOf(decided.annaShift, decided.sale)).toMatchObject({ amountMills: 0, disputed: false, settled: "owner" });
   });
+});
+
+describe("the same line: a silent ledger, takes and paid days, and what changes while a door waits (PR-H3)", () => {
+  beforeAll(begin, 180_000);
+  afterAll(end);
 
   it("a ledger that cannot say refuses «Спор» (503) instead of sending a paid day's dispute on; nothing is written", async (context) => {
     if (!testDb) return context.skip();
