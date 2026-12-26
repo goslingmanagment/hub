@@ -1,10 +1,10 @@
 /**
  * `node --import tsx/esm packages/look/generate.ts`: writes Hub's CSS of the token values from
- * packages/look/src/tokens.ts. CI runs it and fails when a file in the commit
- * differs from what it writes (a value edited by hand in the CSS, or a value
- * changed without regenerating).
+ * packages/look/src/tokens.ts. With `--check` it writes nothing and fails when a file
+ * differs from what it would write (a value edited by hand in the CSS, or a value
+ * changed without regenerating): CI runs that beside other checks of the same tree.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,8 +17,19 @@ const GENERATED = {
   "packages/ui/src/styles/theme.css": renderThemeCss,
 };
 
+const check = process.argv.includes("--check");
 for (const [path, render] of Object.entries(GENERATED)) {
   const target = join(root, path);
-  writeFileSync(target, render());
-  console.log(`look: wrote ${relative(root, target)}`);
+  const css = render();
+  if (!check) {
+    writeFileSync(target, css);
+    console.log(`look: wrote ${relative(root, target)}`);
+    continue;
+  }
+  const committed = existsSync(target) ? readFileSync(target, "utf8") : "";
+  if (committed === css) continue;
+  const lines = committed.split("\n");
+  const line = css.split("\n").findIndex((text, index) => text !== lines[index]);
+  console.error(`${path}:${Math.max(0, line) + 1}: stale: run \`node --import tsx/esm packages/look/generate.ts\` and commit what it wrote.`);
+  process.exitCode = 1;
 }
