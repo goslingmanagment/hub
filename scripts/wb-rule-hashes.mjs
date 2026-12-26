@@ -85,13 +85,24 @@ async function versionOf(name) {
   throw new Error(`${packageName} is imported by a kind of row and is not installed`);
 }
 
-/** A file of the repository, or one export of it. */
-async function ruleHash(file, name, { plugins = [ourCode], minifyIdentifiers = true } = {}) {
+/** The hash of each entry's bundle, by the entry's name: `{ name: file, or [file, its one export] }`. */
+async function ruleHashes(entries, { plugins = [ourCode], minifyIdentifiers = true } = {}) {
+  const exportsOf = {
+    name: "exports-of",
+    setup({ onResolve, onLoad }) {
+      onResolve({ filter: /^export-of:/ }, ({ path: name }) => ({ path: name.slice("export-of:".length), namespace: "export-of" }));
+      onLoad({ filter: /.*/, namespace: "export-of" }, ({ path: name }) => {
+        const [file, exported] = entries[name];
+        return { contents: `export { ${exported} } from ${JSON.stringify(`./${path.basename(file)}`)};`, resolveDir: path.dirname(file) };
+      });
+    },
+  };
   const { outputFiles, metafile } = await build({
     absWorkingDir: workspaceRoot,
-    ...(name === undefined
-      ? { entryPoints: [file] }
-      : { stdin: { contents: `export { ${name} } from ${JSON.stringify(`./${path.basename(file)}`)};`, resolveDir: path.dirname(file) } }),
+    // One build of all of them reads and parses a file once, and links every entry's bundle by itself (no splitting): the
+    // bytes are those of a build of its own.
+    entryPoints: Object.entries(entries).map(([name, entry]) => ({ in: typeof entry === "string" ? entry : `export-of:${name}`, out: name })),
+    outdir: "wb-rules",
     bundle: true,
     format: "esm",
     logLevel: "error",
@@ -100,31 +111,36 @@ async function ruleHash(file, name, { plugins = [ourCode], minifyIdentifiers = t
     minifySyntax: true,
     minifyWhitespace: true,
     platform: "node",
-    plugins,
+    plugins: [exportsOf, ...plugins],
     target: "node22",
     write: false,
   });
-  const imported = Object.values(metafile.outputs)
-    .flatMap((output) => output.imports)
-    .filter((item) => item.external && !item.path.startsWith("node:"))
-    .map((item) => item.path);
-  const versions = await Promise.all([...new Set(imported)].sort().map(versionOf));
-  return {
-    hash: createHash("sha256").update(outputFiles[0].contents).update(versions.join("\n")).digest("hex").slice(0, 16),
-    bytes: outputFiles[0].contents.length,
-  };
+  return Object.fromEntries(await Promise.all(Object.keys(entries).map(async (name) => {
+    const { contents } = outputFiles.find((file) => path.basename(file.path) === `${name}.js`);
+    const imported = metafile.outputs[`wb-rules/${name}.js`].imports
+      .filter((item) => item.external && !item.path.startsWith("node:"))
+      .map((item) => item.path);
+    const versions = await Promise.all([...new Set(imported)].sort().map(versionOf));
+    return [name, {
+      hash: createHash("sha256").update(contents).update(versions.join("\n")).digest("hex").slice(0, 16),
+      bytes: contents.length,
+    }];
+  })));
 }
 
 /** `{ kind: { hash, bytes } }`: a kind is its file's name, and `day`, `review` and `wire`. */
 export async function wbRuleHashes() {
   const files = (await readdir(kindsDir)).filter((name) => name.endsWith(".ts")).sort();
-  return Object.fromEntries(await Promise.all([
-    ...files.map(async (name) => [name.slice(0, -".ts".length), await ruleHash(path.join(kindsDir, name))]),
-    ...Object.entries({ day: ["sale-homes.ts", "refreshSaleHomesForDay"], review: ["shift-review-ready.ts", "makeReview"] })
-      .map(async ([kind, [file, name]]) => [kind, await ruleHash(path.join(workspaceRoot, "apps/runtime/src/services", file), name)]),
+  const [rules, wire] = await Promise.all([
+    ruleHashes({
+      ...Object.fromEntries(files.map((name) => [name.slice(0, -".ts".length), path.join(kindsDir, name)])),
+      day: [path.join(workspaceRoot, "apps/runtime/src/services/sale-homes.ts"), "refreshSaleHomesForDay"],
+      review: [path.join(workspaceRoot, "apps/runtime/src/services/shift-review-ready.ts"), "makeReview"],
+    }),
     // By its names as they are written: a short one is given anew whenever anything before it changes, and every kept copy would go.
-    ruleHash(path.join(workspaceRoot, "apps/runtime/src/workboard/wire.ts"), "wireOf", { plugins: [cutAlone, ourCode], minifyIdentifiers: false }).then((hash) => ["wire", hash]),
-  ]));
+    ruleHashes({ wire: [path.join(workspaceRoot, "apps/runtime/src/workboard/wire.ts"), "wireOf"] }, { plugins: [cutAlone, ourCode], minifyIdentifiers: false }),
+  ]);
+  return { ...rules, ...wire };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
