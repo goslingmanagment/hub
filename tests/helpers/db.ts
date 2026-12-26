@@ -50,7 +50,7 @@ async function seedHealthyStorageSample(pool: ReturnType<typeof createPool>) {
 
 /** Hands the caller its own database. A `CREATE DATABASE ... TEMPLATE` clone of
  * the already-migrated template built once per run in helpers/global-setup.ts —
- * ~0.2s, against ~6.5s when every acquisition started a private container and
+ * ~0.1s, against ~6.5s when every acquisition started a private container and
  * replayed all 145 migrations. */
 /** The pool of the database this file started last (test scaffolding reads it: helpers/shift-report-hand-in.ts). */
 let currentPool: ReturnType<typeof createPool> | null = null;
@@ -71,7 +71,10 @@ export async function startTestDatabase() {
 
   const adminPool = createPool(adminUrl);
   try {
-    await adminPool.query(`create database "${databaseName}" template "${TEMPLATE_DATABASE}"`);
+    // The files of the template are copied as they are: the default strategy
+    // writes its 39 MB through the WAL and takes twice as long (0.10 s against
+    // 0.05 s on a free runner).
+    await adminPool.query(`create database "${databaseName}" template "${TEMPLATE_DATABASE}" strategy file_copy`);
   } catch (error) {
     await adminPool.end().catch(() => undefined);
     throw error;

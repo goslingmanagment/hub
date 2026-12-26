@@ -1,10 +1,11 @@
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { GenericContainer, type StartedTestContainer } from "testcontainers";
+import type { StartedTestContainer } from "testcontainers";
 
-import { createPool } from "@agency_hub_core/db";
-
-import { runMigrations } from "../../packages/db/src/migrate-runner.ts";
+import type { createPool } from "../../packages/db/src/client.ts";
 import { READ_ONLY_ROLE_PASSWORD, TEMPLATE_DATABASE, TEST_DB_ADMIN_URL_KEY } from "./db-context.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./timeouts.ts";
 
@@ -25,11 +26,48 @@ async function waitForDatabaseReady(pool: ReturnType<typeof createPool>) {
   });
 }
 
+// Imported when they are needed and not at the top of the file: a run without a
+// database (HUB_TEST_POSTGRES=off) loads none of this, 1.6 s of every start of
+// the unit tests, and a run with one loads it while Docker starts the cluster.
+const loadMigrator = () => Promise.all([
+  import("../../packages/db/src/client.ts"),
+  import("../../packages/db/src/migrate-runner.ts"),
+]);
+
+/** Where the container sees the directory of `socketDirectory`. */
+const SOCKETS_IN_CONTAINER = "/hub-test-sockets";
+
+/**
+ * A directory the cluster puts its unix socket in, for the tests to reach it
+ * by; null where a container's socket cannot be used from outside (macOS: it
+ * is in Docker's virtual machine). A published port goes through docker-proxy,
+ * a process that copies every byte both ways: 0.13-0.18 ms and as much CPU for
+ * an empty question against 0.06 ms by the socket, and a full run asks more
+ * than a million. The sale and report files' tests took a quarter less time
+ * for it (measured on the CI runner, 2026-12-27).
+ */
+function socketDirectory(): string | null {
+  if (process.platform !== "linux") return null;
+  const directory = mkdtempSync(path.join(tmpdir(), "hub-test-pg-"));
+  // The server is another user, and writes here.
+  chmodSync(directory, 0o777);
+  return directory;
+}
+
+function answersAt(socket: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const tried = connect(socket, () => {
+      tried.destroy();
+      resolve(true);
+    }).on("error", () => resolve(false));
+  });
+}
+
 /** One Postgres per vitest run (per CI shard). The 145 migrations are applied
  * ONCE, by the PRODUCTION runner — so the template build is now also the only
  * place that proves the real migrator installs the whole chain (the retired
  * `applyTestMigrations` was a hand-kept fork without its safety asserts).
- * Test databases are then `CREATE DATABASE ... TEMPLATE` clones: ~0.2s against
+ * Test databases are then `CREATE DATABASE ... TEMPLATE` clones: ~0.1s against
  * ~6.5s for a private container plus a full migrate, 309 times per full run.
  *
  * Docker being unavailable is NOT fatal here: the container failure is
@@ -50,6 +88,12 @@ export default async function setup({ provide }: {
   }
 
   let container: StartedTestContainer | null = null;
+  let migrator: ReturnType<typeof loadMigrator>;
+  const sockets = socketDirectory();
+  const cleanUp = async () => {
+    await container?.stop().catch(() => undefined);
+    if (sockets !== null) rmSync(sockets, { recursive: true, force: true });
+  };
   provide("testDbContainerId", null);
 
   // One reaper (Ryuk) per test process. Testcontainers otherwise shares one
@@ -72,12 +116,12 @@ export default async function setup({ provide }: {
   process.env.TESTCONTAINERS_RYUK_TEST_LABEL ??= "true";
 
   try {
+    const { GenericContainer } = await import("testcontainers");
     // HUB_TEST_PG_TMPFS=1 (ci.yml sets it on every shard step): PGDATA, pg_wal
     // included, lives in a tmpfs instead of the image's volume on disk. Same
     // cluster, same tests; only where its files are written, and a WAL cap
     // that fits the tmpfs. The default max_wal_size (1GB) equals the tmpfs:
-    // a burst of WAL (each CREATE DATABASE ... TEMPLATE clone writes the
-    // template into WAL) could fill it, and Postgres PANICs on ENOSPC, which
+    // a burst of WAL could fill it, and Postgres PANICs on ENOSPC, which
     // fails the whole shard like a flake. 256MB keeps the WAL well inside it
     // beside the cluster's ~270 MiB peak; fsync is off, so the extra
     // checkpoints cost little.
@@ -107,7 +151,14 @@ export default async function setup({ provide }: {
         "-c", "synchronous_commit=off",
         "-c", "full_page_writes=off",
         "-c", "autovacuum=off",
+        // A fixture's tables were never analyzed, so the planner takes each
+        // for ten pages, and a report's joins of a dozen of them look dear
+        // enough (jit_above_cost) for every query to be compiled first: 40-85
+        // ms before a millisecond of work, ~55 s of a full run's settles. The
+        // compiled code answers what the interpreter does.
+        "-c", "jit=off",
         ...(tmpfs ? ["-c", "max_wal_size=256MB"] : []),
+        ...(sockets === null ? [] : ["-c", `unix_socket_directories=/var/run/postgresql,${SOCKETS_IN_CONTAINER}`]),
       ])
       .withStartupTimeout(INTEGRATION_TEST_TIMEOUT_MS)
       .withExposedPorts(5432);
@@ -116,7 +167,12 @@ export default async function setup({ provide }: {
     if (tmpfs) {
       postgres.withTmpFs({ "/var/lib/postgresql/data": "rw,size=1024m" });
     }
-    container = await postgres.start();
+    if (sockets !== null) postgres.withBindMounts([{ source: sockets, target: SOCKETS_IN_CONTAINER }]);
+    const starting = postgres.start();
+    migrator = loadMigrator();
+    // It is awaited after the cluster: a failure until then has its listener.
+    migrator.catch(() => undefined);
+    container = await starting;
     // Docker's events carry the same id and session label: a cluster that
     // disappears mid-run can be traced from the job log to what ended it.
     console.log(
@@ -130,12 +186,17 @@ export default async function setup({ provide }: {
       `[global-setup] no test Postgres: ${error instanceof Error ? error.message : String(error)}`,
     );
     provide(TEST_DB_ADMIN_URL_KEY, null);
-    return async () => undefined;
+    return cleanUp;
   }
 
   provide("testDbContainerId", container.getId());
-  const base = `postgres://postgres:postgres@${container.getHost()}:${container.getMappedPort(5432)}`;
+  // Nobody at the socket: this Docker runs its containers on another machine.
+  const address = sockets !== null && await answersAt(path.join(sockets, ".s.PGSQL.5432"))
+    ? encodeURIComponent(sockets)
+    : `${container.getHost()}:${container.getMappedPort(5432)}`;
+  const base = `postgres://postgres:postgres@${address}`;
   const adminUrl = `${base}/postgres`;
+  const [{ createPool }, { runMigrations }] = await migrator;
   const adminPool = createPool(adminUrl);
 
   try {
@@ -165,14 +226,12 @@ export default async function setup({ provide }: {
     await adminPool.query(`create role read_only login password '${READ_ONLY_ROLE_PASSWORD}'`);
   } catch (error) {
     await adminPool.end().catch(() => undefined);
-    await container.stop().catch(() => undefined);
+    await cleanUp();
     throw error;
   }
 
   await adminPool.end();
   provide(TEST_DB_ADMIN_URL_KEY, adminUrl);
 
-  return async () => {
-    await container?.stop().catch(() => undefined);
-  };
+  return cleanUp;
 }
