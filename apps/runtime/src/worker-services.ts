@@ -771,7 +771,8 @@ export async function startWorkerServices(
   // loop by the minute it starts in.
   // Every minute: approved OnlyFans wall posts and stories go out through
   // OnlyFansAPI (docs/plans/2026-10-23-wall-posts, PR 4b). Sends nothing while
-  // publishingEnabled or publishingOnlyfansEnabled is off; counts only in the log.
+  // a lock holds them (publications-onlyfans-hold.ts): each says so, and is
+  // missed once its time passes; counts only in the log.
   await boss.work(PUBLICATIONS_ONLYFANS_QUEUE, { batchSize: 1 }, async () => {
     const report = await runOnlyfansPublishingTick(app);
     if (report.sent + report.settled + report.missed + report.returnedToDraft > 0) {

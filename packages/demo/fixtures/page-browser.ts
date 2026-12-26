@@ -124,7 +124,7 @@ function publishingOf(page: DemoPage, now: Date): PublishingSettings {
 }
 
 export const pageBrowserHandlers: DemoHandlers = {
-  adminPublicationSettingsList: (request) => ({ globalEnabled: true, pages: DEMO_PAGES.map((page) => publishingOf(page, request.now)) }),
+  adminPublicationSettingsList: (request) => ({ globalEnabled: true, pages: DEMO_PAGES.map((page) => ({ ...publishingOf(page, request.now), lock: null })) }),
   adminPublicationSettingsUpdate: (request) => {
     const page = resolvePage(request);
     if (isReply(page)) return page;

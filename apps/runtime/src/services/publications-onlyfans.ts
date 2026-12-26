@@ -13,14 +13,14 @@ import {
   getPublicationRevision,
   insertPublicationDispatch,
   insertPublicationUpload,
-  listDueOnlyfansPublications,
-  listOnlyfansPublicationsForUpload,
+  listApprovedOnlyfansPublications,
   listOnlyfansPublicationsWithUploads,
   listPublicationUploads,
   listSubmittingOnlyfansPublications,
   notePublicationHeld,
   sumPublicationUploadCreditsSince,
   transitionPublication,
+  type ApprovedOnlyfansPublication,
   type Database,
   type PublicationDispatchMode,
   type PublicationMediaItem,
@@ -34,7 +34,9 @@ import {
   PUBLICATION_BATCH_SIZE,
   PUBLICATION_POST_NOW_LEAD_MINUTES,
   PUBLICATION_START_WINDOW_MINUTES,
+  publicationLockOf,
   type PublicationKind,
+  type PublicationLock,
   type PublicationStatus,
 } from "@agency_hub_core/shared";
 
@@ -44,6 +46,7 @@ import { BadRequestError } from "./errors.ts";
 import { notifyPublishingStoppedIncident } from "./notification-incidents.ts";
 import { cancelOfapiAction, dispatchOfapiAction, getOfapiAction, prepareOfapiAction } from "./ofapi-actions.ts";
 import { capturePublicationFileOfapiSource, createOwnerOfapiMediaUpload } from "./ofapi-media-sources.ts";
+import { onlyfansPostLock, readOnlyfansSending, type OnlyfansSending } from "./publications-onlyfans-hold.ts";
 import { verifyApprovedPublication } from "./publications.ts";
 import { ensureQueueCreated, type QueueCreationClient } from "./sync-queue.ts";
 
@@ -150,6 +153,40 @@ export function onlyfansDispatchPlan(input: { kind: PublicationKind; publishAt: 
   if (-untilMs > PUBLICATION_START_WINDOW_MINUTES * MINUTE_MS) return { action: "missed" };
   if (input.kind === "story") return untilMs > 0 ? { action: "wait" } : { action: "send", mode: "story" };
   return { action: "send", mode: untilMs <= PUBLICATION_POST_NOW_LEAD_MINUTES * MINUTE_MS ? "now" : "scheduled" };
+}
+
+export interface OnlyfansMinutePlan {
+  /** Past their window, with what kept each from going. */
+  missed: Array<{ id: number; reason: string }>;
+  /** Locked until the owner changes something. */
+  locked: Array<{ item: ApprovedOnlyfansPublication; lock: PublicationLock }>;
+  /** What this minute works on, earliest first. */
+  live: ApprovedOnlyfansPublication[];
+}
+
+/**
+ * Each approved post and story at `now`, before anything is spent on one. The
+ * window comes first, whatever the switches say: a post whose time passed is
+ * missed, never uploaded and never left «approved». Then what the owner
+ * locked. The rest goes on to the uploads and the sends.
+ */
+export function onlyfansMinutePlan(
+  approved: readonly ApprovedOnlyfansPublication[],
+  input: { now: Date; sending: OnlyfansSending; creditLimit: number },
+): OnlyfansMinutePlan {
+  const plan: OnlyfansMinutePlan = { missed: [], locked: [], live: [] };
+  for (const item of approved) {
+    const lock = onlyfansPostLock(input.sending, item)
+      ?? (item.pageEnabled ? null : "page_publishing_off")
+      ?? (input.creditLimit > 0 ? null : "post_credits_paused");
+    if (onlyfansDispatchPlan({ ...item, now: input.now }).action === "missed") {
+      // The note already on the row, else what locks it now.
+      const held = item.statusReason?.startsWith("held: ") ? item.statusReason : lock === null ? null : `held: ${lock}`;
+      plan.missed.push({ id: item.id, reason: held === null ? "window_passed" : `window_passed after ${held}`.slice(0, 300) });
+    } else if (lock !== null) plan.locked.push({ item, lock });
+    else plan.live.push(item);
+  }
+  return plan;
 }
 
 /** Whether a command that never left may still be tried at `now`. */
@@ -259,25 +296,37 @@ function refusedForItsContent(error: unknown): boolean {
   return error instanceof BadRequestError || (error instanceof Error && error.name === "ZodError");
 }
 
-/** One minute's work: settle what is in flight (always), then send what is due (when every switch is on). */
+/**
+ * One minute's work: settle what is in flight and what ran out of time
+ * (always), say what holds the rest, then send what may go.
+ */
 export async function runOnlyfansPublishingTick(app: AppContext, now = new Date()): Promise<OnlyfansPublishingReport> {
-  const config = await loadEffectiveConfig(app.db, app.config);
-  const sending = config.publishingEnabled === true && config.publishingOnlyfansEnabled === true;
-  const report: OnlyfansPublishingReport = { sending, sent: 0, uploadsStarted: 0, waitingForUploads: 0, settled: 0, missed: 0, returnedToDraft: 0, stoppedPageIds: [], held: 0 };
+  const [config, sending] = await Promise.all([loadEffectiveConfig(app.db, app.config), readOnlyfansSending(app)]);
+  const on = onlyfansPostLock(sending, { newFiles: false }) === null;
+  const report: OnlyfansPublishingReport = { sending: on, sent: 0, uploadsStarted: 0, waitingForUploads: 0, settled: 0, missed: 0, returnedToDraft: 0, stoppedPageIds: [], held: 0 };
 
   const busyPages = new Set<number>();
   for (const item of await listSubmittingOnlyfansPublications(app.db)) {
-    const retry = sending && item.pageEnabled && !report.stoppedPageIds.includes(item.pageId);
+    const retry = on && item.pageEnabled && !report.stoppedPageIds.includes(item.pageId);
     const state = await settleOne(app, item.publicationId, now, retry, report);
     if (state === "in_flight") busyPages.add(item.pageId);
   }
-  if (!sending) return report;
+
+  const creditLimit = config.publishingOnlyfansDailyCredits ?? 50;
+  const { missed, locked, live } = onlyfansMinutePlan(await listApprovedOnlyfansPublications(app.db), { now, sending, creditLimit });
+  for (const { id, reason } of missed) {
+    if (await transitionPublication(app.db, { id, from: "approved", to: "missed", actor: { kind: "hub" }, reason })) report.missed += 1;
+  }
+  for (const { item, lock } of locked) await notePublicationHeld(app.db, item.id, lock);
+  report.held += locked.length;
+  // A lock lifted since: its note goes, so the post never reads as locked while it only waits its turn.
+  for (const item of live) if (publicationLockOf(item.statusReason) !== null) await notePublicationHeld(app.db, item.id, null);
+  if (live.length === 0) return report;
 
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   // A post or story is 1 credit; a new file's upload its byte tariff (plan PR 4c).
   let creditsUsed = await countPlatformPublicationDispatchesSince(app.db, "onlyfans", dayStart)
     + await sumPublicationUploadCreditsSince(app.db, dayStart);
-  const creditLimit = config.publishingOnlyfansDailyCredits ?? 50;
   // A publication whose files started going up keeps 1 credit for its own
   // create: uploads paid for never leave their post without the credit to go.
   const keptForCreate = new Set(await listOnlyfansPublicationsWithUploads(app.db));
@@ -285,35 +334,27 @@ export async function runOnlyfansPublishingTick(app: AppContext, now = new Date(
   // New files go up first: a post's once it is approved, a story's an hour
   // before its time. Each upload is sent once by the media
   // sweep (ofapi-media-worker.ts); the post waits until all its files are up.
-  for (const candidate of await listOnlyfansPublicationsForUpload(app.db, {
-    storiesUntil: new Date(now.getTime() + ONLYFANS_STORY_UPLOAD_LEAD_MINUTES * MINUTE_MS),
-  })) {
+  const storiesUntil = now.getTime() + ONLYFANS_STORY_UPLOAD_LEAD_MINUTES * MINUTE_MS;
+  for (const candidate of live) {
+    if (!candidate.newFiles || (candidate.kind === "story" && candidate.publishAt.getTime() > storiesUntil)) continue;
     if (report.stoppedPageIds.includes(candidate.pageId)) continue;
     creditsUsed += await startUploads(app, candidate.id, creditLimit - creditsUsed - keptForCreate.size, creditLimit, keptForCreate, report);
   }
-  const due = await listDueOnlyfansPublications(app.db, { now });
-  for (const candidate of due) {
+  for (const candidate of live) {
     if (busyPages.has(candidate.pageId) || report.stoppedPageIds.includes(candidate.pageId)) continue;
     const plan = onlyfansDispatchPlan({ kind: candidate.kind, publishAt: candidate.publishAt, now });
-    if (plan.action === "wait") continue;
-    if (plan.action === "missed") {
-      // A send held back until its window passed says what held it.
-      const held = (await getPublication(app.db, candidate.id))?.statusReason ?? null;
-      const reason = held?.startsWith("held: ") ? `window_passed after ${held}`.slice(0, 300) : "window_passed";
-      if (await transitionPublication(app.db, {
-        id: candidate.id, from: "approved", to: "missed", actor: { kind: "hub" }, reason,
-      })) report.missed += 1;
-      keptForCreate.delete(candidate.id);
-      continue;
-    }
+    if (plan.action !== "send") continue;
     const recent = await countPagePublicationDispatchesSince(app.db, candidate.pageId, new Date(now.getTime() - PUBLICATION_BATCH_GAP_MINUTES * MINUTE_MS));
     if (recent >= PUBLICATION_BATCH_SIZE) {
       busyPages.add(candidate.pageId);
       continue;
     }
-    if (creditsUsed >= creditLimit) break;
-    // A send without a kept credit takes only a credit no post with uploads is owed.
-    if (!keptForCreate.has(candidate.id) && creditsUsed + keptForCreate.size >= creditLimit) continue;
+    // The day's credits are spent, or what is left is kept for posts whose files are going up already.
+    if (creditsUsed + (keptForCreate.has(candidate.id) ? 0 : keptForCreate.size) >= creditLimit) {
+      await notePublicationHeld(app.db, candidate.id, DAY_CREDITS_SPENT);
+      report.held += 1;
+      continue;
+    }
     const result = await sendOne(app, candidate.id, plan.mode, { kind: candidate.kind, publishAt: candidate.publishAt }, now, report);
     // Still approved (its files still going up, held): it keeps its credit.
     if (result !== "waiting" && result !== "held") keptForCreate.delete(candidate.id);
@@ -331,6 +372,9 @@ export async function runOnlyfansPublishingTick(app: AppContext, now = new Date(
   }
   return report;
 }
+
+/** The hold of a post the day's credits do not reach: it passes with the UTC day, or with a higher ceiling. */
+const DAY_CREDITS_SPENT = "post_credits_day_spent";
 
 type SendResult = "sent" | "in_flight" | "returned" | "raced" | "waiting" | "held";
 
@@ -375,12 +419,18 @@ async function startUploads(
     return 0;
   }
   // All its files and its create today, or none of them yet.
-  if (wholeCost > creditsLeft) return 0;
+  if (wholeCost > creditsLeft) {
+    await notePublicationHeld(app.db, record.id, DAY_CREDITS_SPENT);
+    report.held += 1;
+    return 0;
+  }
   let spent = 0;
   for (const [index, item] of missing.entries()) {
     const credits = costs[index] as number;
     try {
       await startUpload(app, record, revision, item, credits);
+      // Its turn has come: what held it before (yesterday's credits) no longer does.
+      if (index === 0) await notePublicationHeld(app.db, record.id, null);
       spent += credits;
       keptForCreate.add(record.id);
       report.uploadsStarted += 1;
@@ -430,12 +480,13 @@ async function startUpload(app: AppContext, record: PublicationRecord, revision:
 async function onlyfansSendHold(app: AppContext, input: {
   publicationId: number; pageId: number; revisionId: number; mode: PublicationDispatchMode; publishAt: Date;
 }): Promise<string | null> {
-  const [config, settings, record] = await Promise.all([
-    loadEffectiveConfig(app.db, app.config),
+  const [sending, settings, record] = await Promise.all([
+    readOnlyfansSending(app),
     getPagePublishingSettings(app.db, input.pageId),
     getPublication(app.db, input.publicationId),
   ]);
-  if (config.publishingEnabled !== true || config.publishingOnlyfansEnabled !== true) return "publishing_off";
+  const lock = onlyfansPostLock(sending, { newFiles: false });
+  if (lock !== null) return lock;
   if (!settings.enabled || settings.autostoppedAt !== null) return "page_publishing_off";
   if (record === null || record.status !== "submitting" || record.approvedRevisionId !== input.revisionId) return "approval_moved";
   if (!onlyfansStillInWindow(input.mode, input.publishAt, new Date())) return "window_passed";

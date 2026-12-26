@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PublicationContentBody } from "@agency_hub_core/contracts";
@@ -8,6 +10,7 @@ import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
 import { createOfapiClient } from "../apps/runtime/src/services/ofapi.ts";
 import { ofapiCredentialPolicy } from "../apps/runtime/src/services/ofapi-credential-policy.ts";
 import { runOnlyfansPublishingTick } from "../apps/runtime/src/services/publications-onlyfans.ts";
+import { readOnlyfansSending } from "../apps/runtime/src/services/publications-onlyfans-hold.ts";
 import { approvePublications, createPublicationDraft } from "../apps/runtime/src/services/publications.ts";
 import {
   resetIntegrationDatabase,
@@ -145,7 +148,8 @@ describe("OnlyFans publications: once, and only with every switch on", () => {
     app.config.publishingOnlyfansEnabled = false;
     await runOnlyfansPublishingTick(app);
     expect(posts).toEqual([]);
-    expect(await statusOf(id)).toMatchObject({ status: "approved" });
+    // Held with the switch named, not silently «approved».
+    expect(await statusOf(id)).toMatchObject({ status: "approved", status_reason: "held: onlyfans_posts_off" });
 
     app.config.publishingOnlyfansEnabled = true;
     await runOnlyfansPublishingTick(app);
@@ -158,6 +162,37 @@ describe("OnlyFans publications: once, and only with every switch on", () => {
     expect(posts).toHaveLength(1);
     const dispatches = await testDb!.pool.query("select count(*)::int as n from publication_dispatches where publication_id = $1", [id]);
     expect(dispatches.rows[0].n).toBe(1);
+  });
+
+  it("a time that passes while the switch is off is missed, never left approved nor sent once it is on", async () => {
+    const id = await approved({ publishAt: new Date(Date.now() + 10 * MIN).toISOString() });
+    app.config.publishingOnlyfansEnabled = false;
+    await runOnlyfansPublishingTick(app, new Date(Date.now() + 41 * MIN));
+    expect(await statusOf(id)).toMatchObject({ status: "missed", status_reason: "window_passed after held: onlyfans_posts_off" });
+    app.config.publishingOnlyfansEnabled = true;
+    await runOnlyfansPublishingTick(app);
+    expect(posts).toEqual([]);
+  });
+
+  it("the key's declared scope closes posts: an approval is refused with it named, one given before is held", async () => {
+    const before = await approved();
+    app.config.ofapiApiKey = "synthetic-key";
+    await testDb!.pool.query(
+      `insert into ofapi_key_scope_declarations (credential_fingerprint, version, capabilities, visibility, actor_user_id)
+       values ($1, 1, '["reads","webhooks","links"]'::jsonb, 'declared_restricted', $2)`,
+      [createHash("sha256").update("synthetic-key").digest("hex"), ownerId],
+    );
+    const onlyfansSending = await readOnlyfansSending(app);
+    const draft = await createPublicationDraft(app.db, {
+      pageId, body: body({ media: [{ source: "vault", mediaRef: "102" }] }), author: { kind: "human", userId: ownerId }, idempotencyKey: null, onlyfansSending,
+    });
+    const [refused] = await approvePublications(app.db, { items: [{ id: draft.id, version: draft.version }], userId: ownerId, onlyfansSending });
+    expect(refused).toMatchObject({ outcome: "refused", reason: "blocking_findings" });
+    expect(refused?.publication?.findings).toEqual([expect.objectContaining({ code: "onlyfans_publishing_off", detail: { lock: "key_scope_no_posts" } })]);
+
+    await runOnlyfansPublishingTick(app);
+    expect(posts).toEqual([]);
+    expect(await statusOf(before)).toMatchObject({ status: "approved", status_reason: "held: key_scope_no_posts" });
   });
 
   it("five posts of a page in a row; the rest wait for the next batch", async () => {

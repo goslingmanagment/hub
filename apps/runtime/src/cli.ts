@@ -183,6 +183,7 @@ import {
 } from "./services/sync.ts";
 import { resolvePublishingStoppedIncident } from "./services/notification-incidents.ts";
 import { approvePublications, updatePublicationSettings } from "./services/publications.ts";
+import { readOnlyfansSending } from "./services/publications-onlyfans-hold.ts";
 import { deleteFanslyPublication } from "./services/publications-fansly-delete.ts";
 import { resolvePageContext } from "./services/page-context.ts";
 import { ensureSyncQueues, sendSyncPlannerWakeup } from "./services/sync-queue.ts";
@@ -3975,7 +3976,7 @@ export function buildProgram() {
         if (!owner || owner.role !== "owner" || owner.disabledAt !== null || owner.deletedAt !== null) {
           throw new Error(`Active owner required: user ID ${options.ownerUserId}`);
         }
-        const results = await approvePublications(app.db, { items, userId: owner.id });
+        const results = await approvePublications(app.db, { items, userId: owner.id, onlyfansSending: await readOnlyfansSending(app) });
         await recordAudit(app, {
           source: "cli",
           actorUserId: owner.id,

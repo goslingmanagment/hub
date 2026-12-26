@@ -131,6 +131,9 @@ export function statusReasonWords(reason: string | null): string | null {
   if (reason === null || reason === "") return null;
   const exact = EVENT_REASONS[reason];
   if (exact !== undefined) return exact;
+  const passed = /^window_passed after held: (.+)$/.exec(reason);
+  const heldBy = passed === null ? null : holdWord(passed[1]!);
+  if (heldBy !== null) return `время отправки прошло, запрос не уходил: ${heldBy}`;
   const placed = PLACED_AMBIGUITY.exec(reason);
   if (placed) return EVENT_REASONS[placed[1]!]!;
   if (reason.startsWith("schedule_incomplete:")) {
@@ -171,10 +174,13 @@ export function autostopReasonWords(reason: string | null): string | null {
 
 const statusOf = (reason: string) => PUBLICATION_STATUS_WORDS[reason.slice("status_".length)];
 
-/** Why Hub refused to approve one publication. */
-export function approveRefusalWords(reason: string | null): string {
+/** Why Hub refused to approve one publication; `publication` — the refused one, with the checks that stopped it. */
+export function approveRefusalWords(reason: string | null, publication: RefusedLike | null = null): string {
   if (reason === null) return "причина не названа";
-  if (reason === "blocking_findings") return "есть замечания, которые не дают утвердить";
+  if (reason === "blocking_findings") {
+    const blocking = (publication?.findings ?? []).filter((finding) => finding.severity === "blocking");
+    return blocking.map((finding) => lowerFirst(findingWords(finding, publication?.media))).join("; ") || "есть замечания, которые не дают утвердить";
+  }
   if (reason === "version_conflict") return "пост изменили, пока вы смотрели: проверьте ещё раз";
   if (reason === "page_inactive") return "страница не активна";
   if (reason === "not_found") return "Hub его не нашёл";
@@ -311,6 +317,12 @@ export interface FindingLike {
   detail: Readonly<Record<string, number | string | null>>;
 }
 
+/** A publication Hub refused to approve: its checks and its files. */
+export interface RefusedLike {
+  findings: readonly FindingLike[];
+  media: readonly MediaLike[];
+}
+
 export interface MediaLike {
   role: string;
   position: number;
@@ -396,6 +408,10 @@ export function findingWords(finding: FindingLike, media: readonly MediaLike[] =
       return `Цена ${dollars(detailNumber(finding, "priceMills"))} вне вилки страницы ${dollars(detailNumber(finding, "minMills"))}–${dollars(detailNumber(finding, "maxMills"))}`;
     case "paid_post_off_on_onlyfans":
       return "Платные посты на OnlyFans пока выключены: цену при создании поста ещё не проверили";
+    case "onlyfans_publishing_off": {
+      const lock = typeof finding.detail.lock === "string" ? publicationLockWords(finding.detail.lock) : null;
+      return `Посты на OnlyFans Hub сейчас не ставит${lock === null ? "" : `: ${lock}`}. Включает владелец`;
+    }
     case "volume_high":
       return `${day}: ${posts()}, а обычно ${String(finding.detail.usualPerDay ?? "?").replace(".", ",")} в день`;
     case "daily_limit_exceeded":
@@ -443,9 +459,14 @@ export function findingWords(finding: FindingLike, media: readonly MediaLike[] =
 
 const files = (value: number) => count(value, "файл", "файла", "файлов");
 
-/** Why an album waits or was not sent: the executor's admission and steps. */
+/** What holds a publication or left it unsent: the owner's locks (PUBLICATION_LOCKS), an album's admission and steps. */
 const HOLD_WORDS: Readonly<Record<string, string>> = {
   publishing_off: "публикация выключена",
+  onlyfans_posts_off: "публикация постов на OnlyFans выключена",
+  key_scope_no_posts: "ключу OnlyFans API не разрешены посты",
+  key_scope_no_uploads: "ключу OnlyFans API не разрешена загрузка файлов",
+  post_credits_paused: "лимит кредитов на посты 0 — пауза",
+  post_credits_day_spent: "не хватает дневного лимита кредитов на посты",
   vault_albums_off: "альбомы OnlyFans выключены",
   page_publishing_off: "публикация страницы выключена",
   key_scope_no_vault: "ключ OnlyFans API не пускает в медиатеку",
@@ -482,6 +503,11 @@ export function albumStopWords(code: string | null): string {
 function holdWord(code: string): string | null {
   const head = code.split(":")[0] ?? code;
   return HOLD_WORDS[head] ?? null;
+}
+
+/** What holds a page's or a post's publishing (one of PUBLICATION_LOCKS), in words; null — nothing does. */
+export function publicationLockWords(lock: string | null): string | null {
+  return lock === null ? null : holdWord(lock) ?? "другая причина";
 }
 
 export interface AlbumReasonPart {

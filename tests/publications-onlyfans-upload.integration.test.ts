@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PublicationContentBody } from "@agency_hub_core/contracts";
-import { createModel, createOnlyFansPage, getOfapiCaptureJob, setPageOfapiAccountId } from "@agency_hub_core/db";
+import { createModel, createOnlyFansPage, getPublication, getOfapiCaptureJob, setPageOfapiAccountId } from "@agency_hub_core/db";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { createUserAccount } from "../apps/runtime/src/services/auth.ts";
@@ -34,7 +34,8 @@ import { createTestAppContext } from "./helpers/runtime.ts";
  */
 
 const ACCOUNT = "acct_25000000000000000000000000000000";
-const DAY = 24 * 60 * 60_000;
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
 // A JPEG both Hub's file store and OnlyFansAPI's uploader take.
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 7)]);
 const OTHER_JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2_000, 8)]);
@@ -166,6 +167,21 @@ describe("a new file on an OnlyFans post", () => {
     expect(await statusOf(id)).toMatchObject({ status: "scheduled" });
   });
 
+  it("a post whose time passed is missed before its files go up: they never spend the credits of the next one", async () => {
+    // Enough for one post's file and its create.
+    app.config.publishingOnlyfansDailyCredits = 2;
+    const late = await approved({ publishAt: new Date(Date.now() + 5 * MIN).toISOString() });
+    const pageLabel = (await getPublication(app.db, late))!.pageLabel;
+    const nextFile = (await uploadPublicationFile(app, {
+      body: Readable.from([OTHER_JPEG]), declaredLength: OTHER_JPEG.length, model: { pageLabel }, originalName: "next.jpg", userId: ownerId,
+    })).file.id;
+    const next = await approved({ media: [{ source: "file", fileId: nextFile }], publishAt: new Date(Date.now() + 2 * DAY).toISOString() });
+    await runOnlyfansPublishingTick(app, new Date(Date.now() + 36 * MIN));
+    expect(await uploadsOf(late)).toEqual([]);
+    expect(await statusOf(late)).toMatchObject({ status: "missed", status_reason: "window_passed" });
+    expect(await uploadsOf(next)).toHaveLength(1);
+  });
+
   it("a failed upload sends no post and returns it to a person; approved again, it uploads anew", async () => {
     const id = await approved();
     await runOnlyfansPublishingTick(app);
@@ -205,7 +221,7 @@ describe("a new file on an OnlyFans post", () => {
     expect(posts[0]).toMatchObject({ mediaFiles: ["ofapi_media_first1"] });
     expect(await statusOf(first)).toMatchObject({ status: "scheduled" });
     expect(await uploadsOf(second)).toEqual([]);
-    expect(await statusOf(second)).toMatchObject({ status: "approved" });
+    expect(await statusOf(second)).toMatchObject({ status: "approved", status_reason: "held: post_credits_day_spent" });
   });
 
   it("a post without new files does not take the credit kept for the create of a post whose files are going up", async () => {

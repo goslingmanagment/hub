@@ -9,6 +9,7 @@ import {
   commandNoteWords,
   deleteResultWords,
   findingWords,
+  publicationLockWords,
   routeSchemas,
   statusReasonWords,
   withdrawResultWords,
@@ -30,7 +31,6 @@ import {
 
 import { auditCtx, pageScopeFor } from "../../api/request-auth.ts";
 import { albumAccountFor, doorPerson, type PersonDoorOperation } from "../../services/person-door.ts";
-import { loadEffectiveConfig } from "../../services/effective-config.ts";
 import { recordAudit } from "../../services/auth.ts";
 import { resolvePublishingStoppedIncident } from "../../services/notification-incidents.ts";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../services/errors.ts";
@@ -49,9 +49,11 @@ import {
   resolveUnknownPublication,
   updatePublicationDraft,
   updatePublicationSettings,
+  type PublicationLiveChecks,
   type PublicationWithdrawer,
 } from "../../services/publications.ts";
 import { listPublicationPageMediaWire } from "../../services/publication-media.ts";
+import { readOnlyfansSending } from "../../services/publications-onlyfans-hold.ts";
 import { vaultLinkMaxBytes } from "../../services/publications-onlyfans-vault.ts";
 import { quoteVaultAlbum, withOnlyfansAlbumRuns } from "../../services/publications-onlyfans-vault-quote.ts";
 import { listFanslyQueueWire } from "../../services/publications-fansly-checks.ts";
@@ -171,6 +173,12 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     if (!publication || !scope.has(publication.pageId)) throw new NotFoundError("Publication not found");
   }
 
+  /** The live settings every check of a draft reads. */
+  async function liveChecks(): Promise<PublicationLiveChecks> {
+    const [linkMaxBytes, onlyfansSending] = await Promise.all([vaultLinkMaxBytes(appContext), readOnlyfansSending(appContext)]);
+    return { vaultLinkMaxBytes: linkMaxBytes, onlyfansSending };
+  }
+
   /** The person's publication pages; with `modelSlug`, that model's alone (ContentOps' screens are a model's). */
   async function scopedPages(person: Person, modelSlug?: string) {
     const scope = scopeOf(person);
@@ -213,8 +221,8 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     },
 
     async settingsList(person: Person, modelSlug?: string) {
-      const effective = await loadEffectiveConfig(db, appContext.config);
-      return { globalEnabled: effective.publishingEnabled === true, pages: await listPublicationSettings(db, await scopedPages(person, modelSlug)) };
+      const sending = await readOnlyfansSending(appContext);
+      return { globalEnabled: sending.publishingEnabled, pages: await listPublicationSettings(db, await scopedPages(person, modelSlug), sending) };
     },
 
     async settingsUpdate(person: Person, pageLabel: string, body: Parameters<typeof updatePublicationSettings>[1]["body"]) {
@@ -267,12 +275,12 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     async approve(person: Person, items: Array<{ id: number; version: number }>) {
       // Every item in the person's pages, or none is approved.
       for (const item of items) await requireInScope(person, item.id);
-      return { results: await approvePublications(db, { items, userId: person.user.id, vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext) }) };
+      return { results: await approvePublications(db, { items, userId: person.user.id, ...await liveChecks() }) };
     },
 
     async get(person: Person, id: number) {
       await requireInScope(person, id);
-      const [detail] = await withOnlyfansAlbumRuns(appContext, [await getPublicationDetail(db, id, { vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext) })]);
+      const [detail] = await withOnlyfansAlbumRuns(appContext, [await getPublicationDetail(db, id, await liveChecks())]);
       return detail!;
     },
 
@@ -332,7 +340,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     const { pageLabel, ...body } = request.body;
     const page = await pageByLabel(pageLabel);
     return createPublicationDraft(db, {
-      pageId: page.id, body, author: { kind: "human", userId: principal.user.id }, idempotencyKey: null, vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext),
+      pageId: page.id, body, author: { kind: "human", userId: principal.user.id }, idempotencyKey: null, ...await liveChecks(),
     });
   });
 
@@ -364,7 +372,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     const principal = await requirePrincipal(request);
     const { version, ...body } = request.body;
     return updatePublicationDraft(db, {
-      id: request.params.id, version, body, actor: { kind: "human", userId: principal.user.id }, vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext),
+      id: request.params.id, version, body, actor: { kind: "human", userId: principal.user.id }, ...await liveChecks(),
     });
   });
 
@@ -433,7 +441,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     screen.targets(await as(request, "personPublicationTargets"), request.body.pageLabel));
   server.post("/api/v1/person/publications/approve", { schema: routeSchemas.personPublicationApprove }, async (request) => {
     const answer = await screen.approve(await as(request, "personPublicationApprove"), request.body.items);
-    return { results: answer.results.map((result) => ({ ...result, words: result.outcome === "refused" ? approveRefusalWords(result.reason) : null })) };
+    return { results: answer.results.map((result) => ({ ...result, words: result.outcome === "refused" ? approveRefusalWords(result.reason, result.publication) : null })) };
   });
   server.post("/api/v1/person/publications/cancel", { schema: routeSchemas.personPublicationCancel }, async (request) =>
     screen.cancel(await as(request, "personPublicationCancel"), request.body.id));
@@ -449,7 +457,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     screen.queueRefresh(await as(request, "personPublicationQueueRefresh"), request.body.pageLabel));
   server.post("/api/v1/person/publications/settings", { schema: routeSchemas.personPublicationSettingsList }, async (request) => {
     const settings = await screen.settingsList(await as(request, "personPublicationSettingsList"), request.body.modelSlug);
-    return { ...settings, pages: settings.pages.map((page) => ({ ...page, autostopReasonWords: autostopReasonWords(page.autostopReason) })) };
+    return { ...settings, pages: settings.pages.map((page) => ({ ...page, autostopReasonWords: autostopReasonWords(page.autostopReason), lockWords: publicationLockWords(page.lock) })) };
   });
   server.post("/api/v1/person/publications/settings/update", { schema: routeSchemas.personPublicationSettingsUpdate }, async (request) =>
     screen.settingsUpdate(await as(request, "personPublicationSettingsUpdate"), request.body.pageLabel, request.body.settings));
@@ -522,7 +530,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
       if (!page) throw staticNotFound();
       const { idempotencyKey, ...body } = request.body;
       const publication = await createPublicationDraft(db, {
-        pageId: page.id, body, author: { kind: "agent", agentKeyId: principal.agentKeyId }, idempotencyKey, vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext),
+        pageId: page.id, body, author: { kind: "agent", agentKeyId: principal.agentKeyId }, idempotencyKey, ...await liveChecks(),
       });
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId,
@@ -1084,7 +1092,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
     const { scope } = await agentScope(request, "agentPublicationGet");
     return settled(scope, async () => {
       try {
-        const [detail] = await withOnlyfansAlbumRuns(appContext, [await getPublicationDetail(db, request.params.id, { allowedPageIds: scope.pages.map((page) => page.id), vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext) })]);
+        const [detail] = await withOnlyfansAlbumRuns(appContext, [await getPublicationDetail(db, request.params.id, { allowedPageIds: scope.pages.map((page) => page.id), ...await liveChecks() })]);
         return detail!;
       } catch (error) {
         if (error instanceof NotFoundError) throw staticNotFound();
@@ -1110,7 +1118,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
       const results = await approvePublications(db, {
         items: request.body.items,
         approver: { kind: "agent", agentKeyId: principal.agentKeyId, ownerUserId: key.createdBy, allowedPageIds: pageIds, vaultAlbumsOnly },
-        vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext),
+        ...await liveChecks(),
       });
       await writeAgentAudit(db, {
         agentKeyId: principal.agentKeyId,
@@ -1135,7 +1143,7 @@ export function registerPublicationRoutes(server: ApiServer, ctx: ApiModuleConte
           actor: { kind: "agent", agentKeyId: principal.agentKeyId },
           onlyAuthorAgentKeyId: principal.agentKeyId,
           allowedPageIds: scope.pages.map((page) => page.id),
-          vaultLinkMaxBytes: await vaultLinkMaxBytes(appContext),
+          ...await liveChecks(),
         });
       } catch (error) {
         if (error instanceof NotFoundError) throw staticNotFound();

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { albumAccountFor } from "../apps/runtime/src/services/person-door.ts";
-import { albumRunWords } from "../packages/contracts/src/publication-words.ts";
+import {
+  albumRunWords,
+  approveRefusalWords,
+  findingWords,
+  publicationLockWords,
+  statusReasonWords,
+} from "../packages/contracts/src/publication-words.ts";
+import { PUBLICATION_LOCKS } from "../packages/shared/src/publications.ts";
 
 // What the person's door carries to ContentOps about an album's uploads: the OnlyFans API account is the owner's.
 
@@ -27,5 +34,18 @@ describe("publications' words", () => {
     expect(albumAccountFor("owner", publication).albumRun.account).toEqual(run.account);
     expect(albumAccountFor("content_manager", publication).albumRun.account).toBeNull();
     expect(albumAccountFor("content_manager", { id: 2, albumRun: null })).toEqual({ id: 2, albumRun: null });
+  });
+
+  it("every lock is named in words wherever it shows: the draft, the refusal, the held post, the missed one", () => {
+    for (const lock of PUBLICATION_LOCKS) {
+      expect(publicationLockWords(lock), lock).not.toBe("другая причина");
+      expect(statusReasonWords(`held: ${lock}`), lock).toBe(`ждёт: ${publicationLockWords(lock)}`);
+      expect(statusReasonWords(`window_passed after held: ${lock}`), lock).toBe(`время отправки прошло, запрос не уходил: ${publicationLockWords(lock)}`);
+    }
+    const finding = { code: "onlyfans_publishing_off", severity: "blocking", mediaKey: null, at: null, publicationId: null, detail: { lock: "onlyfans_posts_off" } };
+    expect(findingWords(finding)).toBe("Посты на OnlyFans Hub сейчас не ставит: публикация постов на OnlyFans выключена. Включает владелец");
+    expect(approveRefusalWords("blocking_findings", { findings: [finding, { ...finding, code: "volume_high", severity: "warning" }], media: [] }))
+      .toBe("посты на OnlyFans Hub сейчас не ставит: публикация постов на OnlyFans выключена. Включает владелец");
+    expect(approveRefusalWords("blocking_findings")).toBe("есть замечания, которые не дают утвердить");
   });
 });

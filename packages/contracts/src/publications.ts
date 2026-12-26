@@ -9,6 +9,7 @@ import {
   PUBLICATION_FINDING_CODES,
   PUBLICATION_FINDING_SEVERITIES,
   PUBLICATION_KINDS,
+  PUBLICATION_LOCKS,
   PUBLICATION_MEDIA_MAX,
   PUBLICATION_PREVIEWS_MAX,
   PUBLICATION_REPLY_LOCKS,
@@ -435,15 +436,24 @@ export const publicationSettingsSchema = z.object({
   dailyLimit: z.number().int().nullable(),
   updatedAt: z.string().nullable(),
 });
-export const publicationSettingsListResponseSchema = z.object({
-  /** The global switch `publishingEnabled`: off stops every page. */
-  globalEnabled: z.boolean(),
-  pages: z.array(publicationSettingsSchema),
+/** A page's settings in the list: with what stops its approved posts now. */
+const publicationSettingsListedSchema = publicationSettingsSchema.extend({
+  /** Why nothing approved of the page goes out now, one of `PUBLICATION_LOCKS`: a switch (the common one, OnlyFans',
+   *  the page's own) or the OnlyFansAPI key's declared scope. Null: approved posts go. */
+  lock: z.enum(PUBLICATION_LOCKS).nullable(),
 });
-/** The settings through the person's door: why Hub stopped a page, in words. */
+export const publicationSettingsListResponseSchema = z.object({
+  /** The global switch `publishingEnabled`: off stops every page. A platform's or a page's own stop is the page's `lock`. */
+  globalEnabled: z.boolean(),
+  pages: z.array(publicationSettingsListedSchema),
+});
+/** The settings through the person's door: why Hub stopped a page and what holds its posts, in words. */
 export const personPublicationSettingsListResponseSchema = z.object({
   globalEnabled: z.boolean(),
-  pages: z.array(publicationSettingsSchema.extend({ autostopReasonWords: z.string().nullable() })),
+  pages: z.array(publicationSettingsListedSchema.extend({
+    autostopReasonWords: z.string().nullable(),
+    lockWords: z.string().nullable(),
+  })),
 });
 export const publicationSettingsUpdateBodySchema = z.strictObject({
   enabled: z.boolean(),

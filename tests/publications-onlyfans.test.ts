@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { PublicationRecord, PublicationUploadRecord } from "@agency_hub_core/db";
+import type { ApprovedOnlyfansPublication, PublicationRecord, PublicationUploadRecord } from "@agency_hub_core/db";
 
 import {
   onlyfansCommandFor,
   onlyfansDispatchPlan,
+  onlyfansMinutePlan,
   onlyfansOutcome,
   onlyfansStillInWindow,
   onlyfansUploadCredits,
@@ -12,6 +13,7 @@ import {
   publicationActionId,
   publicationUploadRequestId,
 } from "../apps/runtime/src/services/publications-onlyfans.ts";
+import { onlyfansPostLock, pagePublishingLock, type OnlyfansSending } from "../apps/runtime/src/services/publications-onlyfans-hold.ts";
 
 // OnlyFans wall posts (plan PR 4b): when a publication goes out and how, what
 // its action's outcome means for it, and that nothing goes out late. The
@@ -133,5 +135,56 @@ describe("new files on OnlyFans (plan PR 4c)", () => {
     expect(onlyfansUploadCredits(20_000_000)).toBe(60);
     expect(publicationUploadRequestId(7, 9, "media", 0)).toBe(publicationUploadRequestId(7, 9, "media", 0));
     expect(publicationUploadRequestId(7, 10, "media", 0)).not.toBe(publicationUploadRequestId(7, 9, "media", 0));
+  });
+});
+
+describe("OnlyFans publications: what holds them", () => {
+  const OPEN: OnlyfansSending = { publishingEnabled: true, onlyfansEnabled: true, keyCapabilities: null };
+  const item = (id: number, publishAt: Date, overrides: Partial<ApprovedOnlyfansPublication> = {}): ApprovedOnlyfansPublication => ({
+    id, pageId: 3, kind: "subscriber_post", publishAt, pageEnabled: true, newFiles: true, statusReason: null, ...overrides,
+  });
+  const plan = (items: ApprovedOnlyfansPublication[], sending: Partial<OnlyfansSending> = {}, creditLimit = 50) => {
+    const made = onlyfansMinutePlan(items, { now: NOW, sending: { ...OPEN, ...sending }, creditLimit });
+    return { missed: made.missed, locked: made.locked.map(({ item: held, lock }) => `${held.id}:${lock}`), live: made.live.map(({ id }) => id) };
+  };
+
+  it("a post past its window is missed before anything is uploaded for it; one inside the window still goes", () => {
+    expect(plan([item(1, at(-DAY)), item(2, at(-31 * MIN)), item(3, at(-29 * MIN)), item(4, at(DAY))])).toEqual({
+      missed: [{ id: 1, reason: "window_passed" }, { id: 2, reason: "window_passed" }], locked: [], live: [3, 4],
+    });
+  });
+
+  it("a closed switch leaves no post approved without a word: the late are missed with it named, the rest held", () => {
+    expect(plan([item(1, at(-DAY)), item(2, at(DAY))], { onlyfansEnabled: false })).toEqual({
+      missed: [{ id: 1, reason: "window_passed after held: onlyfans_posts_off" }], locked: ["2:onlyfans_posts_off"], live: [],
+    });
+    // The note on the row says what held it while its time passed, even once that is lifted.
+    expect(plan([item(1, at(-DAY), { statusReason: "held: onlyfans_posts_off" })]).missed)
+      .toEqual([{ id: 1, reason: "window_passed after held: onlyfans_posts_off" }]);
+  });
+
+  it("a paused page holds its own posts alone; a credit ceiling of 0 holds them all", () => {
+    expect(plan([item(1, at(DAY), { pageEnabled: false }), item(2, at(DAY))])).toEqual({ missed: [], locked: ["1:page_publishing_off"], live: [2] });
+    expect(plan([item(1, at(DAY))], {}, 0).locked).toEqual(["1:post_credits_paused"]);
+  });
+
+  it("the key's declared scope: a post needs commands, its new files uploads; no declaration refuses nothing", () => {
+    const lock = (keyCapabilities: string[] | null, newFiles: boolean) => onlyfansPostLock({ ...OPEN, keyCapabilities }, { newFiles });
+    expect(lock(null, true)).toBeNull();
+    expect(lock(["reads", "webhooks", "links"], false)).toBe("key_scope_no_posts");
+    expect(lock(["reads", "vault"], true)).toBe("key_scope_no_posts");
+    expect(lock(["reads", "commands"], true)).toBe("key_scope_no_uploads");
+    expect(lock(["reads", "commands"], false)).toBeNull();
+    expect(lock(["reads", "commands", "uploads"], true)).toBeNull();
+  });
+
+  it("the settings name what stops each page: OnlyFans' own switch leaves a Fansly page alone", () => {
+    const on = { enabled: true, autostoppedAt: null };
+    const closed = { ...OPEN, onlyfansEnabled: false };
+    expect(pagePublishingLock({ platform: "onlyfans" }, on, closed)).toBe("onlyfans_posts_off");
+    expect(pagePublishingLock({ platform: "fansly" }, on, closed)).toBeNull();
+    expect(pagePublishingLock({ platform: "fansly" }, { enabled: true, autostoppedAt: NOW }, OPEN)).toBe("page_publishing_off");
+    expect(pagePublishingLock({ platform: "fansly" }, on, { ...OPEN, publishingEnabled: false })).toBe("publishing_off");
+    expect(pagePublishingLock({ platform: "onlyfans" }, on, OPEN)).toBeNull();
   });
 });
