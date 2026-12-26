@@ -182,7 +182,7 @@ export class RowsBench {
    * The stored rows before any change, and `heard`: the tables a change of which may move one. They are whatever leads to a
    * kind of the bench, and whatever `name` asked when it computed every row of the database at rest. After a change of none
    * of them the projector has a mark and nobody to take it to, no moment has come, and a fresh computation asks the same
-   * questions and is told the same. Null: any table may.
+   * questions and is told the same. Null: any table may, for that cannot be told, or somebody else hears of the marks.
    */
   private async atRest(name: WbKindName): Promise<{ stored: ReadonlyMap<string, string>; heard: ReadonlySet<string> | null }> {
     const db = this.changed!;
@@ -194,7 +194,7 @@ export class RowsBench {
     if (left!.some) throw new Error(`The projector has more to do at rest, before any change of ${name}`);
     return {
       stored: await storedHashes(db.client, name),
-      heard: read === null ? null : new Set([...read, ...this.kinds.flatMap((kind) => kind.inputs.flatMap((input) => input.table ?? input.timed ?? []))]),
+      heard: read === null || Object.keys(this.work).length > 0 ? null : new Set([...read, ...this.kinds.flatMap((kind) => kind.inputs.flatMap((input) => input.table ?? input.timed ?? []))]),
     };
   }
 
@@ -204,8 +204,10 @@ export class RowsBench {
   ): Promise<"missed" | "broken" | "moved" | "still"> {
     const db = this.changed!;
     const { now } = this;
+    // A lane with no kind on the bench would only throw its marks away.
+    const lanes = LANES.filter((lane) => this.kinds.some((kind) => kind.lane === lane) || (lane === "work" && Object.keys(this.work).length > 0));
     const step = async () => {
-      for (const lane of LANES) if (this.kinds.some((kind) => kind.lane === lane)) await toRest(lane, this.stepsOf(lane, db.pool));
+      for (const lane of lanes) await toRest(lane, this.stepsOf(lane, db.pool));
     };
     try {
       const done = await db.begin(written, ...(back === null ? [] : [back.kept]), text);
