@@ -5,9 +5,8 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 // Everything the image carries that is made from the sources (`pnpm build:artifacts`): the server's bundles, the console with
-// the hub CLI among its files, and Workboard. No build reads what another writes, so the three go at once: one after another
-// they took 36-40 s of the CI's image build, and a deploy waits for them too. What a build says is printed whole when it ends,
-// under its name; the first that fails stops the others and fails the command, its words printed last.
+// the hub CLI among its files, and Workboard. No build reads what another writes, so the three go at once. What a build says is
+// printed whole when it ends, under its name; the first that fails stops the others and fails the command, its words last.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const node = (cwd, ...args) => ({ cwd: path.join(root, cwd), args });
@@ -43,7 +42,7 @@ function stopAll() {
   for (const child of running) child.kill("SIGTERM");
 }
 
-// A deploy that gives up kills this command alone: its builds go with it.
+// Stopped from outside, it takes its builds with it.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.once(signal, () => {
     stopAll();

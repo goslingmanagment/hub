@@ -34,7 +34,10 @@ RUN --mount=type=cache,id=agency-hub-corepack-target-${TARGETARCH},target=/corep
     && pnpm install --prod --frozen-lockfile --filter @agency_hub_core/runtime... \
     && pnpm rebuild --pending --filter @agency_hub_core/runtime...
 
-FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS build
+# The two `-deps` stages change only with the dependencies: they are what CI keeps
+# in its layer cache (.github/workflows/ci.yml, "Image layer cache"). Whatever
+# comes from the sources starts in the stage after each.
+FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS build-deps
 
 ENV PNPM_HOME=/pnpm
 ENV COREPACK_HOME=/corepack
@@ -66,6 +69,10 @@ RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepac
     && pnpm install --frozen-lockfile \
     && pnpm rebuild --pending
 
+FROM build-deps AS build
+
+ARG BUILDARCH
+
 COPY tsconfig.base.json tsconfig.json tsconfig.web.json vitest.config.ts ./
 COPY apps ./apps
 COPY packages ./packages
@@ -77,7 +84,7 @@ ARG CI_TYPECHECK_ALREADY_PASSED=false
 RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
     bash scripts/build-container.sh
 
-FROM ${NODE_BASE_IMAGE} AS runtime
+FROM ${NODE_BASE_IMAGE} AS runtime-deps
 
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -99,6 +106,9 @@ COPY --from=prod-deps /app/packages/fansly/node_modules ./packages/fansly/node_m
 COPY --from=prod-deps /app/packages/shared/node_modules ./packages/shared/node_modules
 RUN node apps/runtime/node_modules/playwright/cli.js install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* /tmp/*
+
+FROM runtime-deps AS runtime
+
 COPY scripts/smoke-playwright-runtime.mjs ./scripts/smoke-playwright-runtime.mjs
 COPY --from=build /app/apps/dashboard/dist ./apps/dashboard/dist
 COPY --from=build /app/apps/workboard/dist ./apps/workboard/dist

@@ -1,16 +1,14 @@
-import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 
+import { checkContracts } from "./check-contracts.mjs";
 import { wbRuleHashes } from "./wb-rule-hashes.mjs";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(rootDir, "..");
-const execFileAsync = promisify(execFile);
 
 const workspaceAliases = {
   "@agency_hub_core/contracts": path.join(workspaceRoot, "packages/contracts/src/index.ts"),
@@ -77,36 +75,6 @@ async function buildPackage(packageDir, entryPoints, options = {}) {
   });
 }
 
-async function verifyContractsFresh() {
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [
-      "--import",
-      "tsx/esm",
-      path.join(workspaceRoot, "packages/contracts/src/generate.ts"),
-      "--check",
-    ], {
-      cwd: workspaceRoot,
-    });
-
-    if (stdout.trim()) {
-      process.stdout.write(stdout);
-    }
-    if (stderr.trim()) {
-      process.stderr.write(stderr);
-    }
-  } catch (error) {
-    if (error && typeof error === "object") {
-      if ("stdout" in error && typeof error.stdout === "string" && error.stdout.trim()) {
-        process.stdout.write(error.stdout);
-      }
-      if ("stderr" in error && typeof error.stderr === "string" && error.stderr.trim()) {
-        process.stderr.write(error.stderr);
-      }
-    }
-    throw error;
-  }
-}
-
 async function buildBundles() {
   await Promise.all([
     cleanDist("apps/runtime/dist"),
@@ -149,4 +117,4 @@ async function buildBundles() {
 
 // Side by side: the check boots the API from the sources and reads no bundle.
 // Stale contracts fail the command, whatever was bundled meanwhile.
-await Promise.all([verifyContractsFresh(), buildBundles()]);
+await Promise.all([checkContracts(), buildBundles()]);
