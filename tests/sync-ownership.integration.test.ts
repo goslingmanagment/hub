@@ -31,7 +31,6 @@ import {
 // release, an OS proof (pid gone, pid reused, container restarted), or a
 // Docker-level confirmation — and then not before 1.2 × S. A lost session
 // alone is never a confirmation, and a resumed old owner cannot send.
-
 //
 // The tests of a block go side by side, each on a database and with processes
 // of its own: nearly all of their time is waiting by the wall clock (a process
@@ -163,6 +162,9 @@ describe.concurrent("two sync processes on one page", () => {
     expect(await owner(stand, pageId)).toMatchObject({ generation: 1n, pid: a.pid });
     await firstSendOfGeneration(stand, pageId, 1);
 
+    // Now and then this hits a request of A between its admission and its send:
+    // it may still leave by the end of its window (`SYNC_SEND_WINDOW_MS`), so
+    // B's first send waits that out too and the test takes 27 s, not 15 s.
     a.process.kill("SIGKILL");
     expect(await a.exited).toEqual({ code: null, signal: "SIGKILL" });
     await waitFor(async () => ((await owner(stand, pageId)).pid === b.pid ? true : null), 20_000, "process B takes the page over");
