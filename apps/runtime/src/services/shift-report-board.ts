@@ -1072,7 +1072,8 @@ export async function readShiftReportChecks(
  * `agentShiftReportCheckAnswer`: Gengar's answer to one candidate — «замечаний нет» (no proposal) or proposals, each a
  * sale of the candidate and a legal word. Never a confirmation. Verifies inside the same transaction that the calling
  * key's linked agent person matches the candidate's stored `expected_reviewer_person_id`. After the report is counted
- * late notes stay on the report. Only a proposed ownership change asks the person to act.
+ * late notes stay on the report. Only a proposed ownership change asks the person to act — once: a card the person
+ * declined on this report is not written again after a new hand-in, unless whose the sale is changed since.
  */
 export async function answerShiftReportCheck(
   app: BoardApp,
@@ -1138,7 +1139,7 @@ export async function answerShiftReportCheck(
       }
     }
     // Validate every proposal before writing any.
-    const planned = input.body.proposals.map((proposal) => {
+    const asked = input.body.proposals.map((proposal) => {
       const line = lineOf.get(proposal.transactionId);
       if (line === undefined) throw new BadRequestError("A proposal names a sale of the candidate", { reason: "not_in_candidate" });
       if (proposal.kind === "note") {
@@ -1155,17 +1156,24 @@ export async function answerShiftReportCheck(
         if (line.group !== "mine") throw new BadRequestError("Only one's own sale is given away", { reason: "word_not_allowed" });
       }
       return { line, kind: "owner_change" as const, toWord: to.word as ProposalWord, toUserId: to.word === "share" || to.word === "give" ? userId : null, note: null, proposal };
+    }).map((one) => {
+      const fromWord: ProposalWord = one.line.statement ?? "rule";
+      const fromUserId = one.line.statement === "share" ? one.line.shareWithUserId : one.line.statement === "give" ? one.line.toUserId ?? null : null;
+      return { ...one, fromWord, fromUserId };
     });
+    // The person's «Не согласен» holds for the report: the same card on the next candidate would clear their signature again.
+    const declined = (await listHandinProposals(db, locked.id)).filter((one) => one.kind === "owner_change" && one.state === "declined");
+    const planned = asked.filter((one) => one.kind === "note" || !declined.some((card) =>
+      card.transactionId === one.line.transactionId && card.toWord === one.toWord && card.toUserId === one.toUserId
+      && card.fromWord === one.fromWord && card.fromUserId === one.fromUserId));
     const late = lockedCandidate.confirmedAt !== null || phaseOf(locked) === "counted";
     if (!(await setCandidateGengarAnswer(db, { candidateId: lockedCandidate.id, clean: planned.length === 0, at: now }))) {
       throw new ConflictError("This candidate is already answered", { reason: "answered" });
     }
     for (const one of planned) {
-      const fromWord: ProposalWord = one.line.statement ?? "rule";
-      const fromUserId = one.line.statement === "share" ? one.line.shareWithUserId : one.line.statement === "give" ? one.line.toUserId ?? null : null;
       await insertHandinProposal(db, {
         candidateId: lockedCandidate.id, handinId: locked.id, transactionId: one.line.transactionId!, kind: one.kind,
-        fromWord: one.kind === "owner_change" ? fromWord : null, fromUserId: one.kind === "owner_change" ? fromUserId : null,
+        fromWord: one.kind === "owner_change" ? one.fromWord : null, fromUserId: one.kind === "owner_change" ? one.fromUserId : null,
         toWord: one.toWord, toUserId: one.toUserId, note: one.note,
         deltaMills: proposalDelta(one.line, { kind: one.kind, toWord: one.toWord, toUserId: one.toUserId, note: one.note }),
         why: one.proposal.why.trim(), messageRefs: one.proposal.messageRefs, state: late ? "late" : "proposed", afterCounted: late,

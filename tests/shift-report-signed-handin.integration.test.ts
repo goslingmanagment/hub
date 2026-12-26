@@ -276,6 +276,33 @@ describe("«Сдать смену» as the person's signature", () => {
     expect(events.filter((one) => one.event === "shift_report.signature_declined").map((one) => one.changes.why)).toEqual(["proposals"]);
   });
 
+  it("does not repeat a card the person declined: handed in again, the signed report counts by itself", async (context) => {
+    if (!testDb) return context.skip();
+    const own = await sale(27.3 * 60);
+    const shift = await shiftRow("anna", 27.5, 27);
+    const card = { transactionId: own, kind: "owner_change", to: { word: "pot" }, why: "Фан написал, что это за пост." };
+    const cards = async () => (await q("select state from shift_handin_proposals where transaction_id = $1 order by id", [own])).rows.map((row) => row.state);
+    const first = await handIn("anna", shift, (await board("anna", shift)).totals);
+    const asked = await asReviewer("POST", `/api/v1/agent/shift-reports/checks/${first.candidate!.id}`, { proposals: [card] });
+    expect(asked.statusCode, asked.body).toBe(200);
+    const proposal = Number((await q("select id from shift_handin_proposals where transaction_id = $1", [own])).rows[0].id);
+    const declined = await asSession("anna", "POST", `/api/v1/shift-reports/${shift}/proposals/${proposal}/answer`, { answer: "decline", note: "это мой фан" });
+    expect(declined.statusCode, declined.body).toBe(200);
+    const reopened = await asSession("anna", "POST", `/api/v1/shift-reports/${shift}/reopen`);
+    expect(reopened.statusCode, reopened.body).toBe(200);
+    const second = await handIn("anna", shift, (await board("anna", shift)).totals);
+    expect(second.candidate!.id).not.toBe(first.candidate!.id);
+    expect(second.candidate).toMatchObject({ signed: true });
+    // The same card on the new candidate: nothing is written, the answer is «замечаний нет».
+    const again = await asReviewer("POST", `/api/v1/agent/shift-reports/checks/${second.candidate!.id}`, { proposals: [card] });
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json()).toMatchObject({ recorded: 0 });
+    expect(await cards()).toEqual(["declined"]);
+    await runShiftReportBoardPass(app, new Date(Date.now() + 60_000));
+    expect((await board("anna", shift)).phase).toBe("counted");
+    expect((await stored(shift)).version).toMatchObject({ version: 1, total_mills: String(NET) });
+  });
+
   it("leaves a signed hand-in that a colleague's answer changes in «Подтвердите», its signature cleared", async (context) => {
     if (!testDb) return context.skip();
     const taken = await sale(13 * 60);
