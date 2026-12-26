@@ -45,6 +45,9 @@ export async function trackedTables(pool: Pool): Promise<TrackedTable[]> {
   return [...tables.values()];
 }
 
+/** Every third of them, say, from the second: each is in one part of the three and no other. */
+export const partOf = <One>(all: readonly One[], { at, of }: { at: number; of: number }): One[] => all.filter((_, index) => index % of === at);
+
 /** One change of one row. */
 export interface Change {
   /** As the report names it. */

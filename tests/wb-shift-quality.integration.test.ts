@@ -11,7 +11,7 @@ import { workKind } from "../apps/runtime/src/workboard/kinds/work.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WorkFixture } from "./helpers/workboard-work.ts";
 
@@ -21,8 +21,6 @@ import { WorkFixture } from "./helpers/workboard-work.ts";
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const MINUTE = 60_000;
-/** Every column of every table the fixture has a row in, one by one. */
-const TOUCH_TIMEOUT_MS = 420_000;
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;

@@ -11,7 +11,7 @@ import { withProjectorRead, type WbRead } from "../../apps/runtime/src/workboard
 import { WB_KINDS } from "../../apps/runtime/src/workboard/registry.ts";
 import { loadWireRows } from "../../apps/runtime/src/workboard/rows-read.ts";
 import { ChangedDatabase, readCatalog } from "./workboard-answers.ts";
-import { changesOf, dryRun, putBack, trackedTables, type Change } from "./workboard-changes.ts";
+import { changesOf, dryRun, partOf, putBack, trackedTables, type Change } from "./workboard-changes.ts";
 
 /**
  * The bench of Workboard's rows on a real database. A kind is right when
@@ -120,7 +120,7 @@ export class RowsBench {
     return loadWireRows(createDb(this.pool as unknown as Client), viewer, kinds.map((kind) => ({ kind })));
   }
 
-  /** `part` — every third table, say, from the second: the rest are touched meanwhile on another database of the same fixture. */
+  /** `part` — some of the tracked tables: the others are changed on another database of the same fixture (workboard-touch-parts.ts). */
   async touch(name: WbKindName, options: { only?: readonly string[]; part?: { at: number; of: number } } = {}): Promise<TouchReport> {
     const kind = this.kind(name);
     await this.settle();
@@ -129,7 +129,7 @@ export class RowsBench {
     const inputs = tablesOf(this.kinds, kind);
     const byTimer = new Set(kind.inputs.flatMap((input) => input.timed ?? []));
     const { only, part = { at: 0, of: 1 } } = options;
-    const tables = (await trackedTables(this.pool)).filter((table, index) => (only?.includes(table.name) ?? true) && index % part.of === part.at);
+    const tables = partOf(await trackedTables(this.pool), part).filter((table) => only?.includes(table.name) ?? true);
     const report: TouchReport = {
       missed: [], refused: [], idle: [], broken: [],
       unseeded: tables.filter((table) => inputs.has(table.name) && table.rows.length === 0).map((table) => table.name),

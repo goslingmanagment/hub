@@ -10,6 +10,7 @@ import type { WaitingLogin, WaitingTeams } from "./workboard-waiting.ts";
 // ones that say the most come first. Invented people and round amounts only.
 
 const HOUR = 3_600_000;
+export const PULSE_NOW = new Date("2026-12-14T09:30:30Z");
 export type PulsePageName = "mia-1" | "mia-2" | "mia-of";
 export type PulseFanName = "alex" | "ben" | "cole" | "dan" | "eve" | "winner" | "sister" | "gone" | "olga" | "oz";
 interface Said { text: string; by?: WaitingLogin; type?: number; tip?: boolean; ref?: string }

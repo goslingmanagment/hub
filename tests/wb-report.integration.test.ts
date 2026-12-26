@@ -22,15 +22,14 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports-fixture.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
-import { RowsBench, wirePaths, type TouchReport } from "./helpers/workboard-rows.ts";
+import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of reports: a shift's report as Hub's own read makes it, for the person, a colleague of its page, whoever leads
-// them and the owner; made anew by every change and at every moment that changes it, and by nothing else.
+// them and the owner; made anew by every change and at every moment that changes it, and by nothing else. That they learn
+// of every change: wb-report-touch-1-of-3 and the others (helpers/workboard-touch-parts.ts).
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every tracked column of half a hundred tables is changed, one at a time: minutes, not seconds. */
-const TOUCH_TIMEOUT_MS = 420_000;
 const PASSWORD = "a password of the tests";
 const DAY_MS = 86_400_000;
 
@@ -60,11 +59,6 @@ async function reportFor(principal: HumanAuthPrincipal, shiftId: number) {
 }
 const reportOf = async (login: Login, shiftId: number) => reportFor(await reader(login), shiftId);
 const boardRows = (report: Awaited<ReturnType<typeof reportOf>>) => (report?.board?.columns ?? []).flatMap((column) => [...column.rows, ...column.before.rows]);
-
-const joined = (reports: readonly TouchReport[]) => {
-  const all = (list: keyof TouchReport) => reports.flatMap((one) => one[list]).sort();
-  return { missed: all("missed"), unseeded: all("unseeded"), unlisted: all("unlisted"), idle: all("idle"), broken: all("broken") };
-};
 
 /** What a reader has of the reports and of their cards, by the names of its parts: what lies in them is compared with the report a press is answered with. */
 const partsOf = async (login: Login, kind: "report" | "reportCard") => [...new Set(wirePaths(await rowsOf(login, kind)).map((path) => path.split(".").slice(0, 2).join(".").replaceAll("[]", "")))].sort();
@@ -183,33 +177,6 @@ describe("the rows of reports", () => {
       }
     }
   }, 4 * INTEGRATION_TEST_TIMEOUT_MS);
-
-  it("learn of every change", async (context) => {
-    if (!testDb) return context.skip();
-    // A report asks a hundred questions a change: the tables are shared out among three databases of the same fixture.
-    const twins = (await Promise.all([1, 2].map(() => startIntegrationTestDatabase()))).filter((one) => one !== null);
-    try {
-      const benches = [bench, ...await Promise.all(twins.map(async (twin) => {
-        await seedReports(createTestAppContext(twin), twin.pool);
-        return benchOf(twin);
-      }))];
-      const parts = await Promise.all(benches.map((one, at) => one.touch("report", { part: { at, of: benches.length } })));
-      expect(joined(parts)).toMatchObject({
-        missed: [], unseeded: [], unlisted: [],
-        idle: [
-          // Read with a reversal's other facts; nothing of an order is in a report.
-          "custom_order_payments", "custom_orders",
-          // The database lets none of them be changed or taken out; the last example adds to them.
-          "pot_distribution_parts", "pot_distributions", "reversal_deductions", "shift_handin_versions",
-        ],
-        // The archive's list of media is a list, always.
-        broken: ["message_archive.media_metadata"],
-      });
-    } finally {
-      await Promise.all(twins.map((twin) => twin.stop()));
-    }
-    expect(await bench.failed()).toEqual([]);
-  }, TOUCH_TIMEOUT_MS);
 
   it("answer the addresses, which tell what is not there from what is not this reader's", async (context) => {
     if (!testDb) return context.skip();

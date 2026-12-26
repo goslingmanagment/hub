@@ -10,7 +10,7 @@ import type { Pool, PoolClient, QueryResult } from "pg";
  *
  * Nothing here decides whether a row is right. It only spares what was found out already:
  *
- * - a question that names no table written since is answered as it was before the change (`sourcesOf` says what one names,
+ * - a question that names no table written since is answered as it was before the change (`named` says what one names,
  *   Postgres says what was written);
  * - a computation is a function of its answers (kind.ts: pure but for its reads, and `now` is given). When every question
  *   it asked, asked again, says the same, its result is the same (`recall`).
@@ -18,7 +18,7 @@ import type { Pool, PoolClient, QueryResult } from "pg";
 
 /** The projector's own tables: nothing but its step, and the marks of a change, writes them. */
 const OWN = /^wb_(?:rows|state|kinds|dirty|audit|hourly_bursts|tracked)$/;
-const QUESTION = /^(?:select|with)\b/i;
+const QUESTION = /^\s*(?:select|with)\b/i;
 const WRITES = /\b(?:insert\s+into|update|delete\s+from)\b/i;
 const NOTHING: QueryResult = { rows: [], fields: [], rowCount: 0, command: "", oid: 0 };
 /** Results of one computation kept: the one at rest, and the last of those after a change. */
@@ -49,7 +49,12 @@ export async function readCatalog(client: Pick<PoolClient, "query">): Promise<Ca
   return { tables: tables.filter((table) => !OWN.test(table.name)), texts };
 }
 
-interface Question { text: string; key: string; config: object; values: unknown[] | undefined; sources: Sources }
+/**
+ * What a statement's text says by itself: found out once, for some are sent ten thousand times and are pages long. Under
+ * its `name` the server keeps one plan of it: most of what a question costs on a table of ten rows is its planning.
+ */
+interface Text { name: string; id: number; reads: boolean; sources: Sources; shelf: Shelf | null; turn: number }
+interface Question { text: Text; key: string; config: object; values: unknown[] | undefined }
 /** A computation as it went: what it asked, in its order, what it was told, and what it came to. */
 interface Recalled { asked: { question: Question; answer: QueryResult }[]; result: unknown }
 type Shelf = Map<string, QueryResult>;
@@ -68,7 +73,9 @@ export class ChangedDatabase {
   private readonly waiting: string[] = [];
   /** The answers of each question that were not the one at rest, the last ones. */
   private readonly lately = new Map<string, QueryResult[]>();
-  private readonly sources = new Map<string, Sources>();
+  private readonly texts = new Map<string, Text>();
+  /** Goes on with every table written: a text looks for its shelf anew. */
+  private turn = 0;
   private readonly recalled = new Map<string, Recalled[]>();
   private recording: Recalled["asked"] | null = null;
 
@@ -84,6 +91,7 @@ export class ChangedDatabase {
   async begin(written: ReadonlySet<string>, ...change: string[]): Promise<QueryResult[]> {
     this.waiting.length = 0;
     this.written = written;
+    this.turn += 1;
     this.ownWritten.clear();
     if (written.size > 0) this.ownWritten.add("wb_dirty");
     return (await this.change("rollback", "begin", ...change)).slice(2);
@@ -97,10 +105,11 @@ export class ChangedDatabase {
     return ([] as QueryResult[]).concat(done).slice(-statements.length);
   }
 
-  /** Every table some question asked so far reads. */
+  /** Every table some question asked so far reads; null — it cannot be told. */
   read(): Sources {
     const found = new Set<string>();
-    for (const sources of this.sources.values()) {
+    for (const { reads, sources } of this.texts.values()) {
+      if (!reads) continue;
       if (sources === null) return null;
       for (const table of sources) found.add(table);
     }
@@ -125,32 +134,30 @@ export class ChangedDatabase {
 
   /** Stops at the first answer that differs: whatever was asked by then the computation will ask too. */
   private async asBefore({ asked }: Recalled): Promise<boolean> {
-    for (const { question, answer } of asked) if (await this.answer(question) !== answer) return false;
+    for (const { question, answer } of asked) if ((this.known(question) ?? await this.answer(question)) !== answer) return false;
     return true;
   }
 
   private async heard(config: string | { text: string }, values?: unknown[]): Promise<QueryResult> {
-    const text = (typeof config === "string" ? config : config.text).trim();
-    if (QUESTION.test(text) && !WRITES.test(text)) {
-      const typed = typeof config === "string" ? { text } : config as { text: string; rowMode?: string; types?: unknown };
-      const question: Question = {
-        text, values, config: typed, sources: this.sourcesOf(text),
-        key: `${"rowMode" in typed ? typed.rowMode : ""} ${"types" in typed} ${text} ${JSON.stringify(values ?? [])}`,
-      };
-      const recording = this.recording;
+    const given = typeof config === "string" ? { text: config } : config as { text: string; rowMode?: string; types?: unknown };
+    const text = this.textOf(given.text);
+    if (text.reads) {
+      const question: Question = { text, values, config: given, key: `${text.id} ${given.rowMode ?? ""} ${given.types !== undefined} ${JSON.stringify(values ?? [])}` };
+      const { recording } = this;
       const at = recording?.push({ question, answer: NOTHING });
-      const answer = await this.answer(question);
+      const answer = this.known(question) ?? await this.answer(question);
       if (at !== undefined) recording![at - 1]!.answer = answer;
       // A copy: whoever asked may sort what it got.
       return { ...answer, rows: copied(answer.rows) };
     }
-    const put = this.control(text.toLowerCase());
+    const put = this.control(given.text.trim().toLowerCase());
     if (put !== null) return put;
-    if (this.recording !== null) throw new Error(`A computation writes: ${text.slice(0, 200)}`);
+    if (this.recording !== null) throw new Error(`A computation writes: ${given.text.slice(0, 200)}`);
     this.own.clear();
-    for (const table of this.sourcesOf(text) ?? []) if (OWN.test(table)) this.ownWritten.add(table);
+    for (const table of text.sources ?? this.catalog.texts.keys()) if (OWN.test(table)) this.ownWritten.add(table);
+    this.turn += 1;
     await this.flush();
-    return this.send({ ...(typeof config === "string" ? { text } : config), name: nameOf(text) }, values);
+    return this.send({ ...given, name: text.name }, values);
   }
 
   /** The transactions of the projector, as savepoints. Null — a statement that writes. */
@@ -183,16 +190,20 @@ export class ChangedDatabase {
     return (this.to as unknown as { query: (config: object, values?: unknown[]) => Promise<QueryResult> }).query(config, values);
   }
 
-  /** The database's answer now. Two that are equal are one object. */
+  /** The database's answer now, if it was asked already. */
+  private known({ text, key }: Question): QueryResult | undefined {
+    if (text.turn !== this.turn) [text.shelf, text.turn] = [this.shelfOf(text.sources), this.turn];
+    return text.shelf!.get(key);
+  }
+
+  /** The database's answer now, asked. Two that are equal are one object. */
   private async answer(question: Question): Promise<QueryResult> {
-    const shelf = this.shelfOf(question.sources);
-    const known = shelf.get(question.key);
-    if (known !== undefined) return known;
+    const { text, key, config, values } = question;
     await this.flush();
-    const asked = await this.send({ ...question.config, name: nameOf(question.text) }, question.values);
-    const before = this.atRest.get(question.key);
-    const answer = before !== undefined && isDeepStrictEqual(before.rows, asked.rows) ? before : this.same(question.key, asked);
-    shelf.set(question.key, answer);
+    const asked = await this.send({ ...config, name: text.name }, values);
+    const before = this.atRest.get(key);
+    const answer = before !== undefined && isDeepStrictEqual(before.rows, asked.rows) ? before : this.same(key, asked);
+    this.shelfOf(text.sources).set(key, answer);
     return answer;
   }
 
@@ -214,13 +225,16 @@ export class ChangedDatabase {
     return shelf;
   }
 
-  private sourcesOf(text: string): Sources {
-    let sources = this.sources.get(text);
-    if (sources === undefined) {
-      sources = this.named(text, new Set());
-      this.sources.set(text, sources);
+  private textOf(text: string): Text {
+    let known = this.texts.get(text);
+    if (known === undefined) {
+      known = {
+        id: this.texts.size, name: createHash("sha1").update(text).digest("hex"), reads: QUESTION.test(text) && !WRITES.test(text),
+        sources: this.named(text, new Set()), shelf: null, turn: -1,
+      };
+      this.texts.set(text, known);
     }
-    return sources;
+    return known;
   }
 
   /** Every word of a text that is a table's name, and those of the views and functions it names. */
@@ -241,17 +255,6 @@ export class ChangedDatabase {
     }
     return found;
   }
-}
-
-/** One plan for each text (`plan_cache_mode`): most of what a question costs on a table of ten rows is its planning. */
-const names = new Map<string, string>();
-function nameOf(text: string): string {
-  let name = names.get(text);
-  if (name === undefined) {
-    name = createHash("sha1").update(text).digest("hex");
-    names.set(text, name);
-  }
-  return name;
 }
 
 /** What the driver makes of an answer: plain objects, lists, dates, bytes. */

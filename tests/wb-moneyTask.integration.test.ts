@@ -10,15 +10,13 @@ import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { reviseSales, SALES_NOW, seedSales, type SalesFixture } from "./helpers/sales-fixture.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench } from "./helpers/workboard-rows.ts";
 
 // The rows of what the owner decides about money, and the four lists made of them.
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every tracked column of the fixture is changed, one at a time: minutes, not seconds. */
-const TOUCH_TIMEOUT_MS = 240_000;
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
