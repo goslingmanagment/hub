@@ -26,7 +26,7 @@ import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 // The rows of reports: a shift's report as Hub's own read makes it, for the person, a colleague of its page, whoever leads
 // them and the owner; made anew by every change and at every moment that changes it, and by nothing else. That they learn
-// of every change: wb-report-touch-1-of-3 and the others (helpers/workboard-touch-parts.ts).
+// of every change: wb-report-touch-1-of-4 and the others (helpers/workboard-touch-parts.ts).
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
