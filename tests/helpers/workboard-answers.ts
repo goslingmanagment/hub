@@ -20,6 +20,8 @@ import type { Pool, PoolClient, QueryResult } from "pg";
 const OWN = /^wb_(?:rows|state|kinds|dirty|audit|hourly_bursts|tracked)$/;
 const QUESTION = /^\s*(?:select|with)\b/i;
 const WRITES = /\b(?:insert\s+into|update|delete\s+from)\b/i;
+/** In the body of a function: what it reads, or does, cannot be told from its words. */
+const UNTOLD = /\b(?:execute|insert\s+into|update|delete\s+from|nextval|setval|perform)\b/i;
 const NOTHING: QueryResult = { rows: [], fields: [], rowCount: 0, command: "", oid: 0 };
 /** Results of one computation kept: the one at rest, and the last of those after a change. */
 const VARIANTS = 6;
@@ -29,7 +31,7 @@ type Sources = ReadonlySet<string> | null;
 
 /** What a name stands for: a table itself, a view or a function whatever its text names. */
 export interface Catalog {
-  /** Every ordinary table but the projector's own; a partition goes by the name of its root. */
+  /** Every ordinary table; a partition goes by the name of its root. */
   tables: { name: string; id: string }[];
   texts: ReadonlyMap<string, string | null>;
 }
@@ -38,7 +40,7 @@ export async function readCatalog(client: Pick<PoolClient, "query">): Promise<Ca
   const { rows: tables } = await client.query<{ name: string; id: string; own: string }>(`
     select coalesce(pg_partition_root(oid)::regclass, oid::regclass)::text as name, relname as own, oid::text as id
       from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') order by relname`);
-  // A name of a function may have several; what runs a text it is given may read anything.
+  // A name of a function may have several.
   const { rows: made } = await client.query<{ name: string; text: string }>(`
     select viewname as name, definition as text from pg_views where schemaname = 'public'
     union all select matviewname, definition from pg_matviews where schemaname = 'public'
@@ -46,7 +48,7 @@ export async function readCatalog(client: Pick<PoolClient, "query">): Promise<Ca
       from pg_proc where pronamespace = 'public'::regnamespace and prorettype <> 'trigger'::regtype`);
   const texts = new Map<string, string | null>(tables.map((table) => [table.own, table.own === table.name ? null : table.name]));
   for (const { name, text } of made) texts.set(name, `${texts.get(name) ?? ""} ${text}`);
-  return { tables: tables.filter((table) => !OWN.test(table.name)), texts };
+  return { tables, texts };
 }
 
 /**
@@ -91,16 +93,14 @@ export class ChangedDatabase {
   async begin(written: ReadonlySet<string>, ...change: string[]): Promise<QueryResult[]> {
     this.waiting.length = 0;
     this.written = written;
-    this.turn += 1;
     this.ownWritten.clear();
-    if (written.size > 0) this.ownWritten.add("wb_dirty");
     return (await this.change("rollback", "begin", ...change)).slice(2);
   }
 
   /** More of the change `begin` began. */
   async change(...statements: string[]): Promise<QueryResult[]> {
     this.since.clear();
-    this.own.clear();
+    this.wrote(this.written);
     const done = await this.send({ text: [...this.waiting.splice(0), ...statements].join(";\n") });
     return ([] as QueryResult[]).concat(done).slice(-statements.length);
   }
@@ -153,9 +153,7 @@ export class ChangedDatabase {
     const put = this.control(given.text.trim().toLowerCase());
     if (put !== null) return put;
     if (this.recording !== null) throw new Error(`A computation writes: ${given.text.slice(0, 200)}`);
-    this.own.clear();
-    for (const table of text.sources ?? this.catalog.texts.keys()) if (OWN.test(table)) this.ownWritten.add(table);
-    this.turn += 1;
+    this.wrote(text.sources);
     await this.flush();
     return this.send({ ...given, name: text.name }, values);
   }
@@ -178,7 +176,7 @@ export class ChangedDatabase {
     if (text.startsWith("savepoint ") || text.startsWith("set local ")) return wait(text);
     if (text.startsWith("release savepoint ")) return release(text.slice("release savepoint ".length), "");
     if (!text.startsWith("rollback")) return null;
-    this.own.clear();
+    this.wrote(new Set());
     return this.send({ text: [...this.waiting.splice(0), text === "rollback" ? `rollback to savepoint bench${OUT}` : text].join(";\n") });
   }
 
@@ -190,8 +188,16 @@ export class ChangedDatabase {
     return (this.to as unknown as { query: (config: object, values?: unknown[]) => Promise<QueryResult> }).query(config, values);
   }
 
+  /** Something wrote these tables, if it can be told which: the projector's own may say otherwise now. */
+  private wrote(tables: Sources): void {
+    this.own.clear();
+    for (const table of tables ?? this.catalog.texts.keys()) if (OWN.test(table)) this.ownWritten.add(table);
+    this.turn += 1;
+  }
+
   /** The database's answer now, if it was asked already. */
   private known({ text, key }: Question): QueryResult | undefined {
+    if (text.sources === null) return undefined;
     if (text.turn !== this.turn) [text.shelf, text.turn] = [this.shelfOf(text.sources), this.turn];
     return text.shelf!.get(key);
   }
@@ -203,7 +209,8 @@ export class ChangedDatabase {
     const asked = await this.send({ ...config, name: text.name }, values);
     const before = this.atRest.get(key);
     const answer = before !== undefined && isDeepStrictEqual(before.rows, asked.rows) ? before : this.same(key, asked);
-    this.shelfOf(text.sources).set(key, answer);
+    if (text.sources === null) this.wrote(null);
+    else this.shelfOf(text.sources).set(key, answer);
     return answer;
   }
 
@@ -215,8 +222,7 @@ export class ChangedDatabase {
     return asked;
   }
 
-  private shelfOf(sources: Sources): Shelf {
-    if (sources === null) return this.own;
+  private shelfOf(sources: ReadonlySet<string>): Shelf {
     let shelf = this.atRest;
     for (const table of sources) {
       if (this.ownWritten.has(table)) return this.own;
@@ -248,7 +254,7 @@ export class ChangedDatabase {
         found.add(word);
         continue;
       }
-      if (/\bexecute\b/i.test(under)) return null;
+      if (UNTOLD.test(under)) return null;
       const deeper = this.named(under, through);
       if (deeper === null) return null;
       for (const table of deeper) found.add(table);
