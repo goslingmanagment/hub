@@ -149,6 +149,8 @@ export class RowsBench {
         const learned = async (change: Change) => {
           const wrote = written.get(change)!;
           if (wrote === null) return false;
+          // With `track_counts` off, say, nothing would seem to be written, and no change would ever be looked at.
+          if (!wrote.has(table.name)) throw new Error(`${change.what}: Postgres does not count what it wrote`);
           // Nothing that reaches a row was written: every question is answered as it was, and every row stays the same.
           if (heard !== null && ![...wrote].some((one) => heard.has(one))) return true;
           const result = await this.tried(name, change, wrote, stored, byTimer.has(table.name));
