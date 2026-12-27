@@ -244,16 +244,6 @@ export class RowsBench {
   }
 }
 
-const settling = new WeakMap<Pool, Promise<void>>();
-
-/** The projector of a test that has none: every mark is taken before an answer is made of the rows (helpers/settled-rows.ts). */
-export async function settleForAnswer(pool: Pool): Promise<void> {
-  if (settledByHand.has(pool)) return;
-  const turn = (settling.get(pool) ?? Promise.resolve()).then(() => new RowsBench(pool, WB_KINDS, { byHand: false }).settle());
-  settling.set(pool, turn.catch(() => undefined));
-  await turn;
-}
-
 /** The tables a kind hears of, its lower stages' too: what they pass on is their rows. */
 function tablesOf(kinds: readonly WbKind[], kind: WbKind): Set<string> {
   return new Set(kind.inputs.flatMap((input) => {

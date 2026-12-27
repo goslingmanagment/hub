@@ -9,13 +9,14 @@ import type * as RowsRead from "../../apps/runtime/src/workboard/rows-read.ts";
  * answer first has every change taken into the rows, as a moment later in life, and the answer of a write waits for nobody.
  * A test that watches the projector itself settles the rows by hand (`RowsBench`), and everything is as in life.
  */
+const projector = () => import("./settle-for-answer.ts");
 const bench = () => import("./workboard-rows.ts");
 
 vi.mock("../../apps/runtime/src/workboard/rows-read.ts", async (original) => {
   const real = await original<typeof RowsRead>();
   const settled = async ({ pool }: AppContext): Promise<void> => {
     // A unit test's app has a database made by hand, or none.
-    if (typeof (pool as AppContext["pool"] | undefined)?.connect === "function") await (await bench()).settleForAnswer(pool);
+    if (typeof (pool as AppContext["pool"] | undefined)?.connect === "function") await (await projector()).settleForAnswer(pool);
   };
   return {
     ...real,

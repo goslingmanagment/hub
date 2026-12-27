@@ -32,6 +32,7 @@ import { createPacer, type Pacer } from "../../apps/runtime/src/sync/engine/pace
 import {
   systemClock,
   type AlertSink,
+  type Clock,
   type Metrics,
   type OwnershipSession,
   type PageTransport,
@@ -270,6 +271,8 @@ export class ScriptedLiveTransport implements PageTransport {
   readonly hits: Array<{ mono: number; wall: Date; spec: string }> = [];
   refusals = 0;
   latencyMs = 0;
+  /** The engine's clock: the instants a request left are told by it. */
+  clock: Clock = systemClock;
   respond: (req: FanslyWireRequest, index: number) => FanslyWireOutcome = () => okResponse();
   /** Runs right after a request was granted (the child-process variant
    *  records it in the database). */
@@ -292,7 +295,7 @@ export class ScriptedLiveTransport implements PageTransport {
       this.refusals += 1;
       return { kind: "aborted_before_send", refusal: refusal.reason };
     }
-    const mono = performance.now();
+    const mono = this.clock.monoNow();
     hooks.released?.(mono);
     this.hits.push({ mono, wall: new Date(), spec: req.spec });
     if (this.onHit !== null) await this.onHit(req);
