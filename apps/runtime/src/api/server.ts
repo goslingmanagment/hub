@@ -265,11 +265,21 @@ export function normalizeOpenApiDocument<T extends Record<string, unknown>>(spec
   return spec;
 }
 
+/**
+ * TRUST_PROXY as Fastify takes it. A number is how many proxies stand in front of the API (production: 1, nginx).
+ * Fastify 5.12 trusts nobody when it is given a number, and says nothing: every person would come from nginx's address
+ * and share one rate limit. A caller who reached the port directly could name any address, so the port is bound to
+ * 127.0.0.1 (docker-compose.production.yml).
+ */
+export function trustedProxies(value: boolean | number | string) {
+  return typeof value === "number" ? (_address: string, hop: number) => hop < value : value;
+}
+
 export async function buildApiServer(appContext: AppContext) {
   const server = Fastify({
     loggerInstance: (appContext.logger ?? createLogger(appContext.config.logLevel))
       .child({}, { serializers: { req: serializeRequestForLog } }),
-    trustProxy: appContext.config.trustProxy,
+    trustProxy: trustedProxies(appContext.config.trustProxy),
     // The process's own requests to itself write no line each (internal-request.ts); a warning of theirs still shows.
     childLoggerFactory: (logger, bindings, options, raw) =>
       logger.child(bindings, isInternalRequest(raw.headers) ? { ...options, level: "warn" } : options),
@@ -689,6 +699,8 @@ export async function buildApiServer(appContext: AppContext) {
   };
 
   server.setErrorHandler((error, request, reply) => {
+    // A path with `..`, `//` or the like, refused by @fastify/static itself: no such page, as for any other wrong path.
+    if (error instanceof Error && "code" in error && error.code === "FST_STATIC_FORBIDDEN_PATH") return void reply.callNotFound();
     if (hasZodFastifySchemaValidationErrors(error)) {
       reply.code(400).send({
         error: "Bad Request",
@@ -911,7 +923,7 @@ export async function buildApiServer(appContext: AppContext) {
     // below instead of @fastify/send normalising it into a file or answering 403/400. The handler's own
     // `sendFile("index.html")` is no path asked.
     const isPlainPath = (path: string) => !/\/\/|(^|\/)\.|\0|\\/.test(path);
-    const allowedPath = (pathname: string, _root: string, request: FastifyRequest) =>
+    const allowedPath = (pathname: string, _root: string | undefined, request: FastifyRequest) =>
       isPlainPath(pathname) && (!pathname.startsWith("/") || isPlainPath(request.url.split("?")[0] ?? ""));
     // Both builds hold a `.br` / `.gz` beside each asset (packages/ui/vite/precompressAssets.ts).
     if (dashboardDist) {
@@ -921,8 +933,8 @@ export async function buildApiServer(appContext: AppContext) {
         prefix: "/",
         allowedPath,
         preCompressed: true,
-        setHeaders: (res, path) => {
-          if (path.startsWith(assetsDir)) res.setHeader("vary", "Accept-Encoding");
+        setHeaders: (reply, path) => {
+          if (path.startsWith(assetsDir)) void reply.header("vary", "Accept-Encoding");
         },
       });
     }
@@ -938,10 +950,10 @@ export async function buildApiServer(appContext: AppContext) {
         // A file under assets/ carries its content's hash in its name: kept for good. It is called for a file that is
         // sent alone, so a 404 stays `no-store` (below). The rest (the icon, index.html) asks again each time, as before.
         cacheControl: false,
-        setHeaders: (res, path) => {
+        setHeaders: (reply, path) => {
           const asset = path.startsWith(assetsDir);
-          res.setHeader("cache-control", asset ? "public, max-age=31536000, immutable" : "public, max-age=0");
-          if (asset) res.setHeader("vary", "Accept-Encoding");
+          void reply.header("cache-control", asset ? "public, max-age=31536000, immutable" : "public, max-age=0");
+          if (asset) void reply.header("vary", "Accept-Encoding");
         },
       });
       // The home's page. A route of its own: @fastify/static answers a folder's address itself, past the not-found handler

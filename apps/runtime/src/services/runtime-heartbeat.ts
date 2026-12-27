@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
+import { monitorEventLoopDelay, type ELDHistogram } from "node:perf_hooks";
 
 import {
   insertOpsMetricSamples,
@@ -173,7 +173,7 @@ export function startRuntimeHeartbeat(
   let readCounterWrite: Promise<void> | null = null;
   // The api's load (`apiLoadSamples`): the event loop's delay since the last sample, the most waits seen at a beat.
   const pools = options.pools;
-  let eventLoop: IntervalHistogram | null = null;
+  let eventLoop: ELDHistogram | null = null;
   if (pools !== undefined) {
     eventLoop = monitorEventLoopDelay({ resolution: 20 });
     eventLoop.enable();
