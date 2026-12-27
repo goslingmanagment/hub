@@ -12,8 +12,8 @@ import type { WbRead } from "./read.ts";
  * Which reports a mark leads to. A report is read off half a hundred tables: its own (what was handed in and said), those
  * its sales are given out by (day-inputs.ts knows them), and whatever names somebody or something in it.
  *
- * WIDER IS FINE, NARROWER IS NOT, as with the days: tests/wb-report.integration.test.ts changes every column of every table
- * and asks whether the rows learned of it. But a report costs a quarter of a second, so what comes all day long is told
+ * WIDER IS FINE, NARROWER IS NOT, as with the days: tests/wb-report-touch-*.integration.test.ts change every column of every table
+ * and ask whether the rows learned of it. But a report costs a quarter of a second, so what comes all day long is told
  * apart: a sale leads to the reports that may show it, a name to the ones that do, and what the sales only look around at
  * (somebody's minute, the page's other messages) computes its reports once in five minutes. When such a thing does move a
  * sale, its home is written anew (`sale_homes`), and that is a mark of the sale.

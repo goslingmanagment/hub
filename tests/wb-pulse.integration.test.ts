@@ -10,8 +10,8 @@ import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
-import { PulseFans, type PulseFanName } from "./helpers/workboard-pulse.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { PULSE_NOW, PulseFans, type PulseFanName } from "./helpers/workboard-pulse.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
 
@@ -20,10 +20,8 @@ import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts"
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every tracked column of thirty tables is changed, one at a time: minutes, not seconds. */
-const TOUCH_TIMEOUT_MS = 600_000;
 const HOUR = 3_600_000;
-const NOW = new Date("2026-12-14T09:30:30Z");
+const NOW = PULSE_NOW;
 const KINDS = ["page", "burst", "presence", "pulse", "pulsePage"];
 const FIVE = ["alex", "ben", "cole", "dan", "eve"] as const;
 
@@ -66,16 +64,7 @@ describe("the rows of «Пульс»", () => {
     await testDb?.stop();
   });
 
-  it("learn of every change", async (context) => {
-    if (!testDb) return context.skip();
-    expect(await benchOf("burst", "pulse").touch("pulse")).toMatchObject({
-      missed: [], unseeded: [], unlisted: [], idle: [],
-      // Nobody writes an object of nothing there.
-      broken: ["fan_pulse_reviews.assessment", "message_archive.media_metadata"],
-    });
-    expect(await bench.failed()).toEqual([]);
-  }, TOUCH_TIMEOUT_MS);
-
+  // That a fan's row learns of every change: wb-pulse-touch-1-of-3 and the others (helpers/workboard-touch-parts.ts).
   it("learn of a mailing, of the pages and of what is added up", async (context) => {
     if (!testDb) return context.skip();
     expect(await benchOf("burst").touch("burst")).toMatchObject({ missed: [], unseeded: [], unlisted: [], idle: [], broken: [] });

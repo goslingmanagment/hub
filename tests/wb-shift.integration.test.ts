@@ -28,7 +28,7 @@ import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports-fixture.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { sameTeamPeriods } from "./helpers/workboard-roads.ts";
 
@@ -38,8 +38,6 @@ import { sameTeamPeriods } from "./helpers/workboard-roads.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every tracked column of every table the fixture has a row in, one by one. */
-const TOUCH_TIMEOUT_MS = 420_000;
 const PASSWORD = "a password of the tests";
 const MINUTE = 60_000;
 const DAY = "2026-12-18";

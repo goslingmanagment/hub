@@ -15,7 +15,7 @@ import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
@@ -26,8 +26,6 @@ import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
 const HOUR = 3_600_000;
-/** Every column of every table the fixture has a row in, one by one. */
-const TOUCH_TIMEOUT_MS = 180_000;
 const PAYOUT = "UID 55501-test-marker";
 const password = (name: string) => `${name}-password-for-tests`;
 

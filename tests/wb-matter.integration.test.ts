@@ -11,7 +11,7 @@ import { buildFromRows, inWbSnapshot } from "../apps/runtime/src/workboard/rows-
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts";
@@ -21,8 +21,6 @@ import { WaitingTeams, type WaitingLogin } from "./helpers/workboard-waiting.ts"
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every column of every table the fixture has a row in, one by one. */
-const TOUCH_TIMEOUT_MS = 240_000;
 const KINDS = ["matter", "matterCheck", "waitingOrders"] as const;
 const HOUR = 3_600_000;
 

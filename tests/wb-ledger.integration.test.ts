@@ -20,7 +20,7 @@ import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { FakeAgencyLedger, LEDGER_SECRETS, mirrorLedger } from "./helpers/fake-agency-ledger.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
@@ -31,7 +31,6 @@ import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-const TOUCH_TIMEOUT_MS = 180_000;
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const HOUR = 3_600_000;
 const KINDS = ["ledgerPay", "ledgerReport", "ledgerQuestion"] as const;

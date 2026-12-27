@@ -16,7 +16,7 @@ import { potKind } from "../apps/runtime/src/workboard/kinds/pot.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { sameByBoth } from "./helpers/workboard-roads.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
@@ -27,8 +27,6 @@ import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-/** Every column of every table the fixture has a row in, one by one. */
-const TOUCH_TIMEOUT_MS = 240_000;
 
 let testDb: StartedTestDatabase | null = null;
 let app: AppContext;
