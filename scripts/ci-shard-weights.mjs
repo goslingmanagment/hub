@@ -6,8 +6,9 @@
 //   node scripts/ci-shard-weights.mjs --log <job.log>...    # saved job logs
 //
 // Pick recent green runs (`workflow_dispatch` with full=true runs every shard).
-// A file's weight is its own time: the duration vitest reports for it, plus the job's setup, import
-// and environment time per file (vitest's "Duration (…)" line sums them),
+// A file's weight is its own time: the duration vitest reports for it, plus the job's transform, setup,
+// import and environment time per file (vitest's "Duration (…)" line has each phase's share of the
+// phases' sum; the files' own durations are the "tests" one),
 // divided by the files the job ran at once (--maxWorkers of the DB step's
 // SYNC_CRITICAL_DB_PARALLELISM, 4 in CI; 1 without --fileParallelism).
 // So weights are seconds of shard wall time, as firstShardExtraSeconds is,
@@ -35,9 +36,10 @@ const LINE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) ?(.*)$/;
 const FILE_RESULT = /^\s*[✓✗×❯↓]\s+(tests\/\S+?\.test\.ts)\s+\([^)]*\)(?:\s+(\d+)\s*ms)?/;
 // The step's env block: "--fileParallelism --maxWorkers=4" in CI.
 const PARALLELISM = /^\s*SYNC_CRITICAL_DB_PARALLELISM:(.*)$/;
-// "   Duration  112.01s (transform 8.95s, setup 0ms, import 67.94s, tests 123.46s, environment 5ms)"
+// "   Duration  112.01s (tests 61%, import 29%, transform 9%, environment 1%)": a share under 0.5% is not named.
 const SUMMARY = /^\s*Duration\s+\S+\s+\((.+)\)\s*$/;
-const TIMER = /\b(\w+) (\d+(?:\.\d+)?)(ms|s)\b/g;
+const SHARE = /\b(\w+) (\d+)%/g;
+const AROUND_TESTS = ["transform", "setup", "import", "environment"];
 const ANSI = new RegExp(String.raw`\u001b\[[0-9;]*[A-Za-z]`, "g");
 
 function median(values) {
@@ -67,7 +69,7 @@ export function parseJobLog(text) {
   let apiStart = null;
   let apiEnd = null;
   let atOnce = null;
-  let timers = null;
+  let shares = null;
   for (const raw of text.split(/\r?\n/)) {
     const match = LINE.exec(raw.replace(ANSI, "").replace(/^\uFEFF/, ""));
     if (!match) continue;
@@ -92,16 +94,16 @@ export function parseJobLog(text) {
     const parallelism = PARALLELISM.exec(body);
     if (parallelism) atOnce = filesAtOnce(parallelism[1]);
     const summary = SUMMARY.exec(body);
-    if (summary) {
-      timers = Object.fromEntries([...summary[1].matchAll(TIMER)].map(([, name, value, unit]) => [name, Number(value) / (unit === "ms" ? 1000 : 1)]));
-    }
+    if (summary) shares = Object.fromEntries([...summary[1].matchAll(SHARE)].map(([, name, percent]) => [name, Number(percent)]));
     const result = FILE_RESULT.exec(body);
     if (result) reported.push({ file: result[1], ms: result[2] === undefined ? 0 : Number(result[2]) });
   }
   if (reported.length === 0) throw new Error("No sync-critical DB file results in this log");
   if (atOnce === null) throw new Error("No SYNC_CRITICAL_DB_PARALLELISM in the DB step: cannot tell how many files ran at once");
-  if (timers?.import === undefined) throw new Error("No vitest Duration summary with import time in the DB step");
-  const overhead = ((timers.setup ?? 0) + timers.import + (timers.environment ?? 0)) / reported.length;
+  if (shares?.tests === undefined) throw new Error("No vitest 5 Duration summary with the share of tests in the DB step");
+  const testsSeconds = reported.reduce((sum, { ms }) => sum + ms, 0) / 1000;
+  const around = AROUND_TESTS.reduce((sum, name) => sum + (shares[name] ?? 0), 0);
+  const overhead = testsSeconds * around / shares.tests / reported.length;
   return {
     files: reported.map(entry => ({ file: entry.file, seconds: (entry.ms / 1000 + overhead) / atOnce })),
     apiSeconds: apiStart !== null && apiEnd !== null ? (apiEnd - apiStart) / 1000 : null,
