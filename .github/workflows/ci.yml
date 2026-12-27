@@ -82,6 +82,11 @@ jobs:
       shard_total: ${{ steps.shards.outputs.shard_total }}
 
     steps:
+      # Its first start reads it from the runner's slow disk, 2-4 s: meanwhile
+      # the checkout is fetched.
+      - name: Wake Node.js up
+        run: node --version > /dev/null 2>&1 &
+
       # Two commits deep: on a PR, the merge commit GitHub tests and its first
       # parent, the base branch's tip — the integration scope diffs the two.
       - name: Checkout
@@ -143,7 +148,7 @@ jobs:
         run: |
           needed=true
           if [ "$ALWAYS" != true ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [ -n "$files" ]; then
-            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/doctor-publish\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
+            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/(doctor-publish|ci-setup)\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
           fi
           echo "doctor_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
 
@@ -214,29 +219,28 @@ jobs:
       IMAGE: agency_hub_core/runtime:ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
+      # The runner's disk is slow. The workspace, 36,000 files once installed,
+      # goes into memory with pnpm's store (~1 GB of the runner's 16); and
+      # Node.js, 2-4 s to start the first time, is read from the disk while
+      # the checkout is fetched. With scripts/ci-setup.sh a job is at its own
+      # work in ~9 s instead of ~16 (medians of four, 27.12).
+      - &workspace-in-memory
+        name: Workspace in memory
+        run: |
+          sudo mount -t tmpfs -o "size=8g,uid=$(id -u),gid=$(id -g),mode=755" tmpfs "$RUNNER_WORKSPACE"
+          mkdir -p "$GITHUB_WORKSPACE"
+          echo "npm_config_store_dir=$RUNNER_WORKSPACE/pnpm-store" >> "$GITHUB_ENV"
+          (node --version; corepack --version) > /dev/null 2>&1 &
+
       - name: Checkout
         uses: actions/checkout@v6
 
-      # pnpm version comes from package.json "packageManager" — one pin, no
-      # drift. The action wipes its install directory first, so it stays in
-      # runner.temp.
-      - name: Setup pnpm
+      # The runner's own Node 22, the pnpm of package.json's "packageManager"
+      # (one pin, no drift) and a frozen install straight from the registry.
+      # The image part installs nothing: the image builds from the checkout.
+      - name: Node, pnpm and the packages
         if: matrix.part != 'image'
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      # The pnpm store comes from the Actions cache (the image part installs
-      # nothing and restores nothing).
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: ${{ matrix.part != 'image' && 'pnpm' || '' }}
-
-      - name: Install dependencies
-        if: matrix.part != 'image'
-        run: pnpm install --frozen-lockfile
+        run: bash scripts/ci-setup.sh
 
       # Every check of this part only reads the tree, so they run beside each
       # other in one step: what each one is for stands in the script, and a red
@@ -283,22 +287,30 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           bash scripts/deploy-metadata.sh >> "$GITHUB_OUTPUT"
 
-      # A throwaway BuildKit container backed by the GitHub Actions layer
-      # cache (measured 20.10: 165 s cold, 26 s with every layer cached, ~95 s
-      # for a source change). The runner is discarded with the job, so the
-      # builder is not removed after it (cleanup took 9-17 s).
-      - name: Set up Docker Buildx
-        id: buildx
+      # ~2 GB of layers (Chromium, two trees of packages, the image) are
+      # unpacked and packed again. With Docker's stores in memory (2.3 GB of the
+      # runner's 16) the build step takes 29-36 s, with them on the runner's disk
+      # 35-56 on the same machines (27.12). The containerd image store, because
+      # only with it Docker's own BuildKit reads the Actions layer cache: a
+      # builder in a container of its own (setup-buildx-action) had to hand the
+      # finished image over to Docker. `reset-failed` clears systemd's count of
+      # starts: more than three a minute and it refuses the next.
+      - name: Docker keeps its data in memory
         if: matrix.part == 'image'
-        uses: docker/setup-buildx-action@v4
-        with:
-          driver: docker-container
-          cleanup: false
+        run: |
+          sudo systemctl stop docker.socket docker containerd
+          for store in /var/lib/docker /var/lib/containerd; do
+            sudo mount -t tmpfs -o size=8g,mode=711 tmpfs "$store"
+          done
+          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json > /dev/null
+          sudo systemctl reset-failed containerd docker docker.socket
+          sudo systemctl start containerd docker
 
       # Every run only reads the layer cache; the image-cache job writes it
-      # from main, off the gate's path (its export took 93 s of this step's
-      # 181 s on main, 22.10). No build summary and no build record artifact:
-      # no check reads either.
+      # from main, off the gate's path. It holds the runtime's packages and
+      # Chromium. The packages of the build itself are installed afresh, which
+      # is sooner done than their layer fetched (4 s against 10-14). No build
+      # summary and no build record artifact: no check reads either.
       - name: Production Docker image build
         if: matrix.part == 'image'
         uses: docker/build-push-action@v7
@@ -306,7 +318,7 @@ jobs:
           DOCKER_BUILD_SUMMARY: "false"
           DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
-          builder: ${{ steps.buildx.outputs.name }}
+          builder: default
           context: .
           platforms: linux/amd64
           target: runtime
@@ -317,7 +329,7 @@ jobs:
             APP_SOURCE_REVISION=${{ steps.metadata.outputs.source_revision }}
             APP_DEPENDENCY_CHECKSUM=${{ steps.metadata.outputs.dependency_checksum }}
             CI_TYPECHECK_ALREADY_PASSED=true
-          cache-from: type=gha,scope=hub-runtime-amd64
+          cache-from: type=gha,scope=hub-runtime-deps
 
       - name: Chromium Headless Shell runtime smoke
         if: matrix.part == 'image'
@@ -343,12 +355,16 @@ jobs:
             process.stdout.write(JSON.stringify(capabilities) + "\n");
           ' "$capabilities"
 
-  # The image's layer cache, written on every push to main beside the gate,
-  # not in it: exporting every layer to the Actions cache (mode=max) took 93 s
-  # of the gate's 181 s image build on main (22.10), and the Quality Gate (and
-  # so a deploy) waited for it. A PR's cache is visible only to that PR, so
-  # PRs never write it. Not a gate: a failed export is the next build's cost
-  # only, so it never turns a main run red (continue-on-error).
+  # The image's layer cache, written from main beside the gate, not in it: the
+  # Quality Gate (and so a deploy) does not wait for the export. A PR's cache
+  # is visible only to that PR, so PRs never write it. Not a gate: a failed
+  # export is the next build's cost only, so it never turns a main run red
+  # (continue-on-error).
+  #
+  # Only the stage that changes with the dependencies is kept (runtime-deps:
+  # npm's packages and Chromium). Every layer of every main commit used to be
+  # (mode=max): up to 3.2 GB of new blobs a day in a cache of 10 GB, which
+  # pushed out everybody else's entries. An unchanged stage writes nothing new.
   image-cache:
     name: Image layer cache
     runs-on: ubuntu-24.04
@@ -359,10 +375,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Exact checkout image metadata
-        id: metadata
-        run: bash scripts/deploy-metadata.sh >> "$GITHUB_OUTPUT"
-
       - name: Set up Docker Buildx
         id: buildx
         uses: docker/setup-buildx-action@v4
@@ -370,8 +382,7 @@ jobs:
           driver: docker-container
           cleanup: false
 
-      # The gate's build, with the same build args (the same layers), to the
-      # cache alone: nothing is loaded into Docker.
+      # To the cache alone: nothing is loaded into Docker.
       - name: Write the layer cache
         uses: docker/build-push-action@v7
         env:
@@ -381,15 +392,11 @@ jobs:
           builder: ${{ steps.buildx.outputs.name }}
           context: .
           platforms: linux/amd64
-          target: runtime
+          target: runtime-deps
           pull: true
           outputs: type=cacheonly
-          build-args: |
-            APP_SOURCE_REVISION=${{ steps.metadata.outputs.source_revision }}
-            APP_DEPENDENCY_CHECKSUM=${{ steps.metadata.outputs.dependency_checksum }}
-            CI_TYPECHECK_ALREADY_PASSED=true
-          cache-from: type=gha,scope=hub-runtime-amd64
-          cache-to: type=gha,scope=hub-runtime-amd64,mode=max,ignore-error=true
+          cache-from: type=gha,scope=hub-runtime-deps
+          cache-to: type=gha,scope=hub-runtime-deps,mode=min,ignore-error=true
 
   # The sync-critical suite is ~120 database acquisitions over ~104 files and is
   # the whole reason a PR used to wait ~18 minutes. Splitting it across runners
@@ -448,8 +455,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.fingerprint.outputs.shards || '[1,2,3,4,5,6]') }}
 
-    # Checkout, pnpm and the install as in static checks.
+    # The workspace, the checkout and the setup as in static checks.
     steps:
+      - *workspace-in-memory
+
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -458,19 +467,8 @@ jobs:
       - name: Pull the test Postgres image in the background
         run: nohup docker pull --quiet postgres:16 > "$RUNNER_TEMP/postgres-pull.log" 2>&1 &
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Node, pnpm and the packages
+        run: bash scripts/ci-setup.sh
 
       # A shard runs its files three at a time (the script's default is
       # --no-file-parallelism, one at a time): each file still clones its own
@@ -512,69 +510,103 @@ jobs:
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
     timeout-minutes: 25
     steps:
+      - *workspace-in-memory
+
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: tools/connection-doctor/go.mod
-          cache-dependency-path: tools/connection-doctor/go.sum
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-
       # Hub's own packages are here for the schema alone.
-      - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --ignore-workspace --dir tools/connection-doctor/ui install --frozen-lockfile
+      - name: Node, pnpm and the packages
+        run: bash scripts/ci-setup.sh
 
+      # Before anything in Go: the program carries the page inside.
       - name: Page of the window
         run: |
-          pnpm --ignore-workspace --dir tools/connection-doctor/ui typecheck
+          pnpm --ignore-workspace --dir tools/connection-doctor/ui install --frozen-lockfile
           pnpm --ignore-workspace --dir tools/connection-doctor/ui build
 
-      - name: Sample reports obey Hub's schema
-        run: node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs
+      # The runner's `go` hands over to exactly the version go.mod names, the
+      # one a release is built with. It comes as a module, checked against Go's
+      # checksum database, and lives in the same cache as the others.
+      - name: Go of go.mod
+        run: echo "GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' tools/connection-doctor/go.mod)" >> "$GITHUB_ENV"
 
+      # The modules and everything compiled, for all the systems below: without
+      # them the step after takes four minutes, with them 31-44 s after a change
+      # to Doctor's innermost packages, by the runner's processor (measured
+      # 27.12). Any earlier cache will do, Go compiles only what changed since;
+      # main writes a new one when Doctor's sources change. The paths are part
+      # of the key: the same three lines here and in the save.
+      - name: Go's modules and build cache
+        id: go-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            !~/go/pkg/mod/cache/download/**/*.zip
+          key: doctor-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/connection-doctor/go.mod', 'tools/connection-doctor/go.sum', 'tools/connection-doctor/**/*.go') }}
+          restore-keys: doctor-go-${{ runner.os }}-${{ runner.arch }}-
+
+      # The tests mostly wait (sleeps and timeouts of a network under test), so
+      # all the packages run at once, and the rest runs beside them on what
+      # processor time they leave (nice). Their results are never taken from the
+      # cache (-count=1). A task's output is printed whole when all have ended;
+      # one that failed fails the step.
       # `purego` stands in for the C parts that only a Mac can compile.
-      - name: Vet every build that can be released
-        working-directory: tools/connection-doctor
-        env:
-          CGO_ENABLED: "0"
-          GOFLAGS: -buildvcs=false
+      - name: Types, samples, vet, tests and builds, side by side
         run: |
-          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 go vet -tags "$2" ./...; }
-          for off in ,noawg,nofx ,nofx ""; do
-            for system in "windows amd64" "linux amd64" "darwin arm64"; do
-              vet "${system% *}" "nowebview$off" "${system#* }"
+          page_types() { pnpm --ignore-workspace --dir tools/connection-doctor/ui exec tsc --noEmit; }
+          samples_obey_hub_schema() { node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs; }
+          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 CGO_ENABLED=0 go vet -buildvcs=false -tags "$2" ./...; }
+          vet_every_release_build() {
+            cd tools/connection-doctor
+            for off in ,noawg,nofx ,nofx ""; do
+              for system in "windows amd64" "linux amd64" "darwin arm64"; do
+                vet "${system% *}" "nowebview$off" "${system#* }"
+              done
+              vet windows "production$off" amd64
+              vet darwin "production,purego$off" arm64
             done
-            vet windows "production$off" amd64
-            vet darwin "production,purego$off" arm64
+            vet linux isolationtest amd64
+          }
+          tests() { cd tools/connection-doctor; go test -count=1 -p 16 ./...; }
+          linux_builds() {
+            cd tools/connection-doctor
+            export CGO_ENABLED=0 GOARCH=amd64
+            go build -trimpath -buildvcs=false -tags nowebview,noawg,nofx -ldflags "-X main.version=0.1.0 -X main.edgeIPv4=198.51.100.10" -o "$RUNNER_TEMP/doctor" ./cmd/doctor
+            go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
+          }
+
+          tasks=(page_types samples_obey_hub_schema vet_every_release_build linux_builds tests)
+          declare -A pid
+          for task in "${tasks[@]}"; do
+            (
+              [ "$task" = tests ] || renice -n 19 -p "$BASHPID"
+              "$task"
+              echo "$task: $SECONDS s"
+            ) > "$RUNNER_TEMP/$task.log" 2>&1 &
+            pid[$task]=$!
           done
-          vet linux isolationtest amd64
+          failed=()
+          for task in "${tasks[@]}"; do
+            wait "${pid[$task]}" || failed+=("$task")
+            echo "::group::$task"
+            cat "$RUNNER_TEMP/$task.log"
+            echo "::endgroup::"
+          done
+          for task in "${failed[@]}"; do echo "::error::Failed: $task (its output is above)"; done
+          [ "${#failed[@]}" = 0 ]
 
-      - name: Test
-        working-directory: tools/connection-doctor
-        run: go test ./...
-
-      - name: Build for Linux
-        working-directory: tools/connection-doctor
-        env:
-          CGO_ENABLED: "0"
-          GOARCH: amd64
-        run: |
-          go build -trimpath -buildvcs=false -tags nowebview,noawg,nofx -ldflags "-X main.version=0.1.0 -X main.edgeIPv4=198.51.100.10" -o "$RUNNER_TEMP/doctor" ./cmd/doctor
-          go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
+      - name: Keep Go's modules and build cache
+        if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            !~/go/pkg/mod/cache/download/**/*.zip
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   # Branch protection requires a check named exactly "Quality Gate". A matrix
   # job publishes "Integration 1/3", "Integration 2/3", … which would satisfy

@@ -77,7 +77,10 @@ ARG CI_TYPECHECK_ALREADY_PASSED=false
 RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
     bash scripts/build-container.sh
 
-FROM ${NODE_BASE_IMAGE} AS runtime
+# Changes only with the dependencies, so it is what CI keeps in its layer cache
+# (.github/workflows/ci.yml, "Image layer cache"): whatever comes from the
+# sources belongs to the next stage.
+FROM ${NODE_BASE_IMAGE} AS runtime-deps
 
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -99,6 +102,9 @@ COPY --from=prod-deps /app/packages/fansly/node_modules ./packages/fansly/node_m
 COPY --from=prod-deps /app/packages/shared/node_modules ./packages/shared/node_modules
 RUN node apps/runtime/node_modules/playwright/cli.js install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* /tmp/*
+
+FROM runtime-deps AS runtime
+
 COPY scripts/smoke-playwright-runtime.mjs ./scripts/smoke-playwright-runtime.mjs
 COPY --from=build /app/apps/dashboard/dist ./apps/dashboard/dist
 COPY --from=build /app/apps/workboard/dist ./apps/workboard/dist
