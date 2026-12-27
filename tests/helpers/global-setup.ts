@@ -27,8 +27,8 @@ async function waitForDatabaseReady(pool: ReturnType<typeof createPool>) {
 }
 
 // Imported when they are needed and not at the top of the file: a run without a
-// database (HUB_TEST_POSTGRES=off) loads none of this, 1.6 s of every start of
-// the unit tests, and a run with one loads it while Docker starts the cluster.
+// database (HUB_TEST_POSTGRES=off) loads none of this, 2.4 s of every start of
+// the unit tests in CI, and a run with one loads it while Docker starts the cluster.
 const loadMigrator = () => Promise.all([
   import("../../packages/db/src/client.ts"),
   import("../../packages/db/src/migrate-runner.ts"),
