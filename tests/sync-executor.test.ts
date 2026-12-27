@@ -405,7 +405,6 @@ describe("sync executor", () => {
       { platformAccountId: 55 },
       expect.objectContaining({
         singletonKey: "55",
-        priority: 45,
         expireInSeconds: 900,
         retryLimit: 0,
         group: {

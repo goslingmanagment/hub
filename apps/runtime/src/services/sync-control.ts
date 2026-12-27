@@ -7,7 +7,6 @@ import {
   clearPageSyncManualActionBlock,
   requestPageSync as requestPageSyncRows,
   resumePageSync,
-  resolvePageSyncPriority,
   type SyncRequestSource,
   type SyncStream,
 } from "@agency_hub_core/db";
@@ -149,12 +148,8 @@ export async function requestPageSync(
     });
   }
 
-  const priority = streams.reduce((current, stream) => {
-    return Math.max(current, resolvePageSyncPriority(stream, input.reason));
-  }, 0);
   const wakeupId = await sendSyncPageWakeup(boss, {
     platformAccountId: storedPage.page.id,
-    priority,
     provider: storedPage.page.platform,
     egressKey: resolveStoredProxyEgressKey(storedPage.proxy),
   });

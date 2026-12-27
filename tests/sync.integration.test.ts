@@ -114,7 +114,6 @@ describe("sync integration", () => {
       await ensureSyncQueues(boss);
       const parentId = await sendSyncPageWakeup(boss, {
         platformAccountId: 55,
-        priority: 25,
         provider: "onlyfans",
         egressKey: "direct",
       });
@@ -128,7 +127,6 @@ describe("sync integration", () => {
 
       await expect(sendSyncPageWakeup(boss, {
         platformAccountId: 55,
-        priority: 25,
         provider: "onlyfans",
         egressKey: "direct",
       })).resolves.toBeNull();
@@ -146,7 +144,6 @@ describe("sync integration", () => {
         expect(completed.affected).toBe(1);
         const childId = await sendSyncPageWakeup(boss, {
           platformAccountId: 55,
-          priority: 25,
           provider: "onlyfans",
           egressKey: "direct",
           db,
@@ -184,7 +181,6 @@ describe("sync integration", () => {
       await ensureSyncQueues(boss);
       await sendSyncPageWakeup(boss, {
         platformAccountId: 55,
-        priority: 25,
         provider: "onlyfans",
         egressKey: "direct",
       });
@@ -208,7 +204,6 @@ describe("sync integration", () => {
         expect(completed.affected).toBe(1);
         const sent = await sendSyncPageWakeup(boss, {
           platformAccountId: 55,
-          priority: 25,
           provider: "onlyfans",
           egressKey: "direct",
           db,
@@ -292,13 +287,18 @@ describe("sync integration", () => {
       { platformAccountId: page.id },
       expect.objectContaining({
         singletonKey: String(page.id),
-        priority: resolvePageSyncPriority("light", "manual"),
         expireInSeconds: SYNC_PAGE_EXECUTE_EXPIRE_SECONDS,
         retryLimit: SYNC_PAGE_EXECUTE_RETRY_LIMIT,
         group: {
           id: buildSyncPageExecuteGroupId("onlyfans", egressKey),
         },
       }),
+    );
+    // pg-boss takes a higher priority first, always: a page with one would starve the others of its egress.
+    expect(boss.send).not.toHaveBeenCalledWith(
+      SYNC_PAGE_EXECUTE_QUEUE,
+      expect.anything(),
+      expect.objectContaining({ priority: expect.anything() }),
     );
 
     const stateRows = await listPageSyncStates(app.db, {

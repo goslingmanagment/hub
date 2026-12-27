@@ -335,7 +335,6 @@ export async function sendSyncPageWakeup(
   boss: Pick<PgBoss, "send">,
   input: {
     platformAccountId: number;
-    priority: number;
     provider: Platform;
     egressKey: string;
     db?: PgBossDb;
@@ -349,7 +348,12 @@ export async function sendSyncPageWakeup(
       // page_sync_states.retry_at and are materialized by the planner only
       // when due; a deferred queue singleton must never block urgent work.
       singletonKey: String(input.platformAccountId),
-      priority: input.priority,
+      // No priority: pages are taken in the order they were queued. pg-boss
+      // always takes a higher priority first and has no aging, so a page
+      // replaced again and again at 30 would starve an older one at 25
+      // forever, including after that page receives a manual request. What is
+      // more urgent is durable in page_sync_states: the planner queues it
+      // first, and a page's successor joins the end.
       expireInSeconds: SYNC_PAGE_EXECUTE_EXPIRE_SECONDS,
       retryLimit: SYNC_PAGE_EXECUTE_RETRY_LIMIT,
       group: {
