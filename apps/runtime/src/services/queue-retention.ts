@@ -3,14 +3,14 @@
  *
  * Why a table and not per-call-site options:
  *
- * 1. `createQueue` is `INSERT ... ON CONFLICT DO NOTHING` (pg-boss@12
- *    `plans.js:381`). Retention passed at a call site therefore only ever
+ * 1. `createQueue` is `INSERT ... ON CONFLICT DO NOTHING` (pg-boss's
+ *    `create_queue()`). Retention passed at a call site therefore only ever
  *    applies to a queue that does not exist yet — every production queue was
  *    already born, so the ONLY way to move it is `updateQueue`. That is what
  *    `reconcileQueueRetention` (sync-queue.ts) does with this table, on every
  *    boot of every role.
  * 2. Unpinned queues inherit library defaults (14d retention / 7d deletion,
- *    `QUEUE_DEFAULTS` in `plans.js:24`). A pg-boss upgrade may move those
+ *    `QUEUE_DEFAULTS` in `plans.js`). A pg-boss upgrade may move those
  *    numbers silently; pinning every queue makes that a no-op instead of a
  *    surprise change in how much history the database carries.
  *
@@ -37,20 +37,20 @@ export const DEFAULT_RETENTION_SECONDS = 1_209_600;
 export const DEFAULT_DELETE_AFTER_SECONDS = 604_800;
 /**
  * Floor for anything a human or a business process would notice missing. A
- * queued cron tick is DISCARDED once `keep_until` passes (`plans.js:1163`,
- * `state < active AND keep_until < now()`), so retention shorter than the
+ * queued cron tick is DISCARDED once `keep_until` passes (pg-boss's
+ * `deletion()`: `state < active AND keep_until < now()`), so retention shorter than the
  * longest tolerable outage silently drops the tick — for the observations
  * partition creator that is an incident, not a cleanup.
  */
 export const BUSINESS_CRON_MIN_RETENTION_SECONDS = 604_800;
 
 /**
- * pg-boss's own cron dispatcher (`QUEUES.SEND_IT` in pg-boss's timekeeper): the
- * scheduler's timekeeper enqueues one row per cron tick here and its worker
- * sends the real job. Library defaults kept every sent tick 7 days: 149 280 of
- * the 207 273 rows of pgboss.job_common on prod (2026-10-10), which pg-boss's
- * minutely queue statistics count in full. Pinned by
- * tests/queue-retention.test.ts against pg-boss's source.
+ * pg-boss's own cron queue (`QUEUES.SEND_IT` in pg-boss's timekeeper, until its
+ * v13): the timekeeper sends the real job itself and files one finished row per
+ * cron tick here, so that a release before 12.40 firing the same tick drops its
+ * own. Library defaults kept every such row 7 days: 149 280 of the 207 273 rows
+ * of pgboss.job_common on prod (2026-10-10), which pg-boss's minutely queue
+ * statistics count in full. Pinned by tests/queue-retention.test.ts.
  */
 export const PG_BOSS_SEND_IT_QUEUE = "__pgboss__send-it";
 
@@ -64,9 +64,9 @@ export type QueueRetentionClass =
   /** D: dead letters. Never fetched, so `completed_on` stays NULL and
    *  `deleteAfterSeconds` cannot apply — only retention governs them. */
   | "dead-letter"
-  /** E: pg-boss's own cron dispatcher. An unsent tick may carry a business
-   *  cron, so retention keeps the business floor; a sent tick is worthless
-   *  after a day, since each target queue keeps its own history. */
+  /** E: pg-boss's own cron queue. A tick an older release left unsent may carry
+   *  a business cron, so retention keeps the business floor; a sent tick is
+   *  worthless after a day, since each target queue keeps its own history. */
   | "cron-dispatch";
 
 export interface QueueRetentionSetting {
@@ -180,7 +180,7 @@ export const QUEUE_RETENTION_SETTINGS: readonly QueueRetentionSetting[] = [
   { queue: "chat-memory.fan-facts", retentionClass: "business-cron", retentionSeconds: DEFAULT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
   { queue: "people-messages.sweep", retentionClass: "business-cron", retentionSeconds: DEFAULT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
 
-  // ---- Class E: pg-boss's cron dispatcher (14d / 24h) ----------------------
+  // ---- Class E: pg-boss's cron queue (14d / 24h) ---------------------------
   { queue: PG_BOSS_SEND_IT_QUEUE, retentionClass: "cron-dispatch", retentionSeconds: DEFAULT_RETENTION_SECONDS, deleteAfterSeconds: HEARTBEAT_RETENTION_SECONDS },
 
   // ---- Class D: dead letters (14d retention, no deletion clock) ----------
@@ -190,7 +190,7 @@ export const QUEUE_RETENTION_SETTINGS: readonly QueueRetentionSetting[] = [
 
 /**
  * The exact whitelist `updateQueue` accepts. pg-boss THROWS on `policy` and
- * `partition` (`manager.js:677-683`), so a queue's creation options must never
+ * `partition` (`updateQueue` in `manager.js`), so a queue's creation options must never
  * be spread into an update — the payload is rebuilt field by field here.
  */
 export function queueRetentionUpdate(

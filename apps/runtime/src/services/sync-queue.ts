@@ -57,7 +57,7 @@ export const RETIRED_QUEUES = [
 
 // work() options of a queue only its cron fills, once a minute or rarer.
 // pg-boss polls every worker each 2 s by default: ~19 fetches a second on prod,
-// 97 % of them empty (2026-11-06). Cron itself sends a job up to ~57 s into its
+// 97 % of them empty (2026-11-06). Cron itself sends a job up to 30 s into its
 // minute, so a pickup within 15 s instead of 2 s changes nothing for a sweep.
 // The default stays for a queue something also sends on demand, and for one
 // whose handler reads the minute it starts in or answers a person (the ops
