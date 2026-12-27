@@ -326,12 +326,14 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           bash scripts/deploy-metadata.sh >> "$GITHUB_OUTPUT"
 
-      # The runner's disk is slow, and ~2 GB of layers (Chromium, two trees of
-      # packages, the image) are unpacked and packed again on it. In memory,
-      # 2.3 GB of the runner's 16, the build step took 47 s instead of 62
-      # (26.12). The containerd image store, because only with it Docker's own
-      # BuildKit reads the Actions layer cache: a builder in a container of its
-      # own (setup-buildx-action) had to hand the finished image to Docker.
+      # ~2 GB of layers (Chromium, two trees of packages, the image) are
+      # unpacked and packed again. With Docker's stores in memory (2.3 GB of the
+      # runner's 16) the build step takes 29-36 s, with them on the runner's disk
+      # 35-56 on the same machines (27.12). The containerd image store, because
+      # only with it Docker's own BuildKit reads the Actions layer cache: a
+      # builder in a container of its own (setup-buildx-action) had to hand the
+      # finished image over to Docker. `reset-failed` clears systemd's count of
+      # starts: more than three a minute and it refuses the next.
       - name: Docker keeps its data in memory
         if: matrix.part == 'image'
         run: |
@@ -340,15 +342,14 @@ jobs:
             sudo mount -t tmpfs -o size=8g,mode=711 tmpfs "$store"
           done
           echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json > /dev/null
+          sudo systemctl reset-failed containerd docker docker.socket
           sudo systemctl start containerd docker
 
       # Every run only reads the layer cache; the image-cache job writes it
       # from main, off the gate's path. It holds the runtime's packages and
       # Chromium. The packages of the build itself are installed afresh, which
-      # is sooner done than their layer fetched (4 s against 10-14). Measured
-      # 27.12 with a source change: 30-50 s, by the runner's processor; 55 s
-      # with nothing cached. No build summary and no build record artifact: no
-      # check reads either.
+      # is sooner done than their layer fetched (4 s against 10-14). No build
+      # summary and no build record artifact: no check reads either.
       - name: Production Docker image build
         if: matrix.part == 'image'
         uses: docker/build-push-action@v7
