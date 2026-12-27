@@ -17,7 +17,7 @@
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 ARG TARGETARCH
-ARG KASMVNC_VERSION=1.5.0
+ARG KASMVNC_VERSION=1.5.2
 # Empty: the newest firefox-esr of Mozilla's repository when the image is
 # built; the deploy script names the one installed in the tag and a label.
 ARG FIREFOX_VERSION=
@@ -53,7 +53,7 @@ COPY vendor.sha256 /tmp/vendor/vendor.sha256
 RUN --mount=type=bind,from=vendor,target=/mnt/vendor \
     set -eu; \
     case "$TARGETARCH" in amd64) S6_ARCH=x86_64 ;; arm64) S6_ARCH=aarch64 ;; *) echo "no build for $TARGETARCH" >&2; exit 1 ;; esac; \
-    KASM_DEB="kasmvncserver_bookworm_${KASMVNC_VERSION}_${TARGETARCH}.deb"; \
+    KASM_DEB="kasmvncserver_debian_bookworm_${KASMVNC_VERSION}_${TARGETARCH}.deb"; \
     cd /tmp/vendor; \
     for f in "$KASM_DEB" s6-overlay-noarch.tar.xz "s6-overlay-${S6_ARCH}.tar.xz"; do \
       cp "/mnt/vendor/$f" .; \

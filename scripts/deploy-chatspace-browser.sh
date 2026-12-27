@@ -234,7 +234,7 @@ build() {
     rm -rf \"\$dir\"
     install -d -m 700 \"\$dir\" \"\$dir/vendor\"
     tar -xf - -C \"\$dir\"
-    cp ${REMOTE_VENDOR}/kasmvncserver_bookworm_* ${REMOTE_VENDOR}/s6-overlay-* \"\$dir/vendor/\"
+    cp ${REMOTE_VENDOR}/kasmvncserver_* ${REMOTE_VENDOR}/s6-overlay-* \"\$dir/vendor/\"
     docker build --build-context vendor=\"\$dir/vendor\" --build-arg FIREFOX_VERSION=${FIREFOX_VERSION} \
       --label agency-hub.chatspace-browser.revision=${revision} --label agency-hub.chatspace-browser.firefox=${FIREFOX_VERSION} \
       -t ${tag} \"\$dir/context\"

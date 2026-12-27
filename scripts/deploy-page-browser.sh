@@ -288,7 +288,7 @@ build() {
   [[ "$protocol" =~ ^[0-9]+\.[0-9]+$ ]] || fail "the operator's protocol cannot be read in $APP_DIR/src/rpc/protocol.ts"
   files=(
     "chrome/google-chrome-stable_${chrome_version}_${deb_arch}.deb"
-    "kasmvnc/kasmvncserver_bookworm_${kasm_version}_${deb_arch}.deb"
+    "kasmvnc/kasmvncserver_debian_bookworm_${kasm_version}_${deb_arch}.deb"
     "s6-overlay/s6-overlay-noarch.tar.xz"
     "s6-overlay/s6-overlay-${s6_arch}.tar.xz"
   )
