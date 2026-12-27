@@ -1,7 +1,7 @@
 // Firefox's sessionstore (`recovery.jsonlz4`) reader and the check that detects
 // OnlyMonster dropping a signed-in server tab onto its panel instead of
 // ChatSpace. Pure, zero external dependencies: runs inside the chatspace-browser
-// container on Node 22 and is unit-tested directly from `tests/`.
+// container on Node 26 and is unit-tested directly from `tests/`.
 
 const MOZ_LZ4_MAGIC = Buffer.from("mozLz40\0", "ascii");
 const MOZ_LZ4_HEADER_BYTES = 12;

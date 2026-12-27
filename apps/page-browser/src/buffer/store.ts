@@ -1,5 +1,5 @@
 // The buffer's database (plan §4.4): one SQLite file on the buffer volume,
-// through Node's own `node:sqlite` (no dependency; in Node 22 it is marked
+// through Node's own `node:sqlite` (no dependency; Node marks it
 // experimental — the operator runs with --no-warnings).
 //
 // - WAL with synchronous=FULL by default and always through migration and

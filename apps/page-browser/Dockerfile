@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Project Browser — the image of a Fansly page's browser (plan §3.1; stage 3,
 # PR 2). Google Chrome Stable, KasmVNC as its X server and the owner's
-# screen, Node.js 22 for the operator, nftables, s6-overlay. One container
+# screen, Node.js 26 for the operator, nftables, s6-overlay. One container
 # per page; scripts/deploy-page-browser.sh builds it on the server and runs it
 # with docker-compose.page-browser.yml.
 #
@@ -15,7 +15,7 @@
 # s6 starts the egress rules, their kernel check, the screen, the CDP holder,
 # the operator and its watchdog (src/, run by Node's type stripping); Chrome
 # is a service that stays down until the operator starts it.
-FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 ARG TARGETARCH
 ARG CHROME_VERSION=156.0.8078.47-1
