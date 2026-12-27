@@ -11,7 +11,7 @@
  * Outside `src` on purpose: no app's tsconfig compiles it, and it imports nothing (a plain plugin object).
  */
 
-/** An ESTree node as Rollup's `this.parse` gives it (offsets into the code it was handed). */
+/** An ESTree node as the bundler's `this.parse` gives it (offsets into the code it was handed). */
 interface AstNode {
   type: string;
   start: number;

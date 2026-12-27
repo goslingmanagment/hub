@@ -35,6 +35,9 @@ describe("the schemas marked for the bundler", () => {
   it("marks a const built by a call, its arguments included, and leaves plain values and statements", () => {
     expect(mark("export const a = z.object({ ...b.shape, at: iso() });"))
       .toBe("export const a = /* @__PURE__ */ (() => (z.object({ ...b.shape, at: iso() })))();");
+    // The routes' own object: with no call in it, it kept every schema it names in the bundle.
+    expect(mark("const routes = { rows: { response: { 200: rows, ...errors } } };"))
+      .toBe("const routes = /* @__PURE__ */ (() => ({ rows: { response: { 200: rows, ...errors } } }))();");
     expect(mark("export const LIST = [\"a\", \"b\"]; export const f = () => g(); let n = g(); register(n);")).toBeNull();
   });
 

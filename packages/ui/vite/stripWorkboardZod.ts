@@ -8,8 +8,9 @@
  * 1. The SDK and its runtime read the same compact registry in `leanRouteSchemas.ts`. Build the data from the two
  *    generated SDK tables in Node so browsers never have to join them or read the operation names twice.
  * 2. In `packages/contracts/src` and `packages/shared/src`, a top-level `const` built by a call (`z.object(…)`,
- *    `count.optional()`) is marked pure, so Rollup drops each schema nobody reads out of a module imported for its
- *    constants. Those initialisers only build values; the modules' statements are left as they are.
+ *    `count.optional()`) or with a spread (`{ 200: answer, ...errors }`) is marked pure, so Rolldown drops each schema
+ *    nobody reads out of a module imported for its constants: to it a spread may run a getter, and one kept object of
+ *    routes keeps all their schemas. Those initialisers only build values; the modules' statements are left as they are.
  * 3. A bundle that still carries Zod or `routeSchemas` fails the build, naming the chunk.
  *
  * A schema a Workboard screen reads at run time brings Zod back: check the fields by hand instead, as
@@ -20,7 +21,7 @@
 import { fileURLToPath } from "node:url";
 import { leanRouteData } from "./leanRouteData.ts";
 
-/** An ESTree node as Rollup's `this.parse` gives it (offsets into the code it was handed). */
+/** An ESTree node as the bundler's `this.parse` gives it (offsets into the code it was handed). */
 interface AstNode {
   type: string;
   start: number;
@@ -45,24 +46,27 @@ const TEXT_ASSET = /\.(?:css|html|js|json|map|svg|txt)$/;
 const LEAN_ROUTE_DATA = fileURLToPath(new URL("./leanRouteData.ts", import.meta.url));
 const LEAN_ROUTE_SCHEMAS = fileURLToPath(new URL("./leanRouteSchemas.ts", import.meta.url));
 
-/** Whether evaluating this expression calls anything (a function's own body runs later, and is not looked into). */
-function calls(value: unknown): boolean {
+/** What the bundler takes for code that may do something, so it keeps the value even when nobody reads it. */
+const MAY_RUN = new Set(["CallExpression", "NewExpression", "SpreadElement"]);
+
+/** Whether evaluating this expression may run any code (a function's own body runs later, and is not looked into). */
+function mayRun(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
-  if (Array.isArray(value)) return value.some(calls);
+  if (Array.isArray(value)) return value.some(mayRun);
   const node = value as AstNode;
-  if (node.type === "CallExpression" || node.type === "NewExpression") return true;
+  if (MAY_RUN.has(node.type)) return true;
   if (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") return false;
-  return Object.entries(node).some(([key, child]) => key !== "type" && key !== "start" && key !== "end" && calls(child));
+  return Object.entries(node).some(([key, child]) => key !== "type" && key !== "start" && key !== "end" && mayRun(child));
 }
 
-/** Each top-level `const` built by a call, wrapped so the bundler may drop it whole when nobody reads it. */
+/** Each top-level `const` built by a call or with a spread, wrapped so the bundler may drop it whole when nobody reads it. */
 export function markSchemasPure(code: string, root: unknown): string | null {
   const ranges: Array<[number, number]> = [];
   for (const statement of (root as AstNode & { body: AstNode[] }).body) {
     const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration as AstNode | null : statement;
     if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") continue;
     for (const { init } of declaration.declarations as Array<{ init: AstNode | null }>) {
-      if (init !== null && calls(init)) ranges.push([init.start, init.end]);
+      if (init !== null && mayRun(init)) ranges.push([init.start, init.end]);
     }
   }
   if (ranges.length === 0) return null;

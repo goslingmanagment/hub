@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { basename } from "node:path";
 import { WORKBOARD_BASE } from "./src/base.ts";
 import { precompressAssets } from "../../packages/ui/vite/precompressAssets.ts";
-import { webResolve } from "../../packages/ui/vite/resolve.ts";
+import { webCssTarget, webResolve } from "../../packages/ui/vite/resolve.ts";
 import { stripRouteProse } from "../../packages/ui/vite/stripRouteProse.ts";
 import { stripWorkboardZod } from "../../packages/ui/vite/stripWorkboardZod.ts";
 
@@ -53,7 +53,6 @@ function nameEveryScreen(): PluginOption {
     // Leave anything other than a literal Hub row intact, including every shared address and redirect.
     transform(code, id) {
       if (!id.endsWith("/packages/ui/src/screens.ts")) return null;
-      // Rollup supplies source offsets in addition to the base ESTree node types.
       const offsets = (node: object) => node as { start: number; end: number };
       for (const statement of this.parse(code).body) {
         const node = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
@@ -117,25 +116,29 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: base(),
     plugins,
-    resolve: webResolve(__dirname),
+    resolve: webResolve(import.meta.dirname),
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      cssTarget: webCssTarget,
       // `.vite/manifest.json`: which chunks a screen loads, for the page's preloads. Hub serves no dotfile (api/server.ts).
       manifest: true,
-      // As the console's: these packages' modules have no top-level effect outside themselves.
-      rollupOptions: {
+      // `treeshake`, as the console's: these packages' modules have no top-level effect outside themselves.
+      rolldownOptions: {
         // Keep React and the router cacheable across screen edits. Share a single set of icons instead of dozens of
-        // tiny per-icon requests on a first visit. Only the named modules move, never their callers or lazy screens.
+        // tiny per-icon requests on a first visit. A group takes what its modules import too: every package they
+        // import is named here, so no app code moves into one.
         output: {
-          onlyExplicitManualChunks: true,
-          manualChunks(id) {
-            if (id.includes("commonjsHelpers.js") || /\/node_modules\/(react|react-dom|react-router|scheduler|cookie|set-cookie-parser)\//.test(id)) return "foundation";
-            if (id.includes("/node_modules/lucide-react/")) return "icons";
-            return undefined;
+          codeSplitting: {
+            groups: [
+              { name: "foundation", test: /\/node_modules\/(?:react|react-dom|react-router|scheduler|cookie|set-cookie-parser)\// },
+              { name: "icons", test: /\/node_modules\/lucide-react\// },
+              // What starts with the page is one file, not one for each set of screens that share a part of it.
+              { name: "app", tags: ["$initial"] },
+            ],
           },
         },
-        treeshake: { moduleSideEffects: (id) => !/\/packages\/(contracts|sdk|shared)\/src\//.test(id) },
+        treeshake: { moduleSideEffects: (id) => !/\/packages\/(?:contracts|sdk|shared|ui)\/src\/.+\.tsx?$/.test(id) },
       },
     },
     server: {

@@ -2,7 +2,7 @@ import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { precompressAssets } from "../../packages/ui/vite/precompressAssets.ts";
-import { webResolve } from "../../packages/ui/vite/resolve.ts";
+import { webCssTarget, webResolve } from "../../packages/ui/vite/resolve.ts";
 import { stripRouteProse } from "../../packages/ui/vite/stripRouteProse.ts";
 
 // Long-lived third-party code in chunks of its own, so their file names (content hashes) stay the
@@ -46,13 +46,13 @@ function packageOf(id: string): string | undefined {
   return scope?.startsWith("@") ? `${scope}/${name}` : scope;
 }
 
-function manualChunks(id: string): string | undefined {
-  const name = packageOf(id);
-  if (!name) return undefined;
-  if (vendorPackages.has(name)) return "vendor";
-  if (chartsPackages.has(name) || name.startsWith("d3-")) return "charts";
-  return undefined;
-}
+// A group takes what its modules import too; the first group has the first choice.
+const chunkGroups = [
+  { name: "vendor", test: (id: string) => vendorPackages.has(packageOf(id) ?? "") },
+  { name: "charts", test: (id: string) => /^d3-/.test(packageOf(id) ?? "") || chartsPackages.has(packageOf(id) ?? "") },
+  // What starts with the page is one file, not one for each set of screens that share a part of it.
+  { name: "app", tags: ["$initial" as const] },
+];
 
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:3000";
 
@@ -71,13 +71,15 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins,
-    resolve: webResolve(__dirname),
+    resolve: webResolve(import.meta.dirname),
     build: {
-      rollupOptions: {
-        output: { manualChunks },
+      cssTarget: webCssTarget,
+      rolldownOptions: {
+        output: { codeSplitting: { groups: chunkGroups } },
         // No module of these packages has a top-level effect outside itself (a scan of every top-level
-        // statement): one nothing imports from may be left out, and one only a lazy screen needs moves there.
-        treeshake: { moduleSideEffects: (id) => !/\/packages\/(contracts|sdk|shared)\/src\//.test(id) },
+        // statement): one nothing imports from may be left out, and one only a lazy screen needs moves there, though
+        // the kit's index names them all.
+        treeshake: { moduleSideEffects: (id) => !/\/packages\/(?:contracts|sdk|shared|ui)\/src\/.+\.tsx?$/.test(id) },
       },
     },
     server: {
