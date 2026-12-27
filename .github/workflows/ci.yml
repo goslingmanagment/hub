@@ -242,7 +242,7 @@ jobs:
       # still check the types.
       - name: Typecheck
         if: matrix.part == 'typecheck'
-        run: node scripts/ci-side-by-side.mjs types
+        run: node scripts/side-by-side.mjs types
 
       # One thread per vCPU; a laptop's `pnpm lint` keeps to one.
       - name: Lint (family standard + architecture walls)
@@ -254,7 +254,7 @@ jobs:
       # answers.
       - name: Contracts, tokens, barrels, client vendor
         if: matrix.part == 'lint' && !cancelled()
-        run: node scripts/ci-side-by-side.mjs tree
+        run: node scripts/side-by-side.mjs tree
 
       # No test Postgres here: test:unit sets HUB_TEST_POSTGRES=off, and a
       # unit file that needs a database fails ("no test Postgres was
