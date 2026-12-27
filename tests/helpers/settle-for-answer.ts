@@ -77,7 +77,10 @@ async function waiting(pool: Pool, now: Date): Promise<{ prepared: boolean; mark
   return rows[0]!;
 }
 
-/** What a step writes, and so may read otherwise the second time (0487: `wb_projector` writes no other table). */
+/**
+ * What a step writes, and so may read otherwise the second time. `wb_projector` may write one column besides (0517,
+ * `shift_reviews.stale_at`): it may not read it, and that is done beside a step, which has nothing beside it here.
+ */
 const OF_THE_STEP = /\bwb_|\b(?:insert into|update|delete from)\b/i;
 
 /**
