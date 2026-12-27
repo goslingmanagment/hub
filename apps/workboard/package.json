@@ -7,7 +7,7 @@
     "dev": "vite",
     "demo": "vite --mode demo --port 5190 --strictPort",
     "build": "tsc -p tsconfig.json && vite build",
-    "typecheck": "node ../../scripts/typecheck.mjs workboard"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.80.7",

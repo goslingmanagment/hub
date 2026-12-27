@@ -28,8 +28,7 @@ Production is `agency-de` (`root@152.53.191.242`, `/opt/agency-hub`).
 - A sum stands only under the period and filter it was read for.
 
 ## Check
-- `pnpm typecheck` (one program: `pnpm typecheck workboard`), `pnpm exec eslint <files>`,
-  `HUB_TEST_POSTGRES=off pnpm exec vitest run <unit files>`.
+- `pnpm typecheck`, `pnpm exec eslint <files>`, `HUB_TEST_POSTGRES=off pnpm exec vitest run <unit files>`.
   `*.integration.test.ts` needs Docker: leave it to CI. `vitest run -u <file>` updates the whole suite: the path goes before `-u`.
 - API contract changed: `pnpm contracts:generate`; a client takes the new SDK with `node scripts/vendor-sdk.mjs <its kernel-sdk>`.
   Rebase with `scripts/rebase-main.sh`: it regenerates the generated files instead of merging them.

@@ -40,10 +40,10 @@ concurrency:
 # a deploy requires (scripts/main-ci-gate.sh).
 #
 # Runners: GitHub-hosted only, 4 vCPUs each. Whatever keeps all four busy runs
-# on ubuntu-24.04-arm (types, lint, unit parts, integration shards): its vCPUs
-# are cores, the x64 runner's are two cores of two threads, on one of several
-# processors by luck. The gates, the image (production is amd64) and ChatGoose
-# Doctor run on ubuntu-24.04.
+# on ubuntu-24.04-arm (lint, unit parts, integration shards): its vCPUs are
+# cores, the x64 runner's are two cores of two threads, on one of several
+# processors by luck. The gates, the types (few threads, faster on x64), the
+# image (production is amd64) and ChatGoose Doctor run on ubuntu-24.04.
 # (The gates were on ubuntu-slim until 2026-11-17, when GitHub stopped
 # acquiring its jobs: «The job was not acquired by Runner of type hosted even
 # after multiple attempts».)
@@ -186,9 +186,9 @@ jobs:
   # is invisible to the gate (see the fingerprint job) does.
   #
   # Six parts side by side, each on a 4-vCPU runner of its own:
-  #   typecheck  the types, and beside them barrel order, contracts and token
-  #              freshness, the vendor compile (scripts/ci-types-part.mjs);
-  #   lint       ESLint (family standard + architecture walls);
+  #   typecheck  the four type programs of `pnpm typecheck`, side by side;
+  #   lint       ESLint (family standard + architecture walls), then barrel
+  #              order, contracts and token freshness, the vendor compile;
   #   unit k/3   a third of the reliable unit tests, packed by measured
   #              duration (vitest --shard; no test Postgres);
   #   image      the production image build (BuildKit with the GitHub Actions
@@ -198,9 +198,9 @@ jobs:
   # the Quality Gate needs every part green.
   static:
     name: Static checks (${{ matrix.part }})
-    # On arm64 the types took 12-23 s against 20-32 s on x64, the lint 32-36 s
-    # against 36-56 s, by the processor a job drew (measured 27.12).
-    runs-on: ${{ matrix.part == 'image' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    # Each part where it is the faster (measured 27.12, the step alone): the
+    # lint 32-36 s on arm64 and 36-56 s on x64, the types 98-102 s and 60-70 s.
+    runs-on: ${{ (matrix.part == 'typecheck' || matrix.part == 'image') && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
     timeout-minutes: 25
@@ -238,17 +238,23 @@ jobs:
         if: matrix.part != 'image'
         run: pnpm install --frozen-lockfile
 
-      # Every check of this part only reads the tree, so they run beside each
-      # other in one step: what each one is for stands in the script, and a red
-      # one names itself and shows its own output. Docker explicitly consumes
-      # this successful check; direct Docker builds still check the types.
-      - name: Types, contracts, tokens, barrels, client vendor
+      # Docker explicitly consumes this successful check; direct Docker builds
+      # still check the types.
+      - name: Typecheck
         if: matrix.part == 'typecheck'
-        run: node scripts/ci-types-part.mjs
+        run: node scripts/ci-side-by-side.mjs types
 
+      # One thread per vCPU; a laptop's `pnpm lint` keeps to one.
       - name: Lint (family standard + architecture walls)
         if: matrix.part == 'lint'
-        run: pnpm lint
+        run: pnpm lint --concurrency 4
+
+      # What each one is for stands in the script; a red one names itself and
+      # shows its own output. It runs after a red lint too: one push, all the
+      # answers.
+      - name: Contracts, tokens, barrels, client vendor
+        if: matrix.part == 'lint' && !cancelled()
+        run: node scripts/ci-side-by-side.mjs tree
 
       # No test Postgres here: test:unit sets HUB_TEST_POSTGRES=off, and a
       # unit file that needs a database fails ("no test Postgres was
