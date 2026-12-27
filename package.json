@@ -66,6 +66,6 @@
   "dependencies": {
     "@agency_hub_core/platform-core": "workspace:*",
     "argon2": "^0.44.0",
-    "pg-boss": "~12.14.0"
+    "pg-boss": "^12.43.0"
   }
 }

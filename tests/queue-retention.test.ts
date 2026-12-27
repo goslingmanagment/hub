@@ -61,7 +61,7 @@ const LIBRARY_DEFAULTS: StoredRetention = {
 /**
  * A pg-boss stand-in that models the two behaviours this reconcile depends on:
  * `updateQueue` matches ZERO rows for a queue that does not exist, and
- * COALESCEs each supplied field over what is stored (`plans.js:533`).
+ * COALESCEs each supplied field over what is stored.
  */
 function createQueueStore(options?: {
   /** Names that already exist, on library defaults. */
@@ -107,7 +107,7 @@ function createQueueStore(options?: {
 
 describe("reconcileQueueRetention", () => {
   it("sends only the retention whitelist, never policy or partition", async () => {
-    // pg-boss THROWS on either key (manager.js:677-683), so a reused creation
+    // pg-boss THROWS on either key, so a reused creation
     // options object would take a role's boot down.
     const store = createQueueStore({
       existing: QUEUE_RETENTION_SETTINGS.map((setting) => setting.queue),

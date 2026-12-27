@@ -31,7 +31,7 @@ describe("OFAPI event job retries", () => {
     const calls: string[] = [];
     const fail = vi.fn<PgBoss["fail"]>().mockImplementation(async () => {
       calls.push("fail");
-      return {};
+      return { jobs: ["job-2"], requested: 1, affected: 1 };
     });
     const error = vi.fn();
     await processOfapiEventJobs(jobs, async (job) => {
