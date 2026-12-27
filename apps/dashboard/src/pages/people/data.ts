@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { moscowToday } from "@agency_hub_core/look/moscow";
+import { aiChatterLimitsQuery } from "@/api/adminAiSpend";
 import { adminPagesQuery } from "@/api/adminPages";
 import { USERS_KEY, usersQuery } from "@/api/adminUsers";
 import { kernel } from "@/api/sdk";
@@ -17,8 +18,7 @@ import { kernel } from "@/api/sdk";
  * sign-in, disable and restore, delete for good, open and remove a page.
  * A minted link lives only in its mutation's result (gcTime 0) until the window
  * showing it closes and resets it: never in a query cache, a log or a URL path.
- * Query keys start with "access", but for the logins and the page catalog: one cache entry each with the console's
- * other screens (`usersQuery` of api/adminUsers.ts, `adminPagesQuery` of api/adminPages.ts).
+ * Logins, the page catalog and daily AI limits share their cache entries with Hub's other screens.
  */
 
 export type AdminUser = KernelOperationResponse<"adminListUsers">[number];
@@ -26,7 +26,6 @@ export type { AdminPage } from "@agency_hub_core/ui/people/registry";
 export { pagesByModel } from "@agency_hub_core/ui/people/registry";
 export type DeviceItem = KernelOperationResponse<"adminListDeviceTokens">[number];
 export type LinkItem = KernelOperationResponse<"adminListAccountLinks">[number];
-type AiLimits = KernelOperationResponse<"adminAiChatterLimits">;
 
 /** A write here refreshes every reader of the logins (the key is api/adminUsers.ts'). */
 export { USERS_KEY };
@@ -51,11 +50,9 @@ export function useUserLinks(userId: number) {
 
 /** Today's AI limit and spend of one person (`adminAiChatterLimits`), read only. */
 export function useAiLimit(userId: number) {
-  const day = moscowToday();
   return useQuery({
-    queryKey: ["access", "ai-limits", day] as const,
-    queryFn: () => kernel.adminAiChatterLimits({ query: { day } }),
-    select: (data: AiLimits) => ({ row: data.chatters.find((chatter) => chatter.userId === userId) ?? null }),
+    ...aiChatterLimitsQuery(moscowToday()),
+    select: (data) => ({ row: data.chatters.find((chatter) => chatter.userId === userId) ?? null }),
     staleTime: 60_000,
   });
 }

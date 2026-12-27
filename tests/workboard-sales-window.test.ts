@@ -1,12 +1,30 @@
 import { expect, it, vi } from "vitest";
 import { addDays } from "@agency_hub_core/look/moscow";
 import { keepShown, readWindow, salesWindowQuery } from "../apps/workboard/src/shared/sales/window.ts";
+import { pageMassMessagesQuery } from "../apps/workboard/src/screens/sales/massMessagesData.ts";
 import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteQueryObserverOptions } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const teamSalesList = vi.hoisted(() => vi.fn());
 vi.mock("../apps/workboard/src/shared/hub.ts", () => ({ kernel: { teamSalesList } }));
 
 const today = "2026-12-22";
+
+it("keeps mass message earnings for pagination but never for another list or page", async () => {
+  const kernel = { pageMassMessages: vi.fn() };
+  const all = pageMassMessagesQuery(kernel, "page-a", "all", 50, 0);
+  const observer = new QueryObserver(new QueryClient(), all);
+  const answer = { totals: { salesNetMills: 7 }, rows: [{ list: "live" }] };
+  kernel.pageMassMessages.mockResolvedValueOnce(answer);
+  await observer.refetch();
+  observer.setOptions(pageMassMessagesQuery(kernel, "page-a", "all", 50, 50));
+  expect(observer.getCurrentResult()).toMatchObject({ isPlaceholderData: true, data: answer });
+  observer.setOptions(pageMassMessagesQuery(kernel, "page-a", "deleted", 50, 0));
+  expect(observer.getCurrentResult().data).toBeUndefined();
+  observer.setOptions(pageMassMessagesQuery(kernel, "page-b", "all", 50, 0));
+  expect(observer.getCurrentResult().data).toBeUndefined();
+  observer.setOptions(all);
+  expect(observer.getCurrentResult()).toMatchObject({ isPlaceholderData: false, data: answer });
+});
 
 /** A read of the period's own days; Hub names the end of a past one by the midnight after it. */
 function sales(from: string, to: string, asked: Array<{ from: string; to: string }> = [], day = today) {

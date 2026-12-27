@@ -1,16 +1,18 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { PageMassMessagesResponse } from "@agency_hub_core/contracts";
 import { Badge, EmptyState, ErrorState, Pagination, Section, Segmented, TableSkeleton, cx } from "@agency_hub_core/ui";
 import { formatCount, formatDate, formatMills } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { listOffset } from "@agency_hub_core/ui/fanLinks";
 import { useListParams } from "@agency_hub_core/ui/listParams";
+import { kernel } from "@/shared/hub";
 import { PageFilter } from "@/shared/PageFilter";
 import { Tiles, TilesSkeleton } from "@/shared/Tiles";
 import { useMe } from "@/shared/useMe";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePages } from "@/shared/usePages";
-import { usePageMassMessages, type MassMessageList } from "./massMessagesData";
+import { pageMassMessagesQuery, type MassMessageList } from "./massMessagesData";
 import { SalesHeader } from "./parts";
 
 const LIMIT = 50;
@@ -110,23 +112,27 @@ function MassMessagesPage({ page }: { page: string }) {
   const raw = search.get("list");
   const list: MassMessageList = LISTS.some((item) => item.value === raw) ? raw as MassMessageList : "all";
   const offset = listOffset(search.get("offset"));
-  const query = usePageMassMessages(page, list, LIMIT, offset);
+  const query = useQuery(pageMassMessagesQuery(kernel, page, list, LIMIT, offset));
   const data = query.data;
 
-  if (!data && query.isError) return <ErrorState onRetry={query.refetch} />;
   return (
     <>
-      {!data ? <><TilesSkeleton count={3} sub /><TableSkeleton rows={8} columns={7} /></> : (
-        <>
-          <div className="mass-totals">
-            <Tiles label="Итого по рассылкам" tiles={[
-              { label: "Заработали", value: formatMills(data.totals.salesNetMills), sub: `${formatCount(data.totals.salesCount)} ${ruPlural(data.totals.salesCount, "продажа", "продажи", "продаж")}, чаевые ${formatMills(data.totals.tipsMills)}` },
-              { label: "Отправлено", value: formatCount(data.totals.sent), sub: `${formatCount(data.total)} ${ruPlural(data.total, "рассылка", "рассылки", "рассылок")}` },
-              { label: "Прочитали", value: formatCount(data.totals.read), sub: percent(data.totals.read, data.totals.sent) ?? "—" },
-            ]} />
-            <p className="sales-sub">После комиссии, как в статистике рассылок Fansly.</p>
-          </div>
-          <Section title="Массовые рассылки" actions={<Segmented label="Список" value={list} onChange={(next) => update({ list: next === "all" ? null : next })} options={LISTS} />}>
+      {query.isPending && <TilesSkeleton count={3} sub />}
+      {data && (
+        <div className="mass-totals">
+          <Tiles label="Итого по рассылкам" tiles={[
+            { label: "Заработали", value: formatMills(data.totals.salesNetMills), sub: `${formatCount(data.totals.salesCount)} ${ruPlural(data.totals.salesCount, "продажа", "продажи", "продаж")}, чаевые ${formatMills(data.totals.tipsMills)}` },
+            { label: "Отправлено", value: formatCount(data.totals.sent), sub: `${formatCount(data.total)} ${ruPlural(data.total, "рассылка", "рассылки", "рассылок")}` },
+            { label: "Прочитали", value: formatCount(data.totals.read), sub: percent(data.totals.read, data.totals.sent) ?? "—" },
+          ]} />
+          <p className="sales-sub">После комиссии, как в статистике рассылок Fansly.</p>
+        </div>
+      )}
+      <Section title="Массовые рассылки" actions={<Segmented label="Список" value={list} onChange={(next) => update({ list: next === "all" ? null : next })} options={LISTS} />}>
+        {query.isPending && <TableSkeleton rows={8} columns={7} />}
+        {!data && query.isError && <ErrorState onRetry={query.refetch} />}
+        {data && (
+          <>
             <div className="ui-table-wrap">
               <table className={cx("ui-table mass-table", query.isFetching && "ui-table--refreshing")}>
                 <thead>
@@ -178,10 +184,10 @@ function MassMessagesPage({ page }: { page: string }) {
               </table>
             </div>
             {data.total > 0 && <Pagination offset={offset} limit={LIMIT} total={data.total} onPageChange={(next) => update({ offset: next === 0 ? null : String(next) })} />}
-          </Section>
-        </>
-      )}
-      <Automations items={data?.automations} />
+          </>
+        )}
+      </Section>
+      {(data || query.isPending) && <Automations items={data?.automations} />}
     </>
   );
 }
