@@ -980,7 +980,6 @@ export async function processSyncPageExecuteJob(
     if (wakeupTarget && result.continuationPriority !== null) {
       await sendSyncPageWakeup(boss, {
         platformAccountId: result.platformAccountId,
-        priority: result.continuationPriority,
         provider: wakeupTarget.provider,
         egressKey: wakeupTarget.egressKey,
         db: queueDb,
@@ -1040,15 +1039,8 @@ async function runSyncPageExecutorWorker(
         const jobs = await boss.fetch<SyncPageExecutePayload>(SYNC_PAGE_EXECUTE_QUEUE, {
           batchSize: 1,
           includeMetadata: true,
-          // Page jobs are FIFO within the available groups. Strict numeric
-          // priority has no aging in pg-boss: a continuously replaced
-          // priority-30 page can starve an older priority-25 singleton
-          // forever, including after that page receives a manual request.
-          // Stream priority remains durable inside page_sync_states; the
-          // fixed page singleton and tail-inserted successor provide the
-          // cross-page fairness quantum.
-          priority: false,
-          orderByCreatedOn: true,
+          // Page jobs are FIFO within the available groups: none has a
+          // priority (sendSyncPageWakeup).
           groupConcurrency: 1,
           ignoreGroups: activeGroupIds.length > 0 ? activeGroupIds : null,
         });

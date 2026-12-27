@@ -139,7 +139,6 @@ export async function runSyncPlannerCycle(
   for (const page of orderedWork) {
     const wakeupId = await sendSyncPageWakeup(boss, {
       platformAccountId: page.pageId,
-      priority: page.priority,
       provider: page.platform,
       egressKey: page.egressKey,
     });

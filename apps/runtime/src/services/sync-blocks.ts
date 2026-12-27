@@ -7,7 +7,6 @@ import {
   pausePageSync,
   requestPageSync as requestPageSyncRows,
   resetPageSync,
-  resolvePageSyncPriority,
   resumePageSync,
   SYNC_DOMAIN_POLICY,
   type LegacyExecutorStream,
@@ -334,17 +333,10 @@ async function enqueueBlockWakeup(
     platformAccountId: number;
     platform: Platform;
     egressKey: string;
-    tasks: SyncStream[];
-    reason: "manual" | "reset";
   },
 ) {
-  const priority = input.tasks.reduce((current, task) => {
-    return Math.max(current, resolvePageSyncPriority(task, input.reason));
-  }, 0);
-
   return sendSyncPageWakeup(boss, {
     platformAccountId: input.platformAccountId,
-    priority,
     provider: input.platform,
     egressKey: input.egressKey,
   });
@@ -432,8 +424,6 @@ export async function triggerSyncBlock(
     platformAccountId: stored.page.id,
     platform: stored.page.platform,
     egressKey: resolveStoredProxyEgressKey(stored.proxy),
-    tasks,
-    reason: "manual",
   });
 
   return {
@@ -541,8 +531,6 @@ export async function resumeSyncBlock(
       platformAccountId: stored.page.id,
       platform: stored.page.platform,
       egressKey: resolveStoredProxyEgressKey(stored.proxy),
-      tasks: resumableTasks,
-      reason: "manual",
     });
   }
 
@@ -625,8 +613,6 @@ export async function resetSyncBlock(
     platformAccountId: stored.page.id,
     platform: stored.page.platform,
     egressKey: resolveStoredProxyEgressKey(stored.proxy),
-    tasks,
-    reason: "reset",
   });
 
   return {
