@@ -952,7 +952,8 @@ export async function buildApiServer(appContext: AppContext) {
         cacheControl: false,
         setHeaders: (reply, path) => {
           const asset = path.startsWith(assetsDir);
-          void reply.header("cache-control", asset ? "public, max-age=31536000, immutable" : "public, max-age=0");
+          // The frame's page has said its own by now (sendWorkboardFrame).
+          if (!reply.hasHeader("cache-control")) void reply.header("cache-control", asset ? "public, max-age=31536000, immutable" : "public, max-age=0");
           if (asset) void reply.header("vary", "Accept-Encoding");
         },
       });
