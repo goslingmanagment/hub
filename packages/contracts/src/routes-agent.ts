@@ -744,7 +744,8 @@ export const agentSyncStreamEnum = z.enum([
   "media_stats",
 ]);
 
-/** = CHECK `observations_source_check`, exactly seven. */
+/** = CHECK `observations_source_check` (`OBSERVATION_SOURCES` in packages/db). A value missing here
+ *  turns every answer that carries such a row into a 500. */
 export const agentObservationSourceEnum = z.enum([
   "webhook",
   "pull",
@@ -754,6 +755,7 @@ export const agentObservationSourceEnum = z.enum([
   "operator",
   "ofapi_capture",
   "fansly_ws",
+  "browser_site",
 ]);
 
 // ---------------------------------------------------------------------------

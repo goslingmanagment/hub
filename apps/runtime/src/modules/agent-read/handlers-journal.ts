@@ -28,6 +28,7 @@ import {
   readAgentObservationsHighWater,
   summarizeAgentTransactionDataset,
   type AgentDatasetFilter,
+  type ObservationSource,
 } from "@agency_hub_core/db";
 import type { Platform } from "@agency_hub_core/shared";
 
@@ -262,7 +263,8 @@ export async function handleAgentObservations(
         observationRef: row.observationRef,
         receivedAt: iso(row.receivedAt),
         observedAt: isoOrNull(row.observedAt),
-        source: row.source as AgentObservationsResponse["items"][number]["source"],
+        // The database's type, not the answer's: a source the contract does not list fails the type check.
+        source: row.source as ObservationSource,
         producer: row.producer,
         platform: row.platform as Platform | null,
         pageLabel: row.pageLabel,
@@ -393,7 +395,7 @@ export async function handleAgentObservationPayload(
   return {
     observationRef: row.observationRef,
     kind: row.kind,
-    source: row.source as AgentObservationPayloadResponse["source"],
+    source: row.source as ObservationSource,
     receivedAt: iso(row.receivedAt),
     payloadSha256: row.payloadSha256,
     // The ROW exists and the body does not: absence never encodes a decision.
