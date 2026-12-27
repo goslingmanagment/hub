@@ -316,7 +316,7 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       zod:
-        specifier: ^4.6.7
+        specifier: ^4.1.5
         version: 4.6.7(patch_hash=47a34e5c9df6a04b9cd2287b61e7ec88d1a3bf25a05280556651b014ea405196)
 
   packages/shared:
