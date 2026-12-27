@@ -87,7 +87,7 @@ jobs:
       # Two commits deep: on a PR, the merge commit GitHub tests and its first
       # parent, the base branch's tip — the integration scope diffs the two.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -215,7 +215,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # pnpm's version comes from package.json's "packageManager": one pin, no
       # drift. The action wipes its install directory first, so it stays in
@@ -229,7 +229,7 @@ jobs:
 
       - name: Setup Node.js
         if: matrix.part != 'image'
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -367,7 +367,7 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         id: buildx
@@ -451,7 +451,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # The test Postgres image downloads while pnpm installs, instead of
       # after it, when global-setup starts the cluster.
@@ -464,7 +464,7 @@ jobs:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -519,7 +519,7 @@ jobs:
         part: [tests, vet]
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -527,7 +527,7 @@ jobs:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
@@ -554,7 +554,7 @@ jobs:
       # vet. A miss rebuilds everything. Only main publishes Go caches.
       - name: Go's modules and build cache
         id: go-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
@@ -621,7 +621,7 @@ jobs:
 
       - name: Keep Go's modules and build cache
         if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cache/go-build

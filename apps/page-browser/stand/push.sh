@@ -45,7 +45,7 @@ chrome="$(git -C "$REPO" show "$rev:apps/page-browser/Dockerfile" | sed -n 's/^A
 [[ "$chrome" =~ ^[0-9]+(\.[0-9]+){3}-[0-9]+$ ]] || { echo "no CHROME_VERSION in $rev's Dockerfile" >&2; exit 1; }
 files=(
   "chrome/google-chrome-stable_${chrome}_amd64.deb"
-  kasmvnc/kasmvncserver_bookworm_1.5.0_amd64.deb
+  kasmvnc/kasmvncserver_debian_bookworm_1.5.2_amd64.deb
   s6-overlay/s6-overlay-noarch.tar.xz
   s6-overlay/s6-overlay-x86_64.tar.xz
 )

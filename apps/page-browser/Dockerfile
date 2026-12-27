@@ -19,7 +19,7 @@ FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed
 
 ARG TARGETARCH
 ARG CHROME_VERSION=156.0.8078.47-1
-ARG KASMVNC_VERSION=1.5.0
+ARG KASMVNC_VERSION=1.5.2
 
 # Real fonts of Linux desktops. A page sees one set of them (fonts/, chosen
 # by page.sh --fonts, put in place by s6-rc.d/chrome/run): Liberation
@@ -39,7 +39,7 @@ RUN --mount=type=bind,from=vendor,target=/mnt/vendor \
     set -eu; \
     case "$TARGETARCH" in amd64) S6_ARCH=x86_64 ;; arm64) S6_ARCH=aarch64 ;; *) echo "no build for $TARGETARCH" >&2; exit 1 ;; esac; \
     CHROME_DEB="google-chrome-stable_${CHROME_VERSION}_${TARGETARCH}.deb"; \
-    KASM_DEB="kasmvncserver_bookworm_${KASMVNC_VERSION}_${TARGETARCH}.deb"; \
+    KASM_DEB="kasmvncserver_debian_bookworm_${KASMVNC_VERSION}_${TARGETARCH}.deb"; \
     cd /tmp/vendor; \
     for f in "$CHROME_DEB" "$KASM_DEB" s6-overlay-noarch.tar.xz "s6-overlay-${S6_ARCH}.tar.xz"; do \
       cp "/mnt/vendor/$f" .; \
