@@ -14,7 +14,7 @@
 #
 #   docker build --build-context vendor=<dir> \
 #     -t hub-chatspace-browser:<firefox version>-<commit> apps/chatspace-browser
-FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 ARG TARGETARCH
 ARG KASMVNC_VERSION=1.5.0
