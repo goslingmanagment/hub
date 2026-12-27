@@ -191,7 +191,7 @@ By default the script uses `--mode full`:
 - it runs migration filename preflight checks before the Docker build
 - it acquires local and remote deploy locks so two deploys cannot race over shared production state; while it holds the remote one it keeps a marker in `/opt/agency-hub/.monitor/` — the server monitor is given that directory alone, not the app directory, and sees a deploy by it
 - it performs a full Docker image build and does not fall back to dist-only unless `--mode auto` is explicitly requested
-- the canonical `node:22-bookworm-slim` base image is validated for `linux/amd64` and used unchanged by BuildKit, so a local alias cannot be mistaken for a private Docker Hub namespace
+- the canonical `node:26-bookworm-slim` base image is validated for `linux/amd64` and used unchanged by BuildKit, so a local alias cannot be mistaken for a private Docker Hub namespace
 - every built runtime image is labeled with the dependency checksum and source revision
 - after health checks, the running API, scheduler, and worker images must have labels matching the source revision and dependency checksum for this deploy
 - after a successful full deploy, the verified candidate is published under a dependency-checksum clean-base tag for future dist-only releases

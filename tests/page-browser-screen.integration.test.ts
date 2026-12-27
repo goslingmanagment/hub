@@ -106,7 +106,7 @@ async function fakeScreen() {
     socket.on("end", () => socket.destroy());
     socket.on("close", () => open.delete(socket));
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
-    socket.on("data", (data) => socket.write(Buffer.concat([Buffer.from("echo:"), data])));
+    socket.on("data", (data) => socket.write(Buffer.concat([Buffer.from("echo:"), data as Buffer])));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   return {

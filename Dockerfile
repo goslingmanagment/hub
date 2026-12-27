@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG NODE_BASE_IMAGE=node:22-bookworm-slim
+ARG NODE_BASE_IMAGE=node:26-bookworm-slim
 ARG APP_DEPENDENCY_CHECKSUM=unknown
 ARG APP_SOURCE_REVISION=unknown
 
@@ -10,7 +10,8 @@ ENV PNPM_HOME=/pnpm
 ENV COREPACK_HOME=/corepack
 ENV PATH=$PNPM_HOME:$PATH
 
-RUN corepack enable
+# Node stopped shipping corepack with 25: it reads the pinned pnpm from package.json, as before.
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 WORKDIR /app
 
@@ -40,7 +41,7 @@ ENV PNPM_HOME=/pnpm
 ENV COREPACK_HOME=/corepack
 ENV PATH=$PNPM_HOME:$PATH
 
-RUN corepack enable
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 WORKDIR /app
 

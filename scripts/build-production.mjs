@@ -71,7 +71,7 @@ async function buildPackage(packageDir, entryPoints, options = {}) {
     outdir: path.join(workspaceRoot, packageDir),
     platform: options.platform ?? "node",
     ...(options.splitting ? { splitting: true, chunkNames: "chunks/[name]-[hash]" } : {}),
-    target: options.target ?? "node22",
+    target: options.target ?? "node26",
   });
 }
 

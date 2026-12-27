@@ -7,7 +7,7 @@ any other.
 
 ## 1. Run the hub
 
-Docker and Node 22 with corepack (`pnpm@10.33.1`), as in CI:
+Docker, Node 26 and `pnpm@10.33.1`, as in CI:
 
 ```bash
 pnpm install
