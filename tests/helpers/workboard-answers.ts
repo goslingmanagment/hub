@@ -47,7 +47,8 @@ export async function readCatalog(client: Pick<PoolClient, "query">): Promise<Ca
     union all select proname, concat_ws(' ', case when prokind = 'a' then 'execute' end, prosrc, pg_get_function_sqlbody(oid))
       from pg_proc where pronamespace = 'public'::regnamespace and prorettype <> 'trigger'::regtype`);
   const texts = new Map<string, string | null>(tables.map((table) => [table.own, table.own === table.name ? null : table.name]));
-  for (const { name, text } of made) texts.set(name, `${texts.get(name) ?? ""} ${text}`);
+  // Of a function named as a table is, a question's word does not tell which of the two it means.
+  for (const { name, text } of made) texts.set(name, texts.get(name) === null ? "execute" : `${texts.get(name) ?? ""} ${text}`);
   return { tables, texts };
 }
 

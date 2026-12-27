@@ -28,13 +28,24 @@ jobs:
     if: github.event_name == 'schedule' && github.event.schedule == '20 2 * * 0,2-6'
     timeout-minutes: 20
 
-    # Checkout and the setup exactly as in ci.yml's static checks.
+    # Checkout, pnpm and the install exactly as in ci.yml's static checks.
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Node, pnpm and the packages
-        run: bash scripts/ci-setup.sh
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Whole api.integration file (the part PRs do not run)
         run: pnpm test:api:full
@@ -49,8 +60,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Node, pnpm and the packages
-        run: bash scripts/ci-setup.sh
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       # Vitest defaults to CPUs - 1 workers: three on a 4-vCPU runner. Every
       # DB file in this run shares ONE Postgres cluster

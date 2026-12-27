@@ -109,8 +109,9 @@ async function work(): Promise<{ state: string; last_error_class: string | null;
 }
 
 /** A host whose every read of `KEY` is answered by a 200 with a NUL in a
- *  string; runs until the work is quarantined, then 15 s of the engine's time
- *  more (a loop would have sent its third request by then). The engine's clock
+ *  string; runs until the work is quarantined, then 6 s of the wall more: what
+ *  brings the read back by a moment in the database goes by the wall, and a loop
+ *  would have sent its third request by then. The engine's clock
  *  goes five times as fast: by the wall this was 27 s of nothing but its own
  *  waits (the commit's tries 1 s apart, twice 5 s before the page is taken
  *  again, the takeover floor), and nothing here is about how long they are. */
@@ -127,7 +128,7 @@ async function runUntilQuarantined(capture: CaptureCodec) {
   await host.start();
   try {
     await waitFor(async () => ((await work())?.state === "quarantined" ? true : null), 45_000, "the quarantine");
-    await clock.sleep(15_000);
+    await sleep(6_000);
   } finally {
     await host.stop();
   }

@@ -39,18 +39,20 @@ concurrency:
 # Every push to main runs the integration suite, and main's Quality Gate is what
 # a deploy requires (scripts/main-ci-gate.sh).
 #
-# Runners: GitHub-hosted only, 4 vCPUs each. The gates, the unit parts and the
-# image run on ubuntu-24.04; the types, the lint and the integration shards on
-# ubuntu-24.04-arm.
+# Runners: GitHub-hosted only, 4 vCPUs each. Whatever keeps all four busy runs
+# on ubuntu-24.04-arm (types, lint, unit parts, integration shards): its vCPUs
+# are cores, the x64 runner's are two cores of two threads, on one of several
+# processors by luck. The gates, the image (production is amd64) and ChatGoose
+# Doctor run on ubuntu-24.04.
 # (The gates were on ubuntu-slim until 2026-11-17, when GitHub stopped
 # acquiring its jobs: «The job was not acquired by Runner of type hosted even
 # after multiple attempts».)
 #
-# Layout of a full run (measured 20.10, ~2.5 min wall): Gate fingerprint
-# (~15 s) → five static parts side by side — typecheck, lint, unit 1/2,
-# unit 2/2, image — and CI_HOSTED_SHARDS integration shards (default 6,
-# scripts/ci-shards.mjs), plus ChatGoose Doctor when its files change →
-# Quality Gate.
+# Layout of a full run: Gate fingerprint
+# → six static parts side by side — typecheck, lint, unit 1/3 to 3/3, image —
+# and CI_HOSTED_SHARDS integration shards (default 8, scripts/ci-shards.mjs),
+# plus ChatGoose Doctor when its files change → Quality Gate. The longest
+# part is an integration shard: what is off that path is kept simple.
 #
 # A pull request whose gate-visible tree equals its base's (prose only: the
 # Markdown the fingerprint ignores) runs no static or integration job: its
@@ -82,11 +84,6 @@ jobs:
       shard_total: ${{ steps.shards.outputs.shard_total }}
 
     steps:
-      # Its first start reads it from the runner's slow disk, 2-4 s: meanwhile
-      # the checkout is fetched.
-      - name: Wake Node.js up
-        run: node --version > /dev/null 2>&1 &
-
       # Two commits deep: on a PR, the merge commit GitHub tests and its first
       # parent, the base branch's tip — the integration scope diffs the two.
       - name: Checkout
@@ -94,7 +91,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      # The integration matrix: CI_HOSTED_SHARDS (1..8, default 6) shards,
+      # The integration matrix: CI_HOSTED_SHARDS (1..12, default 8) shards,
       # capped by what the measured weights need. See scripts/ci-shards.mjs.
       - name: Plan integration shards
         id: shards
@@ -148,7 +145,7 @@ jobs:
         run: |
           needed=true
           if [ "$ALWAYS" != true ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [ -n "$files" ]; then
-            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/(doctor-publish|ci-setup)\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
+            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/doctor-publish\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
           fi
           echo "doctor_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
 
@@ -188,12 +185,12 @@ jobs:
   # not rebuilt. An integration-only proof never skips it; a PR whose change
   # is invisible to the gate (see the fingerprint job) does.
   #
-  # Five parts side by side, each on a 4-vCPU runner of its own:
+  # Six parts side by side, each on a 4-vCPU runner of its own:
   #   typecheck  the types, and beside them barrel order, contracts and token
   #              freshness, the vendor compile (scripts/ci-types-part.mjs);
   #   lint       ESLint (family standard + architecture walls);
-  #   unit k/2   half of the reliable unit tests (vitest --shard; no test
-  #              Postgres);
+  #   unit k/3   a third of the reliable unit tests, packed by measured
+  #              duration (vitest --shard; no test Postgres);
   #   image      the production image build (BuildKit with the GitHub Actions
   #              layer cache) and its smokes — no pnpm install: the image
   #              builds from the checkout.
@@ -201,11 +198,9 @@ jobs:
   # the Quality Gate needs every part green.
   static:
     name: Static checks (${{ matrix.part }})
-    # The types and the lint keep all four vCPUs busy, and arm64 gives them
-    # more: its vCPUs are cores, the x64 runner's are two cores of two threads
-    # (measured 27.12, the step alone: the types 12-23 s against 20-32 s, the
-    # lint in four threads 32-36 s against 36-56 s, by the CPU a job draws).
-    runs-on: ${{ (matrix.part == 'typecheck' || matrix.part == 'lint') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # On arm64 the types took 12-23 s against 20-32 s on x64, the lint 32-36 s
+    # against 36-56 s, by the processor a job drew (measured 27.12).
+    runs-on: ${{ matrix.part == 'image' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
     timeout-minutes: 25
@@ -214,33 +209,34 @@ jobs:
       # part's record.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
-        part: [typecheck, lint, unit 1/2, unit 2/2, image]
+        part: [typecheck, lint, unit 1/3, unit 2/3, unit 3/3, image]
     env:
       IMAGE: agency_hub_core/runtime:ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
-      # The runner's disk is slow. The workspace, 36,000 files once installed,
-      # goes into memory with pnpm's store (~1 GB of the runner's 16); and
-      # Node.js, 2-4 s to start the first time, is read from the disk while
-      # the checkout is fetched. With scripts/ci-setup.sh a job is at its own
-      # work in ~9 s instead of ~16 (medians of four, 27.12).
-      - &workspace-in-memory
-        name: Workspace in memory
-        run: |
-          sudo mount -t tmpfs -o "size=8g,uid=$(id -u),gid=$(id -g),mode=755" tmpfs "$RUNNER_WORKSPACE"
-          mkdir -p "$GITHUB_WORKSPACE"
-          echo "npm_config_store_dir=$RUNNER_WORKSPACE/pnpm-store" >> "$GITHUB_ENV"
-          (node --version; corepack --version) > /dev/null 2>&1 &
-
       - name: Checkout
         uses: actions/checkout@v6
 
-      # The runner's own Node 22, the pnpm of package.json's "packageManager"
-      # (one pin, no drift) and a frozen install straight from the registry.
-      # The image part installs nothing: the image builds from the checkout.
-      - name: Node, pnpm and the packages
+      # pnpm's version comes from package.json's "packageManager": one pin, no
+      # drift. The action wipes its install directory first, so it stays in
+      # runner.temp. The image part installs nothing: the image builds from the
+      # checkout.
+      - name: Setup pnpm
         if: matrix.part != 'image'
-        run: bash scripts/ci-setup.sh
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        if: matrix.part != 'image'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: matrix.part != 'image'
+        run: pnpm install --frozen-lockfile
 
       # Every check of this part only reads the tree, so they run beside each
       # other in one step: what each one is for stands in the script, and a red
@@ -258,7 +254,7 @@ jobs:
       # unit file that needs a database fails ("no test Postgres was
       # provided") — DB-backed files are *.integration.test.ts. One worker
       # per vCPU (vitest defaults to CPUs - 1): the part has the runner to
-      # itself. Both parts leave out the same files, so the halves still
+      # itself. All parts leave out the same files, so the thirds still
       # partition the rest.
       - name: Reliable unit tests (${{ matrix.part }})
         if: startsWith(matrix.part, 'unit')
@@ -287,24 +283,16 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           bash scripts/deploy-metadata.sh >> "$GITHUB_OUTPUT"
 
-      # ~2 GB of layers (Chromium, two trees of packages, the image) are
-      # unpacked and packed again. With Docker's stores in memory (2.3 GB of the
-      # runner's 16) the build step takes 29-36 s, with them on the runner's disk
-      # 35-56 on the same machines (27.12). The containerd image store, because
-      # only with it Docker's own BuildKit reads the Actions layer cache: a
-      # builder in a container of its own (setup-buildx-action) had to hand the
-      # finished image over to Docker. `reset-failed` clears systemd's count of
-      # starts: more than three a minute and it refuses the next.
-      - name: Docker keeps its data in memory
+      # A throwaway BuildKit container backed by the GitHub Actions layer cache.
+      # The runner is discarded with the job, so the builder is not removed
+      # after it (cleanup took 9-17 s).
+      - name: Set up Docker Buildx
+        id: buildx
         if: matrix.part == 'image'
-        run: |
-          sudo systemctl stop docker.socket docker containerd
-          for store in /var/lib/docker /var/lib/containerd; do
-            sudo mount -t tmpfs -o size=8g,mode=711 tmpfs "$store"
-          done
-          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json > /dev/null
-          sudo systemctl reset-failed containerd docker docker.socket
-          sudo systemctl start containerd docker
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker-container
+          cleanup: false
 
       # Every run only reads the layer cache; the image-cache job writes it
       # from main, off the gate's path. It holds the runtime's packages and
@@ -318,7 +306,7 @@ jobs:
           DOCKER_BUILD_SUMMARY: "false"
           DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
-          builder: default
+          builder: ${{ steps.buildx.outputs.name }}
           context: .
           platforms: linux/amd64
           target: runtime
@@ -400,7 +388,7 @@ jobs:
 
   # The sync-critical suite is ~120 database acquisitions over ~104 files and is
   # the whole reason a PR used to wait ~18 minutes. Splitting it across runners
-  # is the cheap win: separate machines, each running two files at a time (see
+  # is the cheap win: separate machines, each running four files at a time (see
   # the DB step).
   # Since #240 a shard runs ONE cluster and clones a database per acquisition,
   # so "no shared cluster" no longer holds: queries against cluster-global views
@@ -430,13 +418,13 @@ jobs:
   # event can skip that way: main and manual runs always run them.
   #
   # The fingerprint job plans the shard count: the repository variable
-  # CI_HOSTED_SHARDS (1..8, default 6), capped by what the measured weights
+  # CI_HOSTED_SHARDS (1..12, default 8), capped by what the measured weights
   # need. "Re-run failed jobs" reuses the first attempt's plan, so a re-run leg
   # keeps its shard total. The fallbacks below only keep fromJSON off an empty
   # string; this job cannot run unless the fingerprint job succeeded and set
   # both outputs.
   integration:
-    name: Integration ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }}
+    name: Integration ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 8 }}
     runs-on: ubuntu-24.04-arm
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.integration_proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && (github.event_name != 'pull_request' || needs.fingerprint.outputs.integration_needed != 'false')
@@ -453,12 +441,9 @@ jobs:
       # record of every shard for its gate history.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
-        shard: ${{ fromJSON(needs.fingerprint.outputs.shards || '[1,2,3,4,5,6]') }}
+        shard: ${{ fromJSON(needs.fingerprint.outputs.shards || '[1,2,3,4,5,6,7,8]') }}
 
-    # The workspace, the checkout and the setup as in static checks.
     steps:
-      - *workspace-in-memory
-
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -467,15 +452,25 @@ jobs:
       - name: Pull the test Postgres image in the background
         run: nohup docker pull --quiet postgres:16 > "$RUNNER_TEMP/postgres-pull.log" 2>&1 &
 
-      - name: Node, pnpm and the packages
-        run: bash scripts/ci-setup.sh
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
 
-      # A shard runs its files three at a time (the script's default is
-      # --no-file-parallelism, one at a time): each file still clones its own
-      # database from the shard's one cluster, and anything cluster-wide in
-      # those files is scoped or created once in tests/helpers/global-setup.ts.
-      # Two from 01.10; three on the 4-vCPU hosted runner since 19.11
-      # (measured: the slowest shard's job ~148 s with two, ~121 s with three).
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A shard runs its files four at a time, one per vCPU (the script's
+      # default is --no-file-parallelism, one at a time): each file still clones
+      # its own database from the shard's one cluster, and anything cluster-wide
+      # in those files is scoped or created once in tests/helpers/global-setup.ts.
+      # Two from 01.10, three from 19.11, four from 27.12.
       # The weights (tests/ci/shard-weights.json) are wall seconds at this
       # count: after changing it, regenerate them (scripts/ci-shard-weights.mjs).
       #
@@ -485,11 +480,11 @@ jobs:
       # ~8 GiB of writes a full run (measured 01.10: 2.1 GiB with the tmpfs, no
       # slower, peak cluster ~270 MiB a shard); a 16 GB runner holds it easily.
       # The Nightly full suite keeps it on disk.
-      - name: Sync-critical DB/schema/network tests (shard ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }})
+      - name: Sync-critical DB/schema/network tests (shard ${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 8 }})
         env:
-          SYNC_CRITICAL_DB_PARALLELISM: --fileParallelism --maxWorkers=3
+          SYNC_CRITICAL_DB_PARALLELISM: --fileParallelism --maxWorkers=4
           HUB_TEST_PG_TMPFS: "1"
-        run: pnpm test:sync-critical:db --shard=${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 6 }}
+        run: pnpm test:sync-critical:db --shard=${{ matrix.shard }}/${{ needs.fingerprint.outputs.shard_total || 8 }}
 
       # One file, ~20s — it resolves to a single spec so it cannot
       # be sharded; the weights' firstShardExtraSeconds accounts for it.
@@ -510,14 +505,23 @@ jobs:
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
     timeout-minutes: 25
     steps:
-      - *workspace-in-memory
-
       - name: Checkout
         uses: actions/checkout@v6
 
       # Hub's own packages are here for the schema alone.
-      - name: Node, pnpm and the packages
-        run: bash scripts/ci-setup.sh
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       # Before anything in Go: the program carries the page inside.
       - name: Page of the window
