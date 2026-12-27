@@ -1617,11 +1617,10 @@ EOF
 
 # The JS/CSS artifacts of a dist-only deploy build on this machine in the
 # background from the start of the preflight, which is remote work, so the
-# two overlap. They are `pnpm build:artifacts` (keep the two in step), its
-# halves side by side and without the dashboard's type check (`tsc -b`, which
-# emits nothing): a commit that passed the CI gate was type-checked in CI's
-# static checks, part of its Quality Gate. A deploy that skipped the gate runs
-# the whole `pnpm build:production`, type checks included, as before.
+# two overlap. They are what `pnpm build:artifacts` makes, as in the image,
+# without type checks: a commit that passed the CI gate was type-checked in
+# CI's static checks, part of its Quality Gate. A deploy that skipped the gate
+# runs the whole `pnpm build:production`, type checks included, as before.
 LOCAL_BUILD_PID=""
 LOCAL_BUILD_STARTED=0
 build_local_artifacts() (
@@ -1630,14 +1629,7 @@ build_local_artifacts() (
   case "${DEPLOY_SKIP_CI_GATE:-0}" in
     1|true|yes) exec pnpm build:production ;;
   esac
-  node scripts/build-production.mjs &
-  runtime_build=$!
-  status=0
-  # The hub CLI goes into the dashboard's dist after vite, which empties it.
-  # Workboard (apps/workboard) ships beside it, served under /workboard/.
-  pnpm --dir apps/dashboard exec vite build && node scripts/build-hub-cli.mjs && pnpm --dir apps/workboard exec vite build || status=$?
-  wait "$runtime_build" || status=$?
-  exit "$status"
+  exec pnpm build:artifacts
 )
 
 start_local_artifacts_build() {

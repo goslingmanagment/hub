@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import argon2 from "argon2";
 import { sql } from "../packages/db/node_modules/drizzle-orm/index.js";
@@ -88,6 +90,12 @@ function expectedRefusal(_who: string, status: number, key: string): string | nu
 
 /** A sale chain's links to a person's pay (`saleChain`): present for everyone, their sum only for whom it is. */
 const PAY_LINK_KEYS = new Set(["accrual", "payout"]);
+
+// The owner's answers before the records and after them are compared, and some are cut by days: over a midnight, UTC's or
+// Moscow's, the second is of other days (a red run of 2026-12-27, 00:00 UTC). In the last minute before one the file waits
+// it out: the walk is the first test and is over within that.
+const toMidnight = Math.min(...[0, 3 * 3_600_000].map((zone) => DAY_MS - ((Date.now() + zone) % DAY_MS)));
+if (toMidnight < 60_000) await sleep(toMidnight + 1_000);
 
 const today = new Date();
 const dayOf = (at: number) => new Date(at + 3 * 3_600_000).toISOString().slice(0, 10);

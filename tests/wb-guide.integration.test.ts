@@ -28,7 +28,7 @@ import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helper
 import { FakeAgencyLedger, mirrorLedger } from "./helpers/fake-agency-ledger.ts";
 import { REPORTS_NOW, seedReports, type ReportsFixture } from "./helpers/reports-fixture.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
-import { INTEGRATION_TEST_TIMEOUT_MS } from "./helpers/timeouts.ts";
+import { INTEGRATION_TEST_TIMEOUT_MS, TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { RowsBench, wirePaths } from "./helpers/workboard-rows.ts";
 import { samePeopleSummary, samePersonShifts, sameShiftSales } from "./helpers/workboard-roads.ts";
 
@@ -38,7 +38,6 @@ import { samePeopleSummary, samePersonShifts, sameShiftSales } from "./helpers/w
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-const TOUCH_TIMEOUT_MS = 180_000;
 const PASSWORD = "a password of the tests";
 const MINUTE = 60_000;
 const MONDAY = "2026-12-14";

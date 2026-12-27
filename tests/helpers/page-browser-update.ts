@@ -93,6 +93,16 @@ export function makeHost(change?: (state: FakeState) => void, options: { tools?:
   const bin = path.join(root, "bin");
   const hubDir = path.join(root, "hub");
   for (const dir of [bin, hubDir, path.join(pbBase, "pages", PAGE)]) mkdirSync(dir, { recursive: true });
+  // The script's clock: the real one and all its sleeps so far, which only move it. It waits a second or more between two
+  // looks at a page: a sixth of these tests' time (125 s in seven files on a runner, 102-105 s without, 2026-12-27).
+  const clock = path.join(root, "clock");
+  writeFileSync(clock, "0\n");
+  const at = process.platform === "darwin" ? "-r " : "-d @";
+  writeFileSync(path.join(bin, "date"), `#!/usr/bin/env bash
+for arg in "$@"; do case "$arg" in -d*|-r*|-j*) exec /bin/date "$@" ;; esac; done
+exec /bin/date ${at}$(( $(/bin/date +%s) + $(<"${clock}") )) "$@"
+`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "sleep"), `#!/usr/bin/env bash\necho $(( $(<"${clock}") + $1 )) > "${clock}.$$" && mv "${clock}.$$" "${clock}"\n`, { mode: 0o755 });
   for (const tool of [...TOOLS, ...(options.tools ?? [])].filter((name) => !(options.without ?? []).includes(name))) {
     writeFileSync(path.join(bin, tool), `#!/usr/bin/env bash\nexec node -- "$FAKE_SCRIPT" ${tool} "$@"\n`, { mode: 0o755 });
   }

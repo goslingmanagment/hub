@@ -70,7 +70,10 @@ const writeEnv = (file, values) => {
   writeFileSync(file, text);
 };
 const listed = (list, value) => Array.isArray(list) && list.includes(value);
-const now = () => Date.now();
+// The script's own clock (`date` and `sleep` of its PATH, page-browser-update.ts).
+const slept = Number(readFileSync(path.join(path.dirname(statePath), "clock"), "utf8")) * 1000;
+const now = () => Date.now() + slept;
+const nowIso = () => new Date(now()).toISOString();
 
 // ── the Hub ──────────────────────────────────────────────────────────────
 
@@ -80,7 +83,7 @@ const HALTS = new Set(["exit_ip_changed", "header_mismatch", "unknown_ws_message
 /** A transition of the page as its operator journals it (logs/journal.ts). */
 function transition(page, from, to, stopReason = null, note = "") {
   page.states ??= [];
-  page.states.push({ at: new Date().toISOString(), from, to, stopReason, retryAtWall: null, halted: stopReason !== null && (stopReason === "owner_stop" || HALTS.has(stopReason)), note });
+  page.states.push({ at: nowIso(), from, to, stopReason, retryAtWall: null, halted: stopReason !== null && (stopReason === "owner_stop" || HALTS.has(stopReason)), note });
 }
 
 function hubRead(label) {
@@ -222,7 +225,7 @@ function hubRead(label) {
     if (gap !== undefined && page.started === true && page.readyReads >= gap) {
       delete behaviour.gapAfterReadyReads;
       page.states ??= [];
-      page.states.push({ at: new Date().toISOString(), gap: true, dropped: 3 });
+      page.states.push({ at: nowIso(), gap: true, dropped: 3 });
     }
   }
   const pb = page.pb;
@@ -672,7 +675,7 @@ function docker(argv) {
     }
     const context = rest[rest.length - 1];
     state.builds = [...(state.builds ?? []), { tag, labels, vendorSha256: readFileSync(path.join(context, "vendor.sha256"), "utf8") }];
-    state.images[tag] = { chrome: labels["agency-hub.page-browser.chrome-version"], revision: labels["agency-hub.page-browser.revision"], created: new Date().toISOString() };
+    state.images[tag] = { chrome: labels["agency-hub.page-browser.chrome-version"], revision: labels["agency-hub.page-browser.revision"], created: nowIso() };
     return 0;
   }
   err(`fake docker: ${argv.join(" ")}\n`);

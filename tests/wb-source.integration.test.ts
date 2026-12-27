@@ -17,6 +17,7 @@ import { buildFromRows } from "../apps/runtime/src/workboard/rows-read.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
+import { TOUCH_TIMEOUT_MS } from "./helpers/timeouts.ts";
 import { fixtureUserId } from "./helpers/user-identity.ts";
 import { RowsBench, wirePaths, type TouchReport } from "./helpers/workboard-rows.ts";
 
@@ -25,7 +26,6 @@ import { RowsBench, wirePaths, type TouchReport } from "./helpers/workboard-rows
 
 vi.mock("argon2", () => import("./helpers/cheap-argon2.ts"));
 
-const TOUCH_TIMEOUT_MS = 180_000;
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 const KINDS = [sourceKind, sourceFanKind, sourceHealthKind, sourceSyncKind, sourceTextsKind, sourceViewKind];
 

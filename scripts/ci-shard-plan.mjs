@@ -13,11 +13,11 @@
 // recorded weight (a new test) gets the median weight and still runs. Inside
 // a shard the files start heaviest first (orderShardFiles).
 //
-// The unit parts (`pnpm test:unit --shard=k/2`) pack their files by the same
+// The unit parts (`pnpm test:unit --shard=k/3`) pack their files by the same
 // weights. Those list only the slow unit files, in seconds of worker time
 // (vitest's time for the file plus its share of the job's import time, not
 // divided by the 4 workers): a typical unit file then costs about the median
-// an unweighted one gets (1.3 s against 1.5 s, measured 2026-11-06), so the
+// an unweighted one gets (1.5 s against 1.4 s, measured 2026-12-27), so the
 // weighted and the unweighted unit files are on one scale.
 
 export const SHARD_WEIGHTS_PATH = "tests/ci/shard-weights.json";

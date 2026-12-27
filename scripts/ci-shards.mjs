@@ -7,16 +7,16 @@ import { SHARD_WEIGHTS_PATH, isIntegrationShardFile, parseShardWeights } from ".
 // How many integration shards one CI run splits the sync-critical suite into,
 // planned once by the fingerprint job. CI runs on GitHub-hosted runners only
 // (4 vCPUs each, free on this public repository): the count is the repository
-// variable CI_HOSTED_SHARDS (1..8, default 6). "Re-run failed jobs" reuses
+// variable CI_HOSTED_SHARDS (1..12, default 8). "Re-run failed jobs" reuses
 // this plan from the first attempt (the fingerprint job passed and is not
 // re-run), so a re-run leg keeps its shard total and the file split stays
 // whole.
-export const DEFAULT_SHARD_TOTAL = 6;
-export const MAX_SHARD_TOTAL = 8;
+export const DEFAULT_SHARD_TOTAL = 8;
+export const MAX_SHARD_TOTAL = 12;
 // Every shard pays a fixed cost (runner, install, Postgres and its migrated
 // template), so a small suite runs on fewer shards: no more than its measured
 // file work needs at this many seconds a shard. The count only ever drops.
-// (Measured 20.10 at six shards: 58-81 s of DB tests a shard, ~1.5 min a job.)
+// (Measured 27.12: 652 s of file work, 85 s a shard at eight, 113 s at six.)
 export const TARGET_SHARD_SECONDS = 60;
 
 /** Shards the measured integration weights need at TARGET_SHARD_SECONDS each. */

@@ -181,17 +181,21 @@ function healthOf({ rows, now }: DemoRequest): WbHealth {
   };
 }
 
-function stateOf(request: DemoRequest, needs: readonly WbNeed[]): WbRowsState {
+/** The rows as this reader has them at this moment, for any number of cuts: a cut costs a hundredth of making them. */
+function rowsAt(request: DemoRequest): (needs: readonly WbNeed[]) => WbRowsState {
   const have = new WbRowSet();
   have.load((Object.keys(KINDS) as WbKindName[]).map((kind) => ({ kind })), rowsOf(request));
-  const found = needs.map((need) => ({ need, rows: have.read(need.kind, need) }));
-  const rows = new Map(found.flatMap((part) => part.rows ?? []).map((row) => [nameOf(row), row]));
-  return {
-    schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer: viewerOf(request), rights: request.role,
-    rows: [...rows.values()], sets: found.filter((part) => part.rows !== null).map(({ need }) => need),
-    absent: found.filter((part) => part.rows === null).map(({ need }) => need), health: healthOf(request),
+  return (needs) => {
+    const found = needs.map((need) => ({ need, rows: have.read(need.kind, need) }));
+    const rows = new Map(found.flatMap((part) => part.rows ?? []).map((row) => [nameOf(row), row]));
+    return {
+      schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer: viewerOf(request), rights: request.role,
+      rows: [...rows.values()], sets: found.filter((part) => part.rows !== null).map(({ need }) => need),
+      absent: found.filter((part) => part.rows === null).map(({ need }) => need), health: healthOf(request),
+    };
   };
 }
+const stateOf = (request: DemoRequest, needs: readonly WbNeed[]): WbRowsState => rowsAt(request)(needs);
 
 const EVERYTHING = (Object.keys(WB_KIND_LANES) as WbKindName[]).map((kind): WbNeed => ({ kind }));
 
@@ -209,15 +213,22 @@ export function workboardBeat(request: DemoRequest): WbEvent {
   return { t: "beat", cursor: cursorNow(), now: request.now.toISOString(), dirtyMs: { chat: behind, work: behind } };
 }
 
-export const workboardRowsHandlers: DemoHandlers = {
-  workboardRows: (request): KernelOperationResponse<"workboardRows"> | DemoReply => {
+/** The answers of `workboardRows` to one reader at one moment, however many it asks for: its rows are made once. */
+export function workboardRowsAt(request: DemoRequest) {
+  let made: ReturnType<typeof rowsAt> | undefined;
+  const cut = (needs: readonly WbNeed[]) => (made ??= rowsAt(request))(needs);
+  return (query: DemoRequest["query"]): KernelOperationResponse<"workboardRows"> | DemoReply => {
     // These rows follow the clock and the cookies without another revision: none kept from a visit before is to be gone on from.
-    if (request.query.since !== undefined) return { ...stateOf(request, []), more: null, changes: null };
-    const asked = [request.query.need ?? []].flat().map((text) => parseWbNeed(text));
+    if (query.since !== undefined) return { ...cut([]), more: null, changes: null };
+    const asked = [query.need ?? []].flat().map((text) => parseWbNeed(text));
     if (asked.includes(null)) return demoError(400, "Bad Request", "Not a part of the rows");
-    const needs = request.query.scope === "narrow" ? NARROW.map((kind): WbNeed => ({ kind })) : request.query.tier === "1" ? EVERYTHING : asked as WbNeed[];
-    return { ...stateOf(request, [...new Map(needs.map((need) => [wbNeedText(need), need])).values()]), more: null };
-  },
+    const needs = query.scope === "narrow" ? NARROW.map((kind): WbNeed => ({ kind })) : query.tier === "1" ? EVERYTHING : asked as WbNeed[];
+    return { ...cut([...new Map(needs.map((need) => [wbNeedText(need), need])).values()]), more: null };
+  };
+}
+
+export const workboardRowsHandlers: DemoHandlers = {
+  workboardRows: (request) => workboardRowsAt(request)(request.query),
   // The plugin makes a stream of it: these, the beat again and again, and what the writes change.
   workboardStream: (request) => ({
     events: [{ t: "hello", epoch: EPOCH, cursor: cursorNow(), build: "demo", schema: 1, now: request.now.toISOString(), health: healthOf(request) }, workboardBeat(request)],

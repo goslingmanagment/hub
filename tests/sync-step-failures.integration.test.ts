@@ -29,6 +29,7 @@ import {
   testSpec,
   waitFor,
 } from "./helpers/sync-engine-host.ts";
+import { fasterClock } from "./helpers/sync-fakes.ts";
 
 // Bug hunt Д3: a read whose capture never commits. The capture transaction
 // rolls back the same way on every try (a NUL jsonb refuses, our own capture
@@ -108,16 +109,22 @@ async function work(): Promise<{ state: string; last_error_class: string | null;
 }
 
 /** A host whose every read of `KEY` is answered by a 200 with a NUL in a
- *  string; runs until the work is quarantined, then 6 s more (a loop would
- *  have sent its third request by then). */
+ *  string; runs until the work is quarantined, then 6 s of the wall more: what
+ *  brings the read back by a moment in the database goes by the wall, and a loop
+ *  would have sent its third request by then. The engine's clock
+ *  goes five times as fast: by the wall this was 27 s of nothing but its own
+ *  waits (the commit's tries 1 s apart, twice 5 s before the page is taken
+ *  again, the takeover floor), and nothing here is about how long they are. */
 async function runUntilQuarantined(capture: CaptureCodec) {
   const { pageId } = await seedSyncPage({ db: db(), pool: testDb!.pool }, { mode: "live", guard: "fansly_sync_engine" });
   await upsertDemand(db(), { pageId, resource: KEY, kind: "trigger", class: "urgent" });
+  const clock = fasterClock(5);
   const transport = new ScriptedLiveTransport();
+  transport.clock = clock;
   transport.respond = () => okResponse({ polls: [{ id: "1", question: "nul\u0000here" }] });
   const alerts = new RecordingAlerts();
   const metrics = new RecordingMetrics();
-  const host = new SyncEngineHost(hostOptions({ liveTransportFactory: async () => transport, alerts, metrics, capture }));
+  const host = new SyncEngineHost(hostOptions({ clock, liveTransportFactory: async () => transport, alerts, metrics, capture }));
   await host.start();
   try {
     await waitFor(async () => ((await work())?.state === "quarantined" ? true : null), 45_000, "the quarantine");

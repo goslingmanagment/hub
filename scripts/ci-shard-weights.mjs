@@ -9,7 +9,7 @@
 // A file's weight is its own time: the duration vitest reports for it, plus the job's setup, import
 // and environment time per file (vitest's "Duration (…)" line sums them),
 // divided by the files the job ran at once (--maxWorkers of the DB step's
-// SYNC_CRITICAL_DB_PARALLELISM, 3 in CI; 1 without --fileParallelism).
+// SYNC_CRITICAL_DB_PARALLELISM, 4 in CI; 1 without --fileParallelism).
 // So weights are seconds of shard wall time, as firstShardExtraSeconds is,
 // whatever order the files ran in. Not the time between two completions:
 // with two files at a time, a slow file that finishes just after its
@@ -20,7 +20,7 @@
 // Files the given runs did not measure keep their earlier weight while they
 // still exist; deleted files drop out. So do the unit parts' weights (see
 // ci-shard-plan.mjs), which these logs never measure. The summary on stderr
-// shows the predicted integration seconds per shard for 3 and 6 shards.
+// shows the predicted integration seconds per shard for 6, 8 and 10 shards.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -33,7 +33,7 @@ const API_STEP = "##[group]Run pnpm test:sync-critical:api";
 const LINE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) ?(.*)$/;
 // " ✓ tests/x.integration.test.ts (32 tests) 8718ms"; a failed file is ❯ or ×.
 const FILE_RESULT = /^\s*[✓✗×❯↓]\s+(tests\/\S+?\.test\.ts)\s+\([^)]*\)(?:\s+(\d+)\s*ms)?/;
-// The step's env block: "--fileParallelism --maxWorkers=3" in CI.
+// The step's env block: "--fileParallelism --maxWorkers=4" in CI.
 const PARALLELISM = /^\s*SYNC_CRITICAL_DB_PARALLELISM:(.*)$/;
 // "   Duration  112.01s (transform 8.95s, setup 0ms, import 67.94s, tests 123.46s, environment 5ms)"
 const SUMMARY = /^\s*Duration\s+\S+\s+\((.+)\)\s*$/;
@@ -177,7 +177,7 @@ function main(argv) {
   const weights = buildShardWeights(texts.map(parseJobLog), previous, file => existsSync(path.join(root, file)));
   const all = Object.keys(weights.files);
   const integration = all.filter(isIntegrationShardFile);
-  for (const count of [3, 6]) {
+  for (const count of [6, 8, 10]) {
     const plan = planWeightedShards(integration, weights, count);
     console.error(`${count} shards: ${plan.seconds.map(value => `${Math.round(value)}s`).join(" ")} (shard 1 includes ${weights.firstShardExtraSeconds}s API)`);
   }
