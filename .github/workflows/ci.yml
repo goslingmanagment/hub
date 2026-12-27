@@ -571,7 +571,8 @@ jobs:
         run: echo "GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' tools/connection-doctor/go.mod)" >> "$GITHUB_ENV"
 
       # The modules and everything compiled, for all the systems below: without
-      # them the step after takes four minutes, with them ~35 s (measured
+      # them the step after takes four minutes, with them 31-44 s after a change
+      # to Doctor's innermost packages, by the runner's processor (measured
       # 27.12). Any earlier cache will do, Go compiles only what changed since;
       # main writes a new one when Doctor's sources change. The paths are part
       # of the key: the same three lines here and in the save.
