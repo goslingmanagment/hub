@@ -2,36 +2,38 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { Link, useLocation } from "react-router";
 import {
   Banknote,
-  BookOpen,
-  CalendarClock,
   ChartColumn,
   ChevronsUpDown,
   ClipboardList,
-  Flag,
-  Heart,
   RotateCcw,
   House,
   Inbox,
   LogOut,
-  Megaphone,
-  Menu as Burger,
   Monitor,
-  Moon,
   Newspaper,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Settings,
-  Smartphone,
   Sun,
   TrendingUp,
   Users,
   Wallet,
-  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
+import {
+  BookOpen,
+  CalendarClock,
+  Flag,
+  Heart,
+  Megaphone,
+  Menu as Burger,
+  Moon,
+  Settings,
+  Smartphone,
+  Wrench,
+} from "../icons.js";
 import { Menu, type MenuEntry } from "./Menu.js";
 import { useFocusScope } from "./focus.js";
 import { Leave } from "./leave.js";

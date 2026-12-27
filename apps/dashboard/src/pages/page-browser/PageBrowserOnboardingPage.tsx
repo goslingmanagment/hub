@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, Lock } from "lucide-react";
+import { Circle, Lock } from "lucide-react";
+import { CircleCheck } from "@agency_hub_core/ui/icons";
 import type { PageBrowserProfileResponse } from "@agency_hub_core/contracts";
 import type { PastedProxyOrder } from "@agency_hub_core/shared";
 import { Badge, Button, Card, Confirm, Disclosure, EmptyState, ErrorState, Field, LinkButton, Notice, Select, Skeleton, TextInput, type Tone } from "@agency_hub_core/ui";
@@ -43,7 +44,7 @@ import { loginChipOf, stepProblemText, type LoginView } from "./pageBrowserLogin
 
 /** A step's card: a check, a ring or a lock before its name; its number is on the strip above. */
 function StepCard({ title, state, chip, children }: { title: string; state: StepState; chip?: { label: string; tone: Tone } | undefined; children: ReactNode }) {
-  const Icon = state === "done" ? CheckCircle2 : state === "locked" ? Lock : Circle;
+  const Icon = state === "done" ? CircleCheck : state === "locked" ? Lock : Circle;
   return (
     <Card
       className={`step-card step-card-${state}`}

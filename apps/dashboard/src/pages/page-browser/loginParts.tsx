@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ExternalLink, MonitorSmartphone } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { MonitorSmartphone } from "@agency_hub_core/ui/icons";
 import type { PageBrowserLoginStepResponse } from "@agency_hub_core/contracts";
 import { Button, Card, Disclosure, Field, Notice, Spinner, TextInput } from "@agency_hub_core/ui";
 

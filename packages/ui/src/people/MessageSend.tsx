@@ -1,4 +1,4 @@
-import { Send } from "lucide-react";
+import { Send } from "../icons.js";
 import type { KernelOperationResponse, PeopleMessagePressResponse } from "@agency_hub_core/contracts";
 import { Button } from "../components/Button.js";
 import { Notice, type NoticeTone } from "../components/Notice.js";

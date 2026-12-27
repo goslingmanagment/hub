@@ -11,8 +11,6 @@ import {
   ChevronRight,
   X,
   Table2,
-  ListFilter,
-  MousePointer2,
   Minus,
   MoveHorizontal,
   ChevronsDownUp,
@@ -20,6 +18,7 @@ import {
   Link2,
   Check,
 } from "lucide-react";
+import { ListFilter, MousePointer2 } from "@agency_hub_core/ui/icons";
 import { Button } from "@agency_hub_core/ui";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";

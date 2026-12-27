@@ -1,4 +1,4 @@
-import { PackageCheck } from "lucide-react";
+import { PackageCheck } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { Badge, Disclosure, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
 import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";

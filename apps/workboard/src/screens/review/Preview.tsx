@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation, useSearchParams } from "react-router";
-import { Activity, ArrowLeftRight, ChevronDown, ChevronUp, Download, Inbox, Menu, MessageCircle, RefreshCw, RotateCw, Search, Sparkles, Timer, TrendingUp, X } from "lucide-react";
+import { Activity, ArrowLeftRight, ChevronDown, ChevronUp, Download, Inbox, RefreshCw, RotateCw, Search, Timer, TrendingUp, X } from "lucide-react";
+import { Menu, MessageCircle, Sparkles } from "@agency_hub_core/ui/icons";
 import {
   shiftReviewSummary,
   type ShiftReviewChatLine,

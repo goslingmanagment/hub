@@ -17,7 +17,7 @@ export async function downloadOfapiExportArtifact(input: { url: string; exportId
   const addresses = await lookup(url.hostname, { all: true, verbatim: true });
   if (!addresses.length || addresses.some(row => !isIP(row.address) || isDisallowedProxyHostname(row.address))) throw new Error("Export download resolved to a prohibited address");
   const pinned = addresses[0]!;
-  const dispatcher = new Agent({ connect: { lookup: (_hostname, options, callback) => {
+  const dispatcher = new Agent({ allowH2: false, connect: { lookup: (_hostname, options, callback) => {
     if (options.all) callback(null, addresses);
     else callback(null, pinned.address, pinned.family);
   } } });

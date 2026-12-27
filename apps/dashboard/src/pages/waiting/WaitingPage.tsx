@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { CircleCheck, CircleHelp, Search, X } from "lucide-react";
+import { CircleHelp, Search, X } from "lucide-react";
+import { CircleCheck } from "@agency_hub_core/ui/icons";
 import { WAITING_GROUPS, WAITING_PRODUCTS } from "@agency_hub_core/contracts";
 import { Button, EmptyState, ErrorState, IconButton, Notice, SearchInput, Select, Skeleton } from "@agency_hub_core/ui";
 import { groupOfAnchor, uncheckedWords } from "@agency_hub_core/ui/waiting/kinds";

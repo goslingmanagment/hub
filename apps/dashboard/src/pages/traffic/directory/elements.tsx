@@ -1,9 +1,6 @@
 import type { CSSProperties } from "react";
-import {
-  ArrowUpRight, AudioLines, ChevronRight, Film,
-  Globe2, Heart, Instagram, Link2Off, Megaphone, MessagesSquare, Repeat2, SearchX, Send,
-  Twitter, Youtube,
-} from "lucide-react";
+import { ArrowUpRight, AudioLines, ChevronRight, Film, Globe2, Link2Off, Repeat2, SearchX } from "lucide-react";
+import { Heart, Instagram, Megaphone, MessagesSquare, Send, Twitter, Youtube } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { Button, Disclosure, EmptyState, Segmented } from "@agency_hub_core/ui";
 import { ruPlural } from "@agency_hub_core/look/plural";

@@ -1,7 +1,7 @@
 import type { AdminConnectivityReportsQuery, ConnectivityReportHead } from "@agency_hub_core/contracts";
 import { MOSCOW_TIME_ZONE, toBusinessDate, userRoles } from "@agency_hub_core/shared";
 import { roleLabel } from "@agency_hub_core/ui/account";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "@agency_hub_core/ui/icons";
 import { useCallback, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useConnectivityReports } from "@/api/dev";

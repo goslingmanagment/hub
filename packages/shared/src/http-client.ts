@@ -35,6 +35,8 @@ const TIMEOUT_ERROR_NAMES = new Set([
 
 function buildDispatcherOptions() {
   return {
+    // undici 8 offers HTTP/2 by itself; a platform or a vendor sees the HTTP/1.1 request it always has.
+    allowH2: false,
     connections: DISPATCHER_CONNECTIONS,
     pipelining: 1,
     // Fansly follower syncs start requests every 5s, so the undici 4s default
@@ -51,7 +53,7 @@ function buildDispatcherOptions() {
  * one undici: Node's built-in fetch takes no foreign Agent for sure. An idle connection never holds the process.
  */
 export function createKeepAliveFetch(options: { connections: number; keepAliveTimeoutMs: number }): typeof fetch {
-  const dispatcher = new Agent({ connections: options.connections, keepAliveTimeout: options.keepAliveTimeoutMs });
+  const dispatcher = new Agent({ allowH2: false, connections: options.connections, keepAliveTimeout: options.keepAliveTimeoutMs });
   const send = (input: Parameters<typeof undiciFetch>[0], init?: Parameters<typeof undiciFetch>[1]) => undiciFetch(input, { ...init, dispatcher });
   return send as unknown as typeof fetch;
 }
@@ -74,6 +76,7 @@ function buildProxyAuthToken(proxy: {
 function createSocksProxyDispatcher(proxy: ProxyConfig) {
   const normalized = normalizeProxyConfigWithMetadata(proxy);
   const tlsConnector = buildConnector({
+    allowH2: false,
     timeout: CONNECT_TIMEOUT_MS,
     keepAliveInitialDelay: DISPATCHER_KEEP_ALIVE_TIMEOUT_MS,
   });
@@ -152,6 +155,10 @@ export function createProxyRequestDispatcher(proxy: ProxyConfig) {
   return new ProxyAgent({
     uri: normalized.url,
     ...(token === null ? {} : { token }),
+    // Every target through a CONNECT tunnel: undici 8 would hand the proxy a plain http one to read.
+    proxyTunnel: true,
+    // The connection to an https:// proxy itself (`allowH2` below is the target's).
+    proxyTls: { allowH2: false },
     ...buildDispatcherOptions(),
   });
 }

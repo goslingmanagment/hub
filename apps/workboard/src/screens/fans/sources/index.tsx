@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Clock3, Eye, EyeOff, Folder, ListChecks, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, PanelRight, Radio, Search, Star, MousePointer2, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, Archive, ArrowDown, ArrowDownLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, CircleDashed, Clock3, Eye, EyeOff, Folder, PanelRight, Radio, Search, Star, UserRoundPlus, UsersRound, Wallet, X, type LucideIcon } from "lucide-react";
+import { ListChecks, ListFilter, ListPlus, MessageCircle, MessageSquareDashed, MessagesSquare, MousePointer2 } from "@agency_hub_core/ui/icons";
 import type { FanSourceBoard, FanSourceView } from "@agency_hub_core/contracts";
 import { fanSourceListBuilder, type WbBuilder } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";

@@ -3,24 +3,20 @@ import { Link, useNavigate } from "react-router";
 import {
   Activity,
   ArrowRight,
-  CalendarDays,
   ChevronRight,
   CircleAlert,
   CircleCheckBig,
   CircleDollarSign,
-  FileCheck2,
-  Flag,
   Hourglass,
   Inbox,
-  MessageCircle,
   Package,
   Plus,
   RotateCw,
-  Send,
   UserRoundPlus,
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { CalendarDays, FileCheck2, Flag, MessageCircle, Send } from "@agency_hub_core/ui/icons";
 import {
   WAITING_GROUPS, waitingGroupOf, waitingToneOf, type CustomBoardOrder, type CustomOrderState, type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";

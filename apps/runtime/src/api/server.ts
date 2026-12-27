@@ -21,7 +21,6 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import {
   createJsonSchemaTransform,
   jsonSchemaTransformObject,
-  serializerCompiler,
   validatorCompiler,
   hasZodFastifySchemaValidationErrors,
   isResponseSerializationError,
@@ -67,6 +66,7 @@ import { newRequestTiming, serverTimingHeader, withRequestTiming } from "../serv
 import { awaitOwnWrite, waitsForRows } from "../workboard/own-write.ts";
 import { WorkboardFeed } from "../workboard/stream.ts";
 import { formatRequestValidationMessage, requestBodyErrorStatus } from "./error-boundary.ts";
+import { parsedResponseSerializer } from "./response-serializer.ts";
 import { createRequestAuth, unauthorizedFor } from "./request-auth.ts";
 import { crossOriginRefusal } from "./origin-check.ts";
 import { asFanReader, FAN_READ_OPERATIONS } from "../services/fan-reads.ts";
@@ -286,7 +286,7 @@ export async function buildApiServer(appContext: AppContext) {
   }).withTypeProvider<ZodTypeProvider>();
 
   server.setValidatorCompiler(validatorCompiler);
-  server.setSerializerCompiler(serializerCompiler);
+  server.setSerializerCompiler(parsedResponseSerializer);
   server.decorateRequest("auth");
   server.decorateRequest("authFailure");
 

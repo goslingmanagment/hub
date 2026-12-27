@@ -1,4 +1,5 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays } from "@agency_hub_core/ui/icons";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu, Tooltip, type MenuEntry } from "@agency_hub_core/ui";

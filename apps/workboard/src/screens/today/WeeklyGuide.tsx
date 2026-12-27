@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { ArrowUpRight, Check, ChevronRight, Mountain, Palmtree, Trophy } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Palmtree } from "lucide-react";
+import { Mountain, Trophy } from "@agency_hub_core/ui/icons";
 import type { WeeklyGuide } from "@agency_hub_core/contracts";
 import { displayedDifferenceMills, millsToNumber } from "@agency_hub_core/shared";
 import { Modal } from "@agency_hub_core/ui";

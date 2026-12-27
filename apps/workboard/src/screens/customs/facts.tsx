@@ -1,6 +1,5 @@
-import {
-  AlarmClock, Archive, CalendarDays, CheckCheck, List, MessageCircle, Minimize2, Pause, Plus, Search, Send, Wallet, X,
-} from "lucide-react";
+import { AlarmClock, Archive, CheckCheck, Minimize2, Plus, Search, Wallet, X } from "lucide-react";
+import { CalendarDays, List, MessageCircle, Pause, Send } from "@agency_hub_core/ui/icons";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import type { CustomBoardOrder, CustomFinding, CustomOrdersBoardResponse } from "@agency_hub_core/contracts";

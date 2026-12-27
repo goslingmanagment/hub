@@ -3,19 +3,15 @@ import {
   ChevronDown,
   ArrowLeft,
   ArrowUpToLine,
-  MessagesSquare,
-  ListOrdered,
   Repeat2,
   Search,
   X,
   Clock3,
   StickyNote,
-  MessageCircle,
-  SlidersHorizontal,
   ArrowRight,
   Inbox,
-  Sparkles,
 } from "lucide-react";
+import { MessagesSquare, ListOrdered, MessageCircle, SlidersHorizontal, Sparkles } from "@agency_hub_core/ui/icons";
 import { formatTimeOfDay } from "@agency_hub_core/look/format";
 import type { Pulse, Shift } from "./types";
 import { useWorkspace } from "./Workspace";

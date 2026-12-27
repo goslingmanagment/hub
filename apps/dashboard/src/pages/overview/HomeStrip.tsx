@@ -1,4 +1,5 @@
-import { ArrowUpRight, CircleCheck, CircleHelp, ShieldAlert, SquareCheckBig } from "lucide-react";
+import { ArrowUpRight, CircleHelp, ShieldAlert, SquareCheckBig } from "lucide-react";
+import { CircleCheck } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { useOwnerInbox } from "@/api/ownerInbox";
 import { ALL_PAGES_PARAM } from "@agency_hub_core/ui/pageParam";

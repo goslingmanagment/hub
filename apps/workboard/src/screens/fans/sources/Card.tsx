@@ -1,4 +1,5 @@
-import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Eye, ListPlus, NotebookPen, Pin, Star, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, Eye, NotebookPen, Pin, Star, X } from "lucide-react";
+import { ListPlus } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { buildFanProfileNavigation } from "@agency_hub_core/ui/fanLinks";
 import { useFanPages } from "../frame.js";

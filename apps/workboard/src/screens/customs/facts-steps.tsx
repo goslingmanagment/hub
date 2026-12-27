@@ -1,4 +1,5 @@
-import { ArrowUpRight, Camera, CheckCheck, CircleAlert, FileText, Film, Pause, Pencil, Send, Video, Wallet } from "lucide-react";
+import { ArrowUpRight, Camera, CheckCheck, CircleAlert, FileText, Film, Pencil, Video, Wallet } from "lucide-react";
+import { Pause, Send } from "@agency_hub_core/ui/icons";
 import { Fragment } from "react";
 import type { CustomBoardOrder, CustomOrderDetailResponse, CustomOrderFacts } from "@agency_hub_core/contracts";
 import { cx } from "@agency_hub_core/ui";

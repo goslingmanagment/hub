@@ -8,17 +8,15 @@ import {
   Hand,
   Maximize2,
   Minimize2,
-  SlidersHorizontal,
   Pin,
   PinOff,
   ZoomIn,
   ZoomOut,
-  Flag,
   X,
   TrendingDown,
-  MessageSquareText,
   MoveHorizontal,
 } from "lucide-react";
+import { SlidersHorizontal, Flag, MessageSquareText } from "@agency_hub_core/ui/icons";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useBrush, type Brush } from "./useBrush";
