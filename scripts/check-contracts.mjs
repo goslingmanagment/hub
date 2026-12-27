@@ -30,7 +30,7 @@ export async function checkContracts() {
   try {
     await promisify(execFile)(process.execPath, [bundle, "--check"], { cwd: root });
   } catch (error) {
-    throw new Error(`The contracts check failed (${error.signal ?? error.code}).\n${error.stdout ?? ""}${error.stderr ?? ""}`.trim());
+    throw new Error(`The contracts check failed (${error.signal ?? error.code}).\n${error.stdout ?? ""}${error.stderr ?? ""}`.trim(), { cause: error });
   }
 }
 

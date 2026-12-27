@@ -34,10 +34,7 @@ RUN --mount=type=cache,id=agency-hub-corepack-target-${TARGETARCH},target=/corep
     && pnpm install --prod --frozen-lockfile --filter @agency_hub_core/runtime... \
     && pnpm rebuild --pending --filter @agency_hub_core/runtime...
 
-# The two `-deps` stages change only with the dependencies: they are what CI keeps
-# in its layer cache (.github/workflows/ci.yml, "Image layer cache"). Whatever
-# comes from the sources starts in the stage after each.
-FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS build-deps
+FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
 ENV COREPACK_HOME=/corepack
@@ -69,10 +66,6 @@ RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepac
     && pnpm install --frozen-lockfile \
     && pnpm rebuild --pending
 
-FROM build-deps AS build
-
-ARG BUILDARCH
-
 COPY tsconfig.base.json tsconfig.json tsconfig.web.json vitest.config.ts ./
 COPY apps ./apps
 COPY packages ./packages
@@ -84,6 +77,9 @@ ARG CI_TYPECHECK_ALREADY_PASSED=false
 RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
     bash scripts/build-container.sh
 
+# Changes only with the dependencies, so it is what CI keeps in its layer cache
+# (.github/workflows/ci.yml, "Image layer cache"): whatever comes from the
+# sources belongs to the next stage.
 FROM ${NODE_BASE_IMAGE} AS runtime-deps
 
 ENV NODE_ENV=production
