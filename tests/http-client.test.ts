@@ -41,7 +41,7 @@ function createSocketReader(socket: Socket) {
   let waiter: (() => void) | null = null;
 
   socket.on("data", (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
+    buffer = Buffer.concat([buffer, chunk as Buffer]);
     waiter?.();
     waiter = null;
   });

@@ -83,7 +83,7 @@ jobs:
           dest: ${{ runner.temp }}/setup-pnpm
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: 26
       - name: Page of the window
         run: |
           pnpm --ignore-workspace --dir ui install --frozen-lockfile
@@ -137,7 +137,7 @@ jobs:
           dest: ${{ runner.temp }}/setup-pnpm
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
+          node-version: 26
       - name: Page of the window
         working-directory: tools/connection-doctor
         run: |

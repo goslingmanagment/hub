@@ -394,7 +394,7 @@ export async function echoServer(): Promise<{ port: number; received: Buffer[]; 
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => undefined);
     socket.on("data", (chunk) => {
-      received.push(chunk);
+      received.push(chunk as Buffer);
       socket.write(chunk);
     });
   });
@@ -1576,7 +1576,7 @@ export async function tlsLikeServer(): Promise<{ port: number; received: () => B
   const server = createTcpServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => undefined);
-    socket.on("data", (chunk) => chunks.push(chunk));
+    socket.on("data", (chunk) => chunks.push(chunk as Buffer));
     const body = Buffer.concat([Buffer.from([0x03, 0x03]), Buffer.alloc(32, 7), Buffer.from([0]), Buffer.from([0x13, 0x01, 0x00, 0x00, 0x06, 0x00, 0x2b, 0x00, 0x02, 0x03, 0x04])]);
     const handshake = Buffer.concat([Buffer.from([0x02, 0, 0, body.length]), body]);
     socket.write(Buffer.concat([Buffer.from([0x16, 0x03, 0x03, 0, handshake.length]), handshake]));
@@ -1621,7 +1621,8 @@ export async function socketServer(options: { tls12Suite?: number; answer?: bool
     socket.on("error", () => undefined);
     socket.on("close", () => sockets.delete(socket));
     let answered = false;
-    socket.on("data", (chunk) => {
+    socket.on("data", (data) => {
+      const chunk = data as Buffer;
       chunks.push(chunk);
       if (options.answer !== false && !answered && chunk.includes(SOCKET_FILL.request)) {
         answered = true;

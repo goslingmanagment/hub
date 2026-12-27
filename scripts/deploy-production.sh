@@ -25,7 +25,7 @@ Options:
                         explicitly includes PostgreSQL/infrastructure changes.
   --node-base-image <tag>
                         Canonical Node base image used for full builds.
-                        Default: node:22-bookworm-slim
+                        Default: node:26-bookworm-slim
   --port <port>          Remote loopback HTTP port used for verification. Default: 3000
   --verify-url <url>     Public HTTPS base URL to verify after deploy. Default: remote http://127.0.0.1:<port>
   --identity <path>      SSH identity file
@@ -106,7 +106,7 @@ IMAGE_TAG="${DEPLOY_IMAGE_TAG:-agency_hub_core/runtime:production}"
 BUILD_MODE="${DEPLOY_BUILD_MODE:-full}"
 FULL_BUILD_ON="${DEPLOY_FULL_BUILD_ON:-server}"
 RECREATE_SCOPE="${DEPLOY_RECREATE_SCOPE:-apps}"
-NODE_BASE_IMAGE="${DEPLOY_NODE_BASE_IMAGE:-node:22-bookworm-slim}"
+NODE_BASE_IMAGE="${DEPLOY_NODE_BASE_IMAGE:-node:26-bookworm-slim}"
 # Default ON (Decision #371 supersedes the default-off of #176/#212): every
 # deploy leaves a candidate, a rollback and, on a dependency change, a 1.4 GB
 # clean base on the VPS; with GC off they accumulated 22 GB in three weeks,

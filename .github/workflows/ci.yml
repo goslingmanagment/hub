@@ -231,7 +231,7 @@ jobs:
         if: matrix.part != 'image'
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -466,7 +466,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -529,7 +529,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
           cache-dependency-path: ${{ matrix.part == 'vet' && 'tools/connection-doctor/ui/pnpm-lock.yaml' || 'pnpm-lock.yaml' }}
 
