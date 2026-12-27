@@ -111,8 +111,8 @@ export default async function setup({ provide }: {
   // reaper to another process, so this one and each worker that starts a
   // container itself start their own, as a hosted runner's job does. A
   // running reaper of a process without the variable is still taken. The
-  // variable is undocumented: tests/testcontainers-reaper.integration.test.ts
-  // fails if an upgrade drops either half.
+  // variable is undocumented and no test watches it: look for it in
+  // testcontainers' reaper.js after an upgrade.
   process.env.TESTCONTAINERS_RYUK_TEST_LABEL ??= "true";
 
   try {
