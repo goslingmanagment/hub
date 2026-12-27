@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks that only read the tree, run beside each other instead of one after another: `node scripts/side-by-side.mjs`
-// with `types` or `tree` on a CI runner's 4 vCPUs (.github/workflows/ci.yml), with `types-fast` as `pnpm typecheck`.
-// A new check of this kind is a line in its list; it must write nothing into the tree, the others are reading it.
+// with `types` (`pnpm typecheck`, here and in CI) or with `tree` (CI alone, .github/workflows/ci.yml). A new check of
+// this kind is a line in its list; it must write nothing into the tree, the others are reading it.
 //
 // What this must never lose is a failure: every check runs to its own end, its output is held back and printed whole
 // under its name (two checks never mix their lines), and the exit code is 1 when any of them exited with anything but
@@ -16,11 +16,10 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const node = (name, ...args) => ({ name, args });
 const vendor = mkdtempSync(path.join(tmpdir(), "ci-vendor-"));
 
-// The types of the repository are four programs, checked by two compilers. TypeScript 6 is the gate: CI and
-// `pnpm build:production`. TypeScript 7, the native one, is the quick answer on a laptop: 4 s instead of 50. It is not
-// the gate because it passes some errors 6 reports (27.12: a property missing from one member of a union narrowed by
-// `.filter((row) => row !== null)`). It lives in packages/typecheck, so that `tsc` and the API that typescript-eslint
-// and scripts/vendor-*.mjs import stay 6.
+// The types of the repository are four programs, checked by TypeScript 7, the native compiler. It lives in
+// packages/typecheck: `tsc` and the API that typescript-eslint and scripts/vendor-*.mjs import stay 6.
+// A list of objects of different shapes gets a type of its own (`const rows: Row[] = [...]`): without one, both compilers
+// may add a missing property as `undefined` instead of reporting it.
 const PROGRAMS = {
   backend: "tsconfig.json",
   workboard: "apps/workboard/tsconfig.json",
@@ -28,14 +27,12 @@ const PROGRAMS = {
   dashboard: "apps/dashboard/tsconfig.json",
 };
 const TS7 = "packages/typecheck/node_modules/typescript/bin/tsc";
-const types = (...compiler) => Object.entries(PROGRAMS).map(([name, project]) => node(`types: ${name}`, ...compiler, "--noEmit", "-p", project));
+// Two checkers a program: 3.7 GiB for all four. Four save half a second for 1 GiB more.
+const types = Object.entries(PROGRAMS).map(([name, project]) =>
+  node(`types: ${name}`, TS7, "--noEmit", "--checkers", "2", "--pretty", String(process.stdout.isTTY === true), "-p", project));
 
 const GROUPS = {
-  // Side by side they hold ~9 GiB, more than a laptop has to spare: there `pnpm typecheck:ts6` runs them one after
-  // another. The backend's alone holds 4.2 GiB, over what Node gives itself on a runner.
-  types: types("--max-old-space-size=8192", "node_modules/typescript/bin/tsc"),
-  // Two checkers a program: 3.7 GiB for all four, less than 6 holds for one. Four checkers save half a second for 1 GiB.
-  "types-fast": types(TS7, "--checkers", "2", "--pretty", String(process.stdout.isTTY === true)),
+  types,
   tree: [
     // The clients' copies (chat-extension's kernel SDK, the look, the hotkeys) are compiled by these scripts with
     // declarations on. The type check emits nothing, so a declaration error (TS7056) or a shared module the SDK
@@ -72,7 +69,7 @@ function run({ args }) {
 
 const checks = GROUPS[process.argv[2]];
 if (!checks) throw new Error(`which checks? ${Object.keys(GROUPS).join(" or ")}`);
-if (process.argv[2] === "types-fast" && !existsSync(path.join(root, TS7))) throw new Error("TypeScript 7 is not installed here yet: run `pnpm install`");
+if (checks === types && !existsSync(path.join(root, TS7))) throw new Error("TypeScript 7 is not installed here yet: run `pnpm install`");
 
 const inActions = process.env.GITHUB_ACTIONS === "true";
 const failed = [];

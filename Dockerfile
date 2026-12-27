@@ -58,6 +58,7 @@ COPY packages/fansly/package.json ./packages/fansly/package.json
 COPY packages/platform-core/package.json ./packages/platform-core/package.json
 COPY packages/sdk/package.json ./packages/sdk/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
+COPY packages/typecheck/package.json ./packages/typecheck/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 
 RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
