@@ -10,7 +10,7 @@ import { QueryClientProvider } from "../apps/workboard/node_modules/@tanstack/re
 import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
 import { setRowsTab } from "../apps/workboard/src/shared/rows/useBuilt.ts";
 import type { DemoRequest } from "../packages/demo/core.ts";
-import { workboardRowsHandlers, workboardSnapshot } from "../packages/demo/fixtures/workboard-rows.ts";
+import { workboardRowsAt, workboardSnapshot } from "../packages/demo/fixtures/workboard-rows.ts";
 import { screenEntryPath, SCREENS, screenVisible } from "../packages/ui/src/screens.ts";
 
 // The page comes with the parts its screen reads: a part it does not name, or names narrower than the screen asks, is a
@@ -170,7 +170,9 @@ describe("the rows a page comes with", () => {
     const page = workboardSnapshot(request) as unknown as Page;
     const viewer = unpackViewer(page.viewer);
     const opener = workboardOpenerOf(page.me);
-    const rowsOf = (needs: readonly WbNeed[]) => workboardRowsHandlers.workboardRows!({ ...request, query: { need: needs.map(wbNeedText) } }) as unknown as WbRowsState;
+    // The rows are made once for a reader (they were for every address: 24 s of this file's 26, 27.12) and cut for each.
+    const rowsAt = workboardRowsAt(request);
+    const rowsOf = (needs: readonly WbNeed[]) => rowsAt({ need: needs.map(wbNeedText) }) as unknown as WbRowsState;
 
     const menu = SCREENS.filter((screen) => screen.product === "workboard" && screen.deep !== true && screenVisible(screen, as.role) && (screen.when !== "leads" || opener.leads))
       .map((screen) => screenEntryPath(screen, as.role).slice("/workboard".length));
