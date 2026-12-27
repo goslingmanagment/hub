@@ -183,8 +183,10 @@ const typesNodeDir = dirname(rootRequire.resolve("@types/node/package.json"));
 cpSync(zodDir, join(staging, "node_modules/zod"), { recursive: true, dereference: true });
 cpSync(typesNodeDir, join(staging, "node_modules/@types/node"), { recursive: true, dereference: true });
 
+// TypeScript 6 by its package: node_modules/.bin/tsc is TypeScript 7's (scripts/type-programs.mjs).
+const tsc = join(dirname(rootRequire.resolve("typescript/package.json")), "bin/tsc");
 try {
-  execSync(`${join(coreRoot, "node_modules/.bin/tsc")} -p ${staging}`, { stdio: "inherit" });
+  execSync(`node ${tsc} -p ${staging}`, { stdio: "inherit" });
 } catch {
   console.error(`\nVendor compile failed — staged sources left at ${staging} for inspection`);
   process.exit(1);

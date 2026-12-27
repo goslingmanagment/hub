@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "typecheck:demo": "tsc -p ../../packages/demo/tsconfig.json"
+    "typecheck:demo": "node ../../scripts/typecheck.mjs demo"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.80.7",
