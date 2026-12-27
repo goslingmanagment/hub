@@ -38,8 +38,8 @@ export class WeightedShardSequencer extends BaseSequencer {
     const plan = planWeightedShards(files.map(spec => shardKey(root, spec.moduleId)), weights, shard.count);
     const mine = new Set(plan.shards[shard.index - 1]);
     const selected = files.filter(spec => mine.has(shardKey(root, spec.moduleId)));
-    // Shard 1's predicted load includes the API run it starts after this one.
-    const predicted = (plan.seconds[shard.index - 1] ?? 0) - (shard.index === 1 ? weights.firstShardExtraSeconds : 0);
+    // Only DB shard 1 has a second step after this one.
+    const predicted = (plan.seconds[shard.index - 1] ?? 0) - (shard.index === 1 ? plan.firstShardExtraSeconds : 0);
     const unweighted = plan.unweighted.length === 0 ? "" : `; ${plan.unweighted.length} without a recorded weight (median used)`;
     this.ctx.logger.log(
       `Weighted shard ${shard.index}/${shard.count}: ${selected.length} of ${files.length} files, ` +

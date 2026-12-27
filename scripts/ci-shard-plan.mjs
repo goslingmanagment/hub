@@ -5,8 +5,8 @@
 // sync-critical DB suite instead packs files by their measured wall time
 // (tests/ci/shard-weights.json, regenerated with scripts/ci-shard-weights.mjs)
 // with greedy longest-processing-time: heaviest file first, each onto the
-// shard with the least work so far. Shard 1 starts with the API sync-critical
-// run it executes after the DB suite (see .github/workflows/ci.yml).
+// shard with the least work so far. Only the DB suite reserves room on
+// shard 1 for the subsequent sync-critical API run (see ci.yml).
 //
 // Every shard computes the whole plan from the same checkout, so the shards
 // partition the files: each file lands in exactly one shard. A file without a
@@ -120,7 +120,10 @@ export function planWeightedShards(files, weights, count) {
     // Heaviest first; equal weights in path order, so the plan never depends
     // on the order the files were resolved in.
     .sort((a, b) => b.ms - a.ms || byCodeUnit(a.file, b.file));
-  const loads = Array.from({ length: count }, (_, index) => (index === 0 ? toMs(weights.firstShardExtraSeconds) : 0));
+  // Unit jobs never run the API step. Charging it there leaves unit 1
+  // underloaded and moves its files onto the other unit runners.
+  const firstShardExtraSeconds = unique.some(isIntegrationShardFile) ? weights.firstShardExtraSeconds : 0;
+  const loads = Array.from({ length: count }, (_, index) => (index === 0 ? toMs(firstShardExtraSeconds) : 0));
   const shards = Array.from({ length: count }, () => []);
   let empty = count;
   items.forEach((item, position) => {
@@ -139,6 +142,7 @@ export function planWeightedShards(files, weights, count) {
   return {
     shards: shards.map(list => list.sort(byCodeUnit)),
     seconds: loads.map(ms => ms / 1000),
+    firstShardExtraSeconds,
     unweighted,
   };
 }
