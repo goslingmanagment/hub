@@ -81,6 +81,11 @@ jobs:
       shard_total: ${{ steps.shards.outputs.shard_total }}
 
     steps:
+      # Its first start reads it from the runner's slow disk, 2-4 s: meanwhile
+      # the checkout is fetched.
+      - name: Wake Node.js up
+        run: node --version > /dev/null 2>&1 &
+
       # Two commits deep: on a PR, the merge commit GitHub tests and its first
       # parent, the base branch's tip — the integration scope diffs the two.
       - name: Checkout
@@ -211,29 +216,28 @@ jobs:
       IMAGE: agency_hub_core/runtime:ci-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
+      # The runner's disk is slow. The workspace, 36,000 files once installed,
+      # goes into memory with pnpm's store (~1 GB of the runner's 16); and
+      # Node.js, 2-4 s to start the first time, is read from the disk while
+      # the checkout is fetched. With scripts/ci-setup.sh a job is at its own
+      # work in ~9 s instead of ~16 (medians of four, 27.12).
+      - &workspace-in-memory
+        name: Workspace in memory
+        run: |
+          sudo mount -t tmpfs -o "size=8g,uid=$(id -u),gid=$(id -g),mode=755" tmpfs "$RUNNER_WORKSPACE"
+          mkdir -p "$GITHUB_WORKSPACE"
+          echo "npm_config_store_dir=$RUNNER_WORKSPACE/pnpm-store" >> "$GITHUB_ENV"
+          (node --version; corepack --version) > /dev/null 2>&1 &
+
       - name: Checkout
         uses: actions/checkout@v6
 
-      # pnpm version comes from package.json "packageManager" — one pin, no
-      # drift. The action wipes its install directory first, so it stays in
-      # runner.temp.
-      - name: Setup pnpm
+      # The runner's own Node 22, the pnpm of package.json's "packageManager"
+      # (one pin, no drift) and a frozen install straight from the registry.
+      # The image part installs nothing: the image builds from the checkout.
+      - name: Node, pnpm and the packages
         if: matrix.part != 'image'
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      # The pnpm store comes from the Actions cache (the image part installs
-      # nothing and restores nothing).
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: ${{ matrix.part != 'image' && 'pnpm' || '' }}
-
-      - name: Install dependencies
-        if: matrix.part != 'image'
-        run: pnpm install --frozen-lockfile
+        run: bash scripts/ci-setup.sh
 
       # The db and contracts barrels keep their `export … from` lines sorted by
       # path, so PRs that each add a module do not all append to the same line.
@@ -487,8 +491,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.fingerprint.outputs.shards || '[1,2,3,4,5,6]') }}
 
-    # Checkout, pnpm and the install as in static checks.
+    # The workspace, the checkout and the setup as in static checks.
     steps:
+      - *workspace-in-memory
+
       - name: Checkout
         uses: actions/checkout@v6
 
@@ -497,19 +503,8 @@ jobs:
       - name: Pull the test Postgres image in the background
         run: nohup docker pull --quiet postgres:16 > "$RUNNER_TEMP/postgres-pull.log" 2>&1 &
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Node, pnpm and the packages
+        run: bash scripts/ci-setup.sh
 
       # A shard runs its files three at a time (the script's default is
       # --no-file-parallelism, one at a time): each file still clones its own
