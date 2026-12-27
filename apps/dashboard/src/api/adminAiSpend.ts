@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdminAiChatterLimitUpdateBody } from "@agency_hub_core/contracts";
 
 import { kernel } from "./sdk.js";
@@ -14,14 +14,17 @@ export function useAdminAiSpend(range: { from: string; to: string }) {
 
 const AI_CHATTER_LIMITS_QUERY_KEY = ["admin", "ai-chatter-limits"] as const;
 
-/** Each person's personal daily AI limit and what their AI cost on a Moscow day; today's view refreshes itself. */
-export function useAdminAiChatterLimits(day: string, live: boolean) {
-  return useQuery({
+/** One day's limits, shared by settings, AI costs and the person card. */
+export function aiChatterLimitsQuery(day: string) {
+  return queryOptions({
     queryKey: [...AI_CHATTER_LIMITS_QUERY_KEY, day] as const,
-    queryFn: () => kernel.adminAiChatterLimits({ query: { day } }),
-    refetchInterval: live ? 60_000 : false,
+    queryFn: ({ signal }) => kernel.adminAiChatterLimits({ query: { day } }, { signal }),
     meta: { suppressGlobalError: true },
   });
+}
+
+export function useAdminAiChatterLimits(day: string, live: boolean) {
+  return useQuery({ ...aiChatterLimitsQuery(day), refetchInterval: live ? 60_000 : false });
 }
 
 /** The owner sets or removes (null) a person's daily AI limit. */
@@ -33,7 +36,10 @@ export function useAdminUpdateAiChatterLimit() {
       kernel.adminAiChatterLimitUpdate({ params: { userId: input.userId }, body: input.body }),
     onSuccess: (data) => {
       // The answer is today's view; other days show the new limit too ("Лимит сейчас").
-      qc.setQueryData([...AI_CHATTER_LIMITS_QUERY_KEY, data.day], data);
+      const { queryKey } = aiChatterLimitsQuery(data.day);
+      // An earlier poll must not put back the limits from before the save.
+      void qc.cancelQueries({ queryKey, exact: true });
+      qc.setQueryData(queryKey, data);
       void qc.invalidateQueries({ queryKey: AI_CHATTER_LIMITS_QUERY_KEY, predicate: (query) => query.queryKey[2] !== data.day });
     },
   });

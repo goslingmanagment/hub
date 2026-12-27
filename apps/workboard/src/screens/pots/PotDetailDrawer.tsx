@@ -9,7 +9,7 @@ import type {
   PotSummary,
   PotsListResponse,
 } from "@agency_hub_core/contracts";
-import { millsFromDollars, millsFromInteger, millsToNumber } from "@agency_hub_core/shared";
+import { millsFromInteger } from "@agency_hub_core/shared";
 import {
   Badge,
   Button,
@@ -41,6 +41,7 @@ import { useSearchParam } from "@/shared/useSearchParam";
 import { ChainMoney } from "@/shared/saleChain";
 import { usePot } from "./data";
 import { PotFormModal } from "./PotFormModal";
+import { potPreviewMutation } from "./preview";
 
 type Previewed = PotDistributionPreviewResponse & { expectedContentHash: string | undefined };
 
@@ -78,7 +79,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
   const [editOpen, setEditOpen] = useState(false);
   /** The pot as it was when «Закрыть» was pressed: the debt the question names does not change under it. */
   const [closing, setClosing] = useState<PotSummary | null>(null);
-  const [postConfirm, setPostConfirm] = useState(false);
+  const [postConfirm, setPostConfirm] = useState<Previewed | null>(null);
   const [reverseTarget, setReverseTarget] = useState<PotDistributionItem | null>(null);
   const [reverseReason, setReverseReason] = useState("");
   const [reverseError, setReverseError] = useState<string | null>(null);
@@ -93,9 +94,6 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
     return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, String(v)]));
   });
   const [manualInputs, setManualInputs] = useState<Record<string, string>>({});
-  // With the pot it was made of (`contentHash`): another one by «Провести», and Hub posts nothing.
-  const [preview, setPreview] = useState<Previewed | null>(null);
-  const [composerError, setComposerError] = useState<string | null>(null);
 
   const detail = detailQuery.data;
   const currentPot = detail?.pot ?? pot;
@@ -120,53 +118,19 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
     [selectedParts],
   );
 
-  function buildFormulaPayload(): PotFormula {
-    const participants = detail?.activeParticipants ?? [];
-    if (formulaKind === "equal") return { kind: "equal", params: {} };
-    if (formulaKind === "weights") {
-      const weights: Record<string, number> = {};
-      for (const code of participants) {
-        const raw = weightInputs[code];
-        const parsed = raw === undefined || raw.trim() === "" ? 1 : Number(raw);
-        if (!Number.isFinite(parsed) || parsed <= 0) {
-          throw new Error(`Укажите положительный вес для ${personLabel(code)}`);
-        }
-        weights[code] = parsed;
-      }
-      return { kind: "weights", params: { weights } };
-    }
-    const shares: Record<string, number> = {};
-    for (const code of participants) {
-      const raw = (manualInputs[code] ?? "").trim();
-      if (raw === "") {
-        shares[code] = 0;
-        continue;
-      }
-      const parsedMills = millsToNumber(millsFromDollars(raw));
-      if (parsedMills < 0) throw new Error(`Сумма для ${personLabel(code)} не может быть отрицательной`);
-      shares[code] = parsedMills;
-    }
-    return { kind: "manual", params: { shares } };
-  }
-
-  const previewMutation = useMutation({
-    mutationFn: async () => {
-      const formula = buildFormulaPayload();
-      const expectedContentHash = detail?.contentHash;
-      return { ...await kernel.potDistributionPreview({
-        params: { potId: currentPot.id },
-        body: { day, formula, parts: selectedParts },
-      }), expectedContentHash };
-    },
-    onSuccess: (res) => {
-      setComposerError(null);
-      setPreview(res);
-    },
-    onError: (err) => {
-      setPreview(null);
-      setComposerError(err instanceof Error ? err.message : "Не удалось построить предпросмотр");
-    },
-  });
+  const { draftKey, options } = potPreviewMutation(kernel, {
+    potId: currentPot.id,
+    day,
+    contentHash: detail?.contentHash,
+    parts: selectedParts,
+    participants: detail?.activeParticipants ?? [],
+    formulaKind,
+    weightInputs,
+    manualInputs,
+  }, personLabel);
+  const previewMutation = useMutation(options);
+  // The observer switches keys in an effect. Even the first render after an edit must hide the old split.
+  const preview = previewMutation.data?.draftKey === draftKey ? previewMutation.data : undefined;
 
   const postMutation = useMutation({
     mutationFn: (confirmed: Previewed) => kernel.potDistributionPost({
@@ -179,17 +143,19 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
       },
     }),
     onSuccess: () => {
-      setPostConfirm(false);
-      setPreview(null);
+      setPostConfirm(null);
+      previewMutation.reset();
       setExcludedTxIds(new Set());
       toast.success("Раздача проведена");
     },
     onError: (err) => {
-      setPostConfirm(false);
-      if (hubErrorStatus(err) === 409) setPreview(null);
-      setComposerError(err instanceof Error ? err.message : "Не удалось провести раздачу");
+      setPostConfirm(null);
+      if (hubErrorStatus(err) === 409) previewMutation.reset();
     },
   });
+  const composerError = previewMutation.isError
+    ? previewMutation.error?.message || "Не удалось построить предпросмотр"
+    : postMutation.isError && (postMutation.error?.message || "Не удалось провести раздачу");
 
   const closeMutation = useMutation({
     mutationFn: ({ id }: PotSummary) => kernel.potClose({ params: { potId: id } }),
@@ -230,7 +196,6 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
           disabled={sale.remainingBaseMills <= 0 || sale.chargebackHeld || currentPot.state !== "open"}
           checked={sale.remainingBaseMills > 0 && !sale.chargebackHeld && !excludedTxIds.has(sale.transactionId)}
           onChange={(checked) => {
-            setPreview(null);
             setExcludedTxIds((prev) => {
               const next = new Set(prev);
               if (checked) next.delete(sale.transactionId);
@@ -287,7 +252,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
 
   const isPagePot = currentPot.intakeReasons.length > 0;
   const off = useMoneyOff();
-  const canPost = !off && currentPot.state === "open" && preview !== null && preview.error === null && preview.lines.length > 0;
+  const canPost = !off && currentPot.state === "open" && preview !== undefined && preview.error === null && preview.lines.length > 0;
 
   return (
     <>
@@ -378,10 +343,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                           {...control}
                           type="date"
                           value={day}
-                          onChange={(e) => {
-                            setParam("day", e.target.value || null);
-                            setPreview(null);
-                          }}
+                          onChange={(e) => setParam("day", e.target.value || null)}
                         />
                       )}
                     </Field>
@@ -390,10 +352,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                         <Select
                           {...control}
                           value={formulaKind}
-                          onChange={(e) => {
-                            setFormulaKind(e.target.value as PotFormula["kind"]);
-                            setPreview(null);
-                          }}
+                          onChange={(e) => setFormulaKind(e.target.value as PotFormula["kind"])}
                         >
                           <option value="equal">Поровну (equal)</option>
                           <option value="weights">По весам (weights)</option>
@@ -418,10 +377,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                               min="0.01"
                               step="0.5"
                               value={weightInputs[code] ?? "1"}
-                              onChange={(e) => {
-                                setWeightInputs((prev) => ({ ...prev, [code]: e.target.value }));
-                                setPreview(null);
-                              }}
+                              onChange={(e) => setWeightInputs((prev) => ({ ...prev, [code]: e.target.value }))}
                             />
                           )}
                         </Field>
@@ -438,10 +394,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
                               inputMode="decimal"
                               placeholder="0.00"
                               value={manualInputs[code] ?? ""}
-                              onChange={(e) => {
-                                setManualInputs((prev) => ({ ...prev, [code]: e.target.value }));
-                                setPreview(null);
-                              }}
+                              onChange={(e) => setManualInputs((prev) => ({ ...prev, [code]: e.target.value }))}
                             />
                           )}
                         </Field>
@@ -455,14 +408,17 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
 
                   <div className="pots-bar__actions">
                     <Button
-                      onClick={() => previewMutation.mutate()}
-                      disabled={previewMutation.isPending || selectedParts.length === 0 || detail.potsFrom === null}
+                      onClick={() => {
+                        postMutation.reset();
+                        previewMutation.mutate();
+                      }}
+                      disabled={previewMutation.isPending || postMutation.isPending || selectedParts.length === 0 || detail.potsFrom === null}
                     >
                       {previewMutation.isPending ? "Считаем…" : "Распределить (предпросмотр)"}
                     </Button>
                     <Button
                       variant="primary"
-                      onClick={() => setPostConfirm(true)}
+                      onClick={() => setPostConfirm(preview ?? null)}
                       disabled={!canPost || postMutation.isPending}
                     >
                       Провести
@@ -655,7 +611,7 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
         />
       )}
 
-      {postConfirm && preview && !preview.error && (
+      {preview && postConfirm === preview && !preview.error && (
         <Confirm
           title={`Провести раздачу общака «${currentPot.name}»?`}
           message="Раздача неизменяема и сразу попадёт в ленту ledger. При ошибке её можно только сторнировать целиком."
@@ -669,9 +625,9 @@ export function PotDetailDrawer({ pot, models, people, onClose }: PotDetailDrawe
           confirmLabel="Провести"
           pendingLabel="Проводим…"
           isPending={postMutation.isPending}
-          disabled={off}
+          disabled={!canPost}
           onConfirm={() => postMutation.mutate(preview)}
-          onClose={() => setPostConfirm(false)}
+          onClose={() => setPostConfirm(null)}
         />
       )}
 
