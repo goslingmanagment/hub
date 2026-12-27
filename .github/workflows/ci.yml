@@ -40,10 +40,9 @@ concurrency:
 # a deploy requires (scripts/main-ci-gate.sh).
 #
 # Runners: GitHub-hosted only, 4 vCPUs each. Whatever keeps all four busy runs
-# on ubuntu-24.04-arm (lint, unit parts, integration shards): its vCPUs are
-# cores, the x64 runner's are two cores of two threads, on one of several
-# processors by luck. The gates, the types (few threads, faster on x64), the
-# image (production is amd64) and ChatGoose Doctor run on ubuntu-24.04.
+# on ubuntu-24.04-arm (lint, unit parts, integration shards and Doctor vet).
+# The gates, type checks, production image and Doctor's native tests and
+# Linux builds run on ubuntu-24.04 (x64).
 # (The gates were on ubuntu-slim until 2026-11-17, when GitHub stopped
 # acquiring its jobs: «The job was not acquired by Runner of type hosted even
 # after multiple attempts».)
@@ -51,11 +50,9 @@ concurrency:
 # Layout of a full run: Gate fingerprint
 # → six static parts side by side — typecheck, lint, unit 1/3 to 3/3, image —
 # and CI_HOSTED_SHARDS integration shards (default 8, scripts/ci-shards.mjs),
-# plus ChatGoose Doctor when its files change → Quality Gate. The longest
-# part is an integration shard (80-121 s by the runner's processor, measured
-# 27.12): what is off that path is kept simple. GitHub gives this account 20
-# jobs at once over all its repositories, and a full run takes 15 of them: more
-# shards would make one run sooner and two at a time later.
+# plus both parts of ChatGoose Doctor when needed → Quality Gate.
+# The default matrix runs 14 jobs together, 16 with Doctor. The account
+# shares 20 slots across its repositories.
 #
 # A pull request whose gate-visible tree equals its base's (prose only: the
 # Markdown the fingerprint ignores) runs no static or integration job: its
@@ -508,16 +505,22 @@ jobs:
   # `go test` builds each Windows program that is ever published and looks for
   # strings that must not be there; macOS is built natively only on release.
   doctor:
-    name: ChatGoose Doctor
-    runs-on: ubuntu-24.04
+    name: ChatGoose Doctor (${{ matrix.part }})
+    runs-on: ${{ matrix.part == 'vet' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
     timeout-minutes: 25
+    # Compiling the release targets for vet competed with go test's Windows
+    # builds and the Linux binaries for all four cores on a cold runner.
+    # Both parts build the embedded page and must pass the same gate.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, vet]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      # Hub's own packages are here for the schema alone.
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -528,8 +531,11 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: ${{ matrix.part == 'vet' && 'tools/connection-doctor/ui/pnpm-lock.yaml' || 'pnpm-lock.yaml' }}
 
+      # Only the sample report validator imports Hub's own packages.
       - name: Install dependencies
+        if: matrix.part == 'tests'
         run: pnpm install --frozen-lockfile
 
       # Before anything in Go: the program carries the page inside.
@@ -544,12 +550,8 @@ jobs:
       - name: Go of go.mod
         run: echo "GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' tools/connection-doctor/go.mod)" >> "$GITHUB_ENV"
 
-      # The modules and everything compiled, for all the systems below: without
-      # them the step after takes four minutes, with them 31-44 s after a change
-      # to Doctor's innermost packages, by the runner's processor (measured
-      # 27.12). Any earlier cache will do, Go compiles only what changed since;
-      # main writes a new one when Doctor's sources change. The paths are part
-      # of the key: the same three lines here and in the save.
+      # Architecture separates the native test/build cache from cross-target
+      # vet. A miss rebuilds everything. Only main publishes Go caches.
       - name: Go's modules and build cache
         id: go-cache
         uses: actions/cache/restore@v5
@@ -561,28 +563,34 @@ jobs:
           key: doctor-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/connection-doctor/go.mod', 'tools/connection-doctor/go.sum', 'tools/connection-doctor/**/*.go') }}
           restore-keys: doctor-go-${{ runner.os }}-${{ runner.arch }}-
 
+      # All targets are explicit, independent of the host running vet.
+      # `purego` stands in for the C parts that only a Mac can compile.
+      - name: Vet every release build
+        if: matrix.part == 'vet'
+        working-directory: tools/connection-doctor
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 go vet -buildvcs=false -tags "$2" ./...; }
+          for off in ,noawg,nofx ,nofx ""; do
+            for system in "windows amd64" "linux amd64" "darwin arm64"; do
+              vet "${system% *}" "nowebview$off" "${system#* }"
+            done
+            vet windows "production$off" amd64
+            vet darwin "production,purego$off" arm64
+          done
+          vet linux isolationtest amd64
+
       # The tests mostly wait (sleeps and timeouts of a network under test), so
       # all the packages run at once, and the rest runs beside them on what
       # processor time they leave (nice). Their results are never taken from the
       # cache (-count=1). A task's output is printed whole when all have ended;
       # one that failed fails the step.
-      # `purego` stands in for the C parts that only a Mac can compile.
-      - name: Types, samples, vet, tests and builds, side by side
+      - name: Types, samples, tests and Linux builds
+        if: matrix.part == 'tests'
         run: |
           page_types() { pnpm --ignore-workspace --dir tools/connection-doctor/ui exec tsc --noEmit; }
           samples_obey_hub_schema() { node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs; }
-          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 CGO_ENABLED=0 go vet -buildvcs=false -tags "$2" ./...; }
-          vet_every_release_build() {
-            cd tools/connection-doctor
-            for off in ,noawg,nofx ,nofx ""; do
-              for system in "windows amd64" "linux amd64" "darwin arm64"; do
-                vet "${system% *}" "nowebview$off" "${system#* }"
-              done
-              vet windows "production$off" amd64
-              vet darwin "production,purego$off" arm64
-            done
-            vet linux isolationtest amd64
-          }
           tests() { cd tools/connection-doctor; go test -count=1 -p 16 ./...; }
           linux_builds() {
             cd tools/connection-doctor
@@ -591,7 +599,7 @@ jobs:
             go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
           }
 
-          tasks=(page_types samples_obey_hub_schema vet_every_release_build linux_builds tests)
+          tasks=(page_types samples_obey_hub_schema linux_builds tests)
           declare -A pid
           for task in "${tasks[@]}"; do
             (
