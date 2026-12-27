@@ -52,7 +52,10 @@ concurrency:
 # → six static parts side by side — typecheck, lint, unit 1/3 to 3/3, image —
 # and CI_HOSTED_SHARDS integration shards (default 8, scripts/ci-shards.mjs),
 # plus ChatGoose Doctor when its files change → Quality Gate. The longest
-# part is an integration shard: what is off that path is kept simple.
+# part is an integration shard (80-121 s by the runner's processor, measured
+# 27.12): what is off that path is kept simple. GitHub gives this account 20
+# jobs at once over all its repositories, and a full run takes 15 of them: more
+# shards would make one run sooner and two at a time later.
 #
 # A pull request whose gate-visible tree equals its base's (prose only: the
 # Markdown the fingerprint ignores) runs no static or integration job: its
