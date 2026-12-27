@@ -1,4 +1,5 @@
-import { ArrowLeft, ChevronRight, Flame, Medal, Trophy } from "lucide-react";
+import { ArrowLeft, ChevronRight, Flame, Medal } from "lucide-react";
+import { Trophy } from "@agency_hub_core/ui/icons";
 import { Link, useSearchParams } from "react-router";
 import { Button, Card, LinkButton } from "@agency_hub_core/ui";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";

@@ -1,4 +1,5 @@
-import { ArrowUpRight, MessageCircle } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { MessageCircle } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";

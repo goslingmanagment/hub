@@ -1,4 +1,5 @@
-import { CalendarPlus, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
+import { CalendarPlus } from "@agency_hub_core/ui/icons";
 import { useState, type ReactNode } from "react";
 import { Button, Card, Disclosure, ErrorState, Field, Hint, Modal, Notice, Select, SkeletonText, Switch, Table, TextInput, toast, type Column } from "@agency_hub_core/ui";
 import { formatDay, formatMills } from "@agency_hub_core/look/format";

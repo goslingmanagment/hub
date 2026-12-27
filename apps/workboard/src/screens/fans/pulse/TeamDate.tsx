@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock } from "@agency_hub_core/ui/icons";
 import { toast } from "sonner";
 import type { FanPulseDate } from "@agency_hub_core/contracts";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";

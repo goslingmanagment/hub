@@ -1,17 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import {
-  Activity,
-  ArrowRight,
-  Coins,
-  MessageSquareText,
-  RotateCw,
-  SlidersHorizontal,
-  TrendingUp,
-  Undo2,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { Activity, ArrowRight, RotateCw, TrendingUp, Undo2, type LucideIcon } from "lucide-react";
+import { Coins, MessageSquareText, SlidersHorizontal, Zap } from "@agency_hub_core/ui/icons";
 import { Button, Card, ErrorState, IconButton, Segmented, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
 import { formatDayRange, formatDuration } from "@agency_hub_core/look/format";
 import { addDays, moscowToday } from "@agency_hub_core/look/moscow";

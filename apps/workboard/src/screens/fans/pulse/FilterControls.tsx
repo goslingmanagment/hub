@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { CircleHelp, ListFilter, RotateCcw, UserRoundCheck, X } from "lucide-react";
+import { CircleHelp, RotateCcw, UserRoundCheck, X } from "lucide-react";
+import { ListFilter } from "@agency_hub_core/ui/icons";
 import { Button, Modal } from "@agency_hub_core/ui";
 import { applied, fields, filtered, initial, keys, type segmentsFor, type Filters } from "./filters.js";
 import type { Collection, Marks, Row } from "./model.js";

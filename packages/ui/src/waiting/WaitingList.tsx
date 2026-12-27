@@ -1,4 +1,5 @@
-import { CircleCheck, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { CircleCheck } from "../icons.js";
 import { Fragment, useRef, useState, type ReactNode } from "react";
 import {
   WAITING_PRODUCTS, waitingGroupOf, waitingProductOf, waitingToneOf, worstWaitingTone,

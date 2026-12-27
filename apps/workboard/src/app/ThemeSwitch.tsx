@@ -1,4 +1,5 @@
-import { Moon, Sun } from "lucide-react";
+import { Sun } from "lucide-react";
+import { Moon } from "@agency_hub_core/ui/icons";
 import { useSyncExternalStore } from "react";
 import { useThemeStore } from "@agency_hub_core/ui/theme";
 

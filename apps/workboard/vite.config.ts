@@ -131,8 +131,8 @@ export default defineConfig(({ command, mode }) => {
         output: {
           codeSplitting: {
             groups: [
-              { name: "foundation", test: /\/node_modules\/(?:react|react-dom|react-router|scheduler|cookie|set-cookie-parser)\// },
-              { name: "icons", test: /\/node_modules\/lucide-react\// },
+              { name: "foundation", test: /\/node_modules\/(?:react|react-dom|react-router|scheduler)\// },
+              { name: "icons", test: /\/(?:node_modules\/lucide-react\/|packages\/ui\/src\/icons\.ts$)/ },
               // What starts with the page is one file, not one for each set of screens that share a part of it.
               { name: "app", tags: ["$initial"] },
             ],

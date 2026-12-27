@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Link2, LockKeyhole, MessageSquare, Search, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronUp, Link2, LockKeyhole, Search, X } from "lucide-react";
+import { MessageSquare } from "@agency_hub_core/ui/icons";
 import type { FanSourceHistory, FanSourceMessage } from "@agency_hub_core/contracts";
 import { kernel } from "@/shared/hub";
 import { accessLost, clock, day, nameOf, usd, when, type Row } from "./model.js";

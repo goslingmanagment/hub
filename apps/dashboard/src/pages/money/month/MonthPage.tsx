@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CircleCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, TriangleAlert } from "lucide-react";
+import { CircleCheck } from "@agency_hub_core/ui/icons";
 import { Link, useSearchParams } from "react-router";
 import { MOSCOW_TIME_ZONE, businessDateToUtcStart, millsToWholeCents, toBusinessDate } from "@agency_hub_core/shared";
 import type { TeamLedgerMonthCard } from "@agency_hub_core/contracts";

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { ChevronRight, FileText, PenLine } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
+import { PenLine } from "@agency_hub_core/ui/icons";
 import { Button, Card, Modal } from "@agency_hub_core/ui";
 import { shiftSettling } from "@/shared/shifts/live";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";

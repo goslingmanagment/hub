@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Sun } from "lucide-react";
+import { Moon } from "@agency_hub_core/ui/icons";
 import { useThemeStore, THEME_OPTIONS } from "@agency_hub_core/ui/theme";
 import { useLocation } from "react-router";
 import { useOwnerInbox } from "@/api/ownerInbox";

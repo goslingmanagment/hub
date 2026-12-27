@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -169,7 +169,13 @@ const screenPattern = (names) => ({
   regex: `^(?:@/screens|(?:\\.\\./)+(?:screens/)?)/?(?:${names.join("|")})(?:/|$)`,
   message: "Another screen's own code: what two screens need lives in apps/workboard/src/shared.",
 });
-const webImports = (...patterns) => ({ "no-restricted-imports": ["error", { patterns: [appPattern, ...patterns] }] });
+// An icon has one look: a name packages/ui/src/icons.ts draws is never taken from Lucide, which draws it anew.
+const ownIcons = {
+  name: "lucide-react",
+  importNames: [...readFileSync(new URL("packages/ui/src/icons.ts", import.meta.url), "utf8").matchAll(/^export const (\w+)/gm)].map(([, name]) => name),
+  message: "The interface has its own drawing of this icon: packages/ui/src/icons.ts (@agency_hub_core/ui/icons).",
+};
+const webImports = (...patterns) => ({ "no-restricted-imports": ["error", { paths: [ownIcons], patterns: [appPattern, ...patterns] }] });
 
 export default tseslint.config(
   {

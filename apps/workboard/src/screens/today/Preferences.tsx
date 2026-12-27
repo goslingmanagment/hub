@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, ChevronRight, PencilLine, Target } from "lucide-react";
+import { Check, ChevronRight, Target } from "lucide-react";
+import { PencilLine } from "@agency_hub_core/ui/icons";
 import { Button, Card, Checkbox, Field, IconButton, Modal, TextInput, toast } from "@agency_hub_core/ui";
 import { displayedDifferenceMills, millsFromDollars, millsToDollarsNumber, millsToNumber } from "@agency_hub_core/shared";
 import type { WeeklyGuide, WorkboardHomePreferences } from "@agency_hub_core/contracts";

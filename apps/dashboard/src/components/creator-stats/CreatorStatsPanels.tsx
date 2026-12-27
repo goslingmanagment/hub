@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ChartNoAxesColumn, Clock3, Users, MousePointerClick, ArrowRight } from "lucide-react";
+import { Clock3, Users, MousePointerClick, ArrowRight } from "lucide-react";
+import { ChartNoAxesColumn } from "@agency_hub_core/ui/icons";
 import { Link, useLocation } from "react-router";
 
 import { Delta, EmptyState, Section, Segmented } from "@agency_hub_core/ui";

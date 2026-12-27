@@ -1,4 +1,5 @@
-import { CircleAlert, CircleCheck, Info, Power, TriangleAlert } from "lucide-react";
+import { CircleAlert, Info, Power, TriangleAlert } from "lucide-react";
+import { CircleCheck } from "../icons.js";
 import type { ReactNode } from "react";
 import { cx } from "./cx.js";
 

@@ -1,4 +1,5 @@
-import { Ban, CalendarClock, Copy, History, MenuSquare, Pause, Pencil, Play, ScanFace, Shirt, Undo2, User, Video } from "lucide-react";
+import { Ban, Copy, History, MenuSquare, Pencil, ScanFace, Shirt, Undo2, User, Video } from "lucide-react";
+import { CalendarClock, Pause, Play } from "@agency_hub_core/ui/icons";
 import { useState, type ReactNode } from "react";
 import {
   CUSTOM_PAID_WORD_KINDS,

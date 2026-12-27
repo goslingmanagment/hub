@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays } from "@agency_hub_core/ui/icons";
 import { Button, Field, Modal, Segmented, TextInput } from "@agency_hub_core/ui";
 import { currentWeek, stepWeek, type PeriodSpec } from "@agency_hub_core/ui/period";
 import { addDays } from "@agency_hub_core/look/moscow";

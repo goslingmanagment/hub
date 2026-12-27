@@ -460,6 +460,46 @@ describe("shared http client helpers", () => {
     }
   });
 
+  // undici 8 offers HTTP/2 by itself: a platform would see other requests than it always has.
+  it("offers a TLS server HTTP/1.1 alone, direct and through either proxy", async () => {
+    const { createProxyRequestDispatcher, createRequestDispatcher } = await loadHttpClientModule();
+    const offers: { http1: boolean; http2: boolean }[] = [];
+    const target = net.createServer((socket) => {
+      let hello = Buffer.alloc(0);
+      socket.on("error", () => undefined);
+      socket.on("data", (chunk) => {
+        hello = Buffer.concat([hello, chunk as Buffer]);
+        // The ALPN names of a ClientHello stand in the clear, each after its length.
+        if (!hello.includes("\x08http/1.1")) return;
+        offers.push({ http1: true, http2: hello.includes("\x02h2") });
+        socket.destroy();
+      });
+    });
+    const address = await listen(target, "TLS offer tests");
+    const httpProxy = await createHttpConnectProxy("Basic dXNlcjpwYXNz");
+    const socksProxy = await createSocks5Proxy({ username: "user", password: "pass" });
+    if (!address || !httpProxy || !socksProxy) {
+      return;
+    }
+
+    try {
+      for (const dispatcher of [
+        createRequestDispatcher(),
+        createProxyRequestDispatcher({ url: httpProxy.url, username: "user", password: "pass" }),
+        createProxyRequestDispatcher({ url: socksProxy.url }),
+      ]) {
+        await expect(fetch(`https://localhost:${address.port}/`, { dispatcher } as RequestInit & { dispatcher: typeof dispatcher }))
+          .rejects.toThrow("fetch failed");
+        await dispatcher.close();
+      }
+    } finally {
+      await closeServer(httpProxy.server);
+      await closeServer(socksProxy.server);
+      await closeServer(target);
+    }
+    expect(offers).toEqual(Array.from({ length: 3 }, () => ({ http1: true, http2: false })));
+  });
+
   it("uses the default HTTPS port for SOCKS destinations when the URL omits it", async () => {
     const { SocksClient } = sharedHttpClientRequire("socks") as {
       SocksClient: {

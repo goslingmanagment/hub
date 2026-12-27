@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeftRight, ChevronRight, ChevronUp, Heart, KeyRound, Send } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, ChevronUp, KeyRound } from "lucide-react";
+import { Heart, Send } from "@agency_hub_core/ui/icons";
 import { Initials } from "@/components/ui/Initials";
 import { Search } from "./Period";
 import { Segmented } from "@agency_hub_core/ui";

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Activity, ChevronDown, ChevronRight, Hourglass, MessageCircle, Pause, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Hourglass, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { MessageCircle, Pause } from "@agency_hub_core/ui/icons";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
 import { Badge, Button, Card, EmptyState, LinkButton, SaleChainTrigger } from "@agency_hub_core/ui";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";

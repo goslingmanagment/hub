@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, MessageCircle, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Clock3, LockKeyhole, ShieldCheck } from "lucide-react";
+import { MessageCircle } from "@agency_hub_core/ui/icons";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Avatar, Modal } from "@agency_hub_core/ui";
 import { fanCardHref } from "@/shared/links";

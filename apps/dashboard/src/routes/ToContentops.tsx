@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { LinkButton } from "@agency_hub_core/ui";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays } from "@agency_hub_core/ui/icons";
 
 /**
  * «Публикации» and «Статистика → Контент» are ContentOps' screens (products package C2). Hub's server answers their

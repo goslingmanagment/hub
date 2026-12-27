@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
 import type { Dispatcher } from "undici";
 
 import type { AiGatewayStreamFrame } from "@agency_hub_core/contracts";
@@ -271,11 +271,19 @@ export function createAnthropicGatewayProxyFetch(dispatcher: Dispatcher): typeof
   } as RequestInit & { dispatcher: Dispatcher });
 }
 
-function createSdkClient(apiKey: string, fetchImpl?: typeof fetch): AnthropicGatewayClient {
-  const client = new Anthropic({
+/** Both clients below send the headers SDK 0.x sent. By itself 1.x asks for API version 2026-10-21, where any
+ * `temperature` is a 400 (the 4.5 and 4.6 models are sent one, ai-gateway-anthropic.ts), and moves the key into
+ * `Authorization`. */
+function createAnthropicClient(apiKey: string, options: Pick<ClientOptions, "fetch" | "maxRetries" | "timeout">) {
+  return new Anthropic({
+    ...options,
     apiKey,
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    defaultHeaders: { "anthropic-version": "2023-06-01", "x-api-key": apiKey, authorization: null },
   });
+}
+
+function createSdkClient(apiKey: string, fetchImpl?: typeof fetch): AnthropicGatewayClient {
+  const client = createAnthropicClient(apiKey, fetchImpl ? { fetch: fetchImpl } : {});
   return {
     messages: {
       async create(body, options) {
@@ -368,8 +376,7 @@ export function createPageProxyAnthropicSingleShotClient(
   options: { timeoutMs: number },
 ): AnthropicSingleShotClient {
   const dispatcher = createProxyRequestDispatcher(proxy);
-  const client = new Anthropic({
-    apiKey,
+  const client = createAnthropicClient(apiKey, {
     fetch: createAnthropicGatewayProxyFetch(dispatcher),
     maxRetries: 0,
     timeout: options.timeoutMs,

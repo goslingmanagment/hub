@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { ArrowUpRight, AudioLines, BookUser, Bot, ChevronDown, FileKey, Image, Images, MessagesSquare, NotebookPen, Paperclip, Search, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, AudioLines, BookUser, Bot, ChevronDown, Image, NotebookPen, Paperclip, Search, type LucideIcon } from "lucide-react";
+import { FileKey, Images, MessagesSquare } from "@agency_hub_core/ui/icons";
 import { useAdminConfig } from "@/api/adminConfig";
 import { useListState } from "@/components/layout/ListHistory";
 import { cx, Disclosure, ErrorState, KeyValue, Notice, QueryNotice, SearchInput, Segmented, Skeleton, StatusBadge } from "@agency_hub_core/ui";

@@ -144,13 +144,13 @@ async function sendOnce(
     return hooks.check();
   });
 
-  // Before `onRequestStart` undici only records an abort and applies it once
-  // the connection — and the proxy's CONNECT — is up, which a proxy that
-  // accepts TCP and never answers delays by minutes. So this call settles by
-  // itself the moment its abort fires before the admission was asked. That is
-  // final: from then on the gate above refuses every dispatch, so a tunnel
-  // that comes up later carries no request byte; the abandoned dispatch
-  // settles in the background and its result is dropped.
+  // undici drops a request aborted while it waits for its connection at once
+  // since 8.13; before, it held it until the proxy answered CONNECT, minutes
+  // with a proxy that accepts TCP and never answers. This call counts on
+  // neither: it settles by itself the moment its abort fires before the
+  // admission was asked. That is final: from then on the gate above refuses
+  // every dispatch, so a tunnel that comes up later carries no request byte;
+  // the abandoned dispatch settles in the background and its result is dropped.
   let settleUnsent: (outcome: FanslyWireOutcome) => void = () => undefined;
   const unsent = new Promise<FanslyWireOutcome>((resolve) => {
     settleUnsent = resolve;
