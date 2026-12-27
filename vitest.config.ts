@@ -40,6 +40,9 @@ export default defineConfig({
     setupFiles: ["tests/helpers/settled-rows.ts"],
     hookTimeout: INTEGRATION_TEST_TIMEOUT_MS,
     testTimeout: INTEGRATION_TEST_TIMEOUT_MS,
+    // On a laptop several agents test at once: six workers cost 1.5 s on 40 files and 1.8 GiB less
+    // than one per core. CI has the runner to itself and keeps vitest's default.
+    ...(process.env.CI ? {} : { maxWorkers: 6 }),
     // --shard=k/N packs files by measured duration (tests/ci/shard-weights.json)
     // instead of splitting by count; runs without --shard are unaffected.
     sequence: { sequencer: WeightedShardSequencer },
