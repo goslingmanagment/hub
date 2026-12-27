@@ -7,7 +7,7 @@
  * team. Nothing here is real data and nothing leaves the machine.
  *
  * A fixture is typed by its operation's response (`KernelOperationResponse`),
- * so `pnpm --dir apps/dashboard typecheck:demo` holds it to the contract,
+ * so `pnpm typecheck` holds it to the contract,
  * and the demo server validates every answer against the route's schema at
  * run time as well — a stale fixture shows up as a console warning and a
  * failed request, never as a silently wrong screen.

@@ -186,7 +186,7 @@ jobs:
   # is invisible to the gate (see the fingerprint job) does.
   #
   # Six parts side by side, each on a 4-vCPU runner of its own:
-  #   typecheck  the four type programs of `pnpm typecheck`, side by side;
+  #   typecheck  `pnpm typecheck`: the four type programs, side by side;
   #   lint       ESLint (family standard + architecture walls), then barrel
   #              order, contracts and token freshness, the vendor compile;
   #   unit k/3   a third of the reliable unit tests, packed by measured
@@ -198,9 +198,9 @@ jobs:
   # the Quality Gate needs every part green.
   static:
     name: Static checks (${{ matrix.part }})
-    # Each part where it is the faster (measured 27.12, the step alone): the
-    # lint 32-36 s on arm64 and 36-56 s on x64, the types 98-102 s and 60-70 s.
-    runs-on: ${{ (matrix.part == 'typecheck' || matrix.part == 'image') && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    # arm64 is the faster (measured 27.12, the step alone: the lint 32-36 s
+    # against 36-56 s). The image is production's, x64.
+    runs-on: ${{ matrix.part == 'image' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     needs: [fingerprint]
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true'
     timeout-minutes: 25
@@ -242,7 +242,7 @@ jobs:
       # still check the types.
       - name: Typecheck
         if: matrix.part == 'typecheck'
-        run: node scripts/side-by-side.mjs types
+        run: pnpm typecheck
 
       # One thread per vCPU; a laptop's `pnpm lint` keeps to one.
       - name: Lint (family standard + architecture walls)

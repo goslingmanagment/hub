@@ -18,7 +18,7 @@ export function salesHint(index: ReviewIndex): ReactNode {
     { key: "post", label: "чаевые под постом", mills: origins.postTip },
     { key: "campaign", label: "Campaign", mills: origins.campaign },
   ].filter((row) => row.mills > 0);
-  const around = [
+  const around: typeof rows = [
     money.beforeNetMills > 0 ? { key: "before", label: "до смены, ничьи", mills: money.beforeNetMills } : null,
     money.withoutShiftNetMills !== 0 ? { key: "without", label: "в этот день без смены, по решению", mills: money.withoutShiftNetMills } : null,
     ...money.notCounted.map((one) => ({ key: `home-${one.label}`, label: `в смену, ${one.label}`, mills: one.netMills })),
