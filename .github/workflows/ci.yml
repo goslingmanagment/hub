@@ -147,7 +147,7 @@ jobs:
         run: |
           needed=true
           if [ "$ALWAYS" != true ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)" && [ -n "$files" ]; then
-            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/doctor-publish\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
+            grep -qE '^(tools/connection-doctor/|packages/ui/src/console/report/|packages/contracts/src/routes-connectivity\.ts$|scripts/(doctor-publish|ci-setup)\.sh$|\.github/workflows/(doctor-release|ci)\.yml$)' <<< "$files" || needed=false
           fi
           echo "doctor_needed=${needed}" | tee -a "$GITHUB_OUTPUT"
 
@@ -548,69 +548,102 @@ jobs:
     if: github.event.pull_request.draft != true && needs.fingerprint.outputs.proven_by == '' && needs.fingerprint.outputs.gate_invisible != 'true' && needs.fingerprint.outputs.doctor_needed != 'false'
     timeout-minutes: 25
     steps:
+      - *workspace-in-memory
+
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: tools/connection-doctor/go.mod
-          cache-dependency-path: tools/connection-doctor/go.sum
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-
       # Hub's own packages are here for the schema alone.
-      - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --ignore-workspace --dir tools/connection-doctor/ui install --frozen-lockfile
+      - name: Node, pnpm and the packages
+        run: bash scripts/ci-setup.sh
 
+      # Before anything in Go: the program carries the page inside.
       - name: Page of the window
         run: |
-          pnpm --ignore-workspace --dir tools/connection-doctor/ui typecheck
+          pnpm --ignore-workspace --dir tools/connection-doctor/ui install --frozen-lockfile
           pnpm --ignore-workspace --dir tools/connection-doctor/ui build
 
-      - name: Sample reports obey Hub's schema
-        run: node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs
+      # The runner's `go` hands over to exactly the version go.mod names, the
+      # one a release is built with. It comes as a module, checked against Go's
+      # checksum database, and lives in the same cache as the others.
+      - name: Go of go.mod
+        run: echo "GOTOOLCHAIN=go$(awk '$1 == "go" { print $2 }' tools/connection-doctor/go.mod)" >> "$GITHUB_ENV"
 
+      # The modules and everything compiled, for all the systems below: without
+      # them the step after takes four minutes, with them ~35 s (measured
+      # 27.12). Any earlier cache will do, Go compiles only what changed since;
+      # main writes a new one when Doctor's sources change. The paths are part
+      # of the key: the same three lines here and in the save.
+      - name: Go's modules and build cache
+        id: go-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            !~/go/pkg/mod/cache/download/**/*.zip
+          key: doctor-go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/connection-doctor/go.mod', 'tools/connection-doctor/go.sum', 'tools/connection-doctor/**/*.go') }}
+          restore-keys: doctor-go-${{ runner.os }}-${{ runner.arch }}-
+
+      # The tests mostly wait (sleeps and timeouts of a network under test), so
+      # all the packages run at once, and the rest runs beside them on what
+      # processor time they leave (nice). Their results are never taken from the
+      # cache (-count=1). A task's output is printed whole when all have ended;
+      # one that failed fails the step.
       # `purego` stands in for the C parts that only a Mac can compile.
-      - name: Vet every build that can be released
-        working-directory: tools/connection-doctor
-        env:
-          CGO_ENABLED: "0"
-          GOFLAGS: -buildvcs=false
+      - name: Types, samples, vet, tests and builds, side by side
         run: |
-          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 go vet -tags "$2" ./...; }
-          for off in ,noawg,nofx ,nofx ""; do
-            for system in "windows amd64" "linux amd64" "darwin arm64"; do
-              vet "${system% *}" "nowebview$off" "${system#* }"
+          page_types() { pnpm --ignore-workspace --dir tools/connection-doctor/ui exec tsc --noEmit; }
+          samples_obey_hub_schema() { node --import tsx/esm tools/connection-doctor/scripts/validate-testdata.mjs; }
+          vet() { echo "== $1 $2"; GOOS=$1 GOARCH=$3 CGO_ENABLED=0 go vet -buildvcs=false -tags "$2" ./...; }
+          vet_every_release_build() {
+            cd tools/connection-doctor
+            for off in ,noawg,nofx ,nofx ""; do
+              for system in "windows amd64" "linux amd64" "darwin arm64"; do
+                vet "${system% *}" "nowebview$off" "${system#* }"
+              done
+              vet windows "production$off" amd64
+              vet darwin "production,purego$off" arm64
             done
-            vet windows "production$off" amd64
-            vet darwin "production,purego$off" arm64
+            vet linux isolationtest amd64
+          }
+          tests() { cd tools/connection-doctor; go test -count=1 -p 16 ./...; }
+          linux_builds() {
+            cd tools/connection-doctor
+            export CGO_ENABLED=0 GOARCH=amd64
+            go build -trimpath -buildvcs=false -tags nowebview,noawg,nofx -ldflags "-X main.version=0.1.0 -X main.edgeIPv4=198.51.100.10" -o "$RUNNER_TEMP/doctor" ./cmd/doctor
+            go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
+          }
+
+          tasks=(page_types samples_obey_hub_schema vet_every_release_build linux_builds tests)
+          declare -A pid
+          for task in "${tasks[@]}"; do
+            (
+              [ "$task" = tests ] || renice -n 19 -p "$BASHPID"
+              "$task"
+              echo "$task: $SECONDS s"
+            ) > "$RUNNER_TEMP/$task.log" 2>&1 &
+            pid[$task]=$!
           done
-          vet linux isolationtest amd64
+          failed=()
+          for task in "${tasks[@]}"; do
+            wait "${pid[$task]}" || failed+=("$task")
+            echo "::group::$task"
+            cat "$RUNNER_TEMP/$task.log"
+            echo "::endgroup::"
+          done
+          for task in "${failed[@]}"; do echo "::error::Failed: $task (its output is above)"; done
+          [ "${#failed[@]}" = 0 ]
 
-      - name: Test
-        working-directory: tools/connection-doctor
-        run: go test ./...
-
-      - name: Build for Linux
-        working-directory: tools/connection-doctor
-        env:
-          CGO_ENABLED: "0"
-          GOARCH: amd64
-        run: |
-          go build -trimpath -buildvcs=false -tags nowebview,noawg,nofx -ldflags "-X main.version=0.1.0 -X main.edgeIPv4=198.51.100.10" -o "$RUNNER_TEMP/doctor" ./cmd/doctor
-          go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$RUNNER_TEMP/vpn-responder" ./cmd/vpn-responder
+      - name: Keep Go's modules and build cache
+        if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            !~/go/pkg/mod/cache/download/**/*.zip
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   # Branch protection requires a check named exactly "Quality Gate". A matrix
   # job publishes "Integration 1/3", "Integration 2/3", … which would satisfy
