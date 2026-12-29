@@ -31,7 +31,8 @@ export const subject: Record<ContactSource["kind"], string> = {
   books: "Книги и кино", games: "Игры", music: "Музыка", sport: "Спорт",
   budget: "О бюджете", complaint: "Возможная претензия", consent: "Личные границы", permission: "Разрешение на использование",
   tone: "Тон команды", missing: "Не нашёл или не получил", trust: "Вопрос о доверии", attention: "Как его услышали",
-  terms: "Обсуждали условия", start: "Собирались начать", afterBudget: "Предложение после слов о бюджете",
+  thinking: "Просил время подумать", terms: "Обсуждали условия", conditions: "Сверить условия", start: "Собирались начать",
+  afterBudget: "Предложение после слов о бюджете",
   clarify: "Просил уточнить", delicate: "Деликатная тема", contentLimit: "Ограничение на контент",
   welcome: "О том, кто пишет первым", thanks: "Ценит общение", break: "Говорил о перерыве", initiative: "Собирался написать сам",
   callback: "Обещали вернуться", birthday: "День рождения",
@@ -68,7 +69,7 @@ export const timeLabels = { by: "До", around: "Ориентир", within: "В 
 export function factText(d: Detail) {
   return d.entry?.memo ?? (d.part ? d.line.text.slice(...d.part) : d.line.text);
 }
-const urgent = new Set(["complaint", "consent", "permission", "missing", "trust", "tone", "attention", "clarify", "terms", "start", "afterBudget"]);
+const urgent = new Set(["complaint", "consent", "permission", "missing", "trust", "tone", "attention", "clarify", "terms", "start", "afterBudget", "thinking", "conditions"]);
 const caution = (kind?: ContactSource["kind"]) => kind && urgent.has(kind) ? 0 : kind === "delicate" ? 1 : kind === "contentLimit" ? 2 : 3;
 
 function nearby(row: Row, r: ContactReading, since: number): (ContactBranch & { author?: string | null }) | undefined {
@@ -164,7 +165,9 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const balanced = r.exchanges?.balanced ?? 0;
   const known = !!(balanced || mutual > 1 || returns || r.welcome || r.appreciation);
   const quiet = !!fan && !fresh && (later || !!topic || known || eventToday || soon);
-  const taskAt = millis(r.task?.at ?? null);
+  const taskLine = line(r.task?.ref);
+  const taskAt = time(taskLine) || millis(r.task?.at ?? null);
+  const taskQuestion = taskAt > since && r.task?.question ? taskLine : undefined;
   const recentTask = taskAt > since && now - taskAt < DAY;
   const recentOther = recentTask || !!other && now - time(other) < DAY;
   const afterQuestion = r.latest === "us" && !!r.questions && !!r.asked;
@@ -176,7 +179,7 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
   const care = !!since && !held && !r.dismissed && !busy && !channel && !gap && !unknown && !tomorrow && (!team || scheduled || due)
     && (!obligation || due || scheduled && team?.purpose === "topic") && !peer && !r.beside && (!issue || continued)
     && (!still || olderQuestion) && !present && (!old || dated) && (dated || quiet);
-  const written = r.latest === "us" && (fresh || !care || afterQuestion || !!r.prompt) || !!r.beside || peer?.side === "us";
+  const written = r.latest === "us" && (fresh || !care || afterQuestion || !!r.prompt) || !!r.beside || peer?.side === "us" || taskAt > since && taskLine?.side === "task";
   const shift = present || obligation || care || due || scheduled || !!w.holder?.mine && w.holder.active ||
     !old && check && !!since && (unknown || !!expired || review || !!gap && incoming);
   const flags: Record<Section, boolean> = {
@@ -210,6 +213,8 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
     if (tomorrow) return "Напомнить позже";
     if (r.prompt) return promptLabels[r.prompt.kind];
     if (afterQuestion) return questionKinds[r.asked?.kind ?? "personal"];
+    if (taskQuestion) return "Вопрос из задания";
+    if (taskAt > since && taskLine?.side === "task") return "Позже писали по заданию";
     if (written) return "Команда писала";
     if (eventToday) return "Событие сегодня";
     if (care) {
@@ -230,7 +235,7 @@ export function contactRow(board: PulseBoard, row: Row, reading: ContactReading 
     limit, disputed, gap, channel, unsigned, unknown, still, question, attached, following, present, held, expired, spoken,
     deadline, conflict, due, since, fanAt, typical, reason: why(), basis, seen: w.seen?.basis === basis, readable: !!reading,
     notes, issue, continued, sensitive, review, gapLabel, peerIncoming, outside, messageAt, inputAge, changes, greeting, repeated, age, later, soon,
-    returns, balanced, mutual, known, recentTask, recentOther, peerReview, afterQuestion, olderQuestion, position: 0,
+    returns, balanced, mutual, known, recentTask, recentOther, taskQuestion, peerReview, afterQuestion, olderQuestion, position: 0,
   };
 }
 
@@ -240,7 +245,7 @@ const byId = (a: Person, b: Person) => a.id.localeCompare(b.id);
 function careGroup(p: Person) {
   if (p.due || p.team || p.eventToday) return 0;
   const caution = p.olderQuestion || p.r.prompt ? 4 : p.sensitive || p.continued || p.peerReview || p.recentTask ? 3 :
-    p.recentOther || p.age < 2 || p.typical && p.age < p.typical ? 2 : p.row.queue || (p.r.us?.count ?? 0) >= 3 && p.r.latest === "us" ? 1 : 0;
+    p.taskQuestion || p.recentOther || p.age < 2 || p.typical && p.age < p.typical ? 2 : p.row.queue || (p.r.us?.count ?? 0) >= 3 && p.r.latest === "us" ? 1 : 0;
   const connection = p.r.welcome ? 0 : (p.topic || p.r.appreciation) && (p.mutual >= 2 || p.returns || (p.r.exchanges?.fanTexts ?? 0) >= 12) ? 1
     : p.topic || p.soon || p.r.appreciation || p.returns >= 3 || p.balanced >= 3 ? 2 : p.known ? 3 : 4;
   return 1 + caution * 5 + connection;

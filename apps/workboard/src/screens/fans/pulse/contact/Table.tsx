@@ -13,7 +13,8 @@ export function side(l: ContactLine, mask: boolean) {
 }
 export type Open = (p: Person, ref?: string) => void;
 function privateLine(p: Person, ref: string) {
-  return p.r.nuances.some((n) => (n.kind === "budget" || n.kind === "afterBudget" || n.kind === "delicate" || n.kind === "contentLimit" || n.kind === "consent" || n.kind === "permission") &&
+  return p.r.nuances.some((n) => (n.kind === "budget" || n.kind === "afterBudget" || n.kind === "delicate" || n.kind === "contentLimit" ||
+    n.kind === "consent" || n.kind === "permission" || n.kind === "conditions") &&
     [n.ref, n.context, n.next, n.response].includes(ref));
 }
 
@@ -42,6 +43,9 @@ function summary(p: Person): { detail?: Detail | undefined; source?: ContactLine
   }
   if (p.flags.promises) return { label: p.reason, note: "Сверить договорённость", warn: true };
   if (p.sensitive && p.nuance?.kind) return { label: subject[p.nuance.kind], detail: p.nuance, warn: true };
+  if (p.taskQuestion) return { label: "Вопрос из задания", source: p.taskQuestion, note: "Позже личного ответа здесь не видно" };
+  if (p.recentTask) return { label: r.task?.ref ? "Уже писали по заданию" : "Задание отмечено отправленным",
+    source: line(r.task?.ref), note: r.task?.ref ? "За последние сутки" : "Текст отправки не подтверждён" };
   if (r.welcome) return { label: "О том, кто пишет первым", source: line(r.welcome.ref), note: "Слова фана на тот момент" };
   const detail = p.eventToday || p.soon ? p.event : p.topic ?? p.event;
   if (detail) return { label: detail.entry ? "От команды" : subject[detail.kind!], detail,
@@ -131,7 +135,8 @@ export function badges(p: Person, mask: boolean) {
   if (p.following && !p.question) add("После вопроса", "blue", p.r.asked?.reply);
   if (p.row.reason === "contribution") add("Сверить взнос", "warm");
   if (p.event) add((p.event.kind === "birthday" && !mask ? "День рождения" : "Событие") + (p.event.day ? " · " + day(p.event.day) : ""), "green", p.event.line.ref);
-  if (p.recentTask) add("Задание за сутки", "warm", p.r.task?.ref);
+  if (p.taskQuestion) add(p.recentTask ? "Вопрос из задания за сутки" : "Вопрос из задания", "warm", p.taskQuestion.ref);
+  else if (p.recentTask) add("Задание за сутки", "warm", p.r.task?.ref);
   if (p.row.queue) add("В очереди заданий", "quiet");
   if (!mask && !p.held && p.r.welcome) add("Пожелание о связи", "green", p.r.welcome.ref);
   if (p.returns) add("Возвращался · " + p.returns, "blue", p.r.exchanges?.example?.ref);

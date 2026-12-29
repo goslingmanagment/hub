@@ -174,6 +174,11 @@ export function Notes({ p, jump, edit, writable, clear, ranks }: {
           Ранее · {b.pageLabel} · {b.side === "fan" ? "фан" : "мы"} · {when(b.at)} <ArrowUpRight size={13}/>
         </a>)}
     </section>}
+    {p.taskQuestion && <section data-warning="check">
+      <h3>Позже задали вопрос в задании</h3>
+      {show(p.taskQuestion)}
+      <small>Личного ответа после задания здесь не видно. Этот вопрос не входит в число личных вопросов команды.</small>
+    </section>}
     {r.prompt && <section><h3>{promptLabels[r.prompt.kind]}</h3>
       {show(line(r.prompt.ref))}
       <small>После этого личного ответа здесь не видно.</small>
@@ -239,7 +244,7 @@ export function Notes({ p, jump, edit, writable, clear, ranks }: {
       {recentTask && <>
         <p>Задание отмечено отправленным · {when(recentTask.at)}</p>
         {!sent && <small>Связь с конкретным сообщением не подтверждена.</small>}
-        {sent && show(sent, sent === funding ? "Задание со сбором" : "Задание в чате")}
+        {sent && !p.taskQuestion && show(sent, sent === funding ? "Задание со сбором" : "Задание в чате")}
       </>}
       {funding && funding !== sent && show(funding, "Последний сбор")}
       {p.other !== sent && p.other !== funding && show(p.other)}

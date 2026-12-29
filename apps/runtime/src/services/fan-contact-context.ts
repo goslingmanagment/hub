@@ -26,7 +26,8 @@ function issue(text: string, previous = ""): ContactConcern | undefined {
   if (!(goods.test(text) || payment.test(text) || payment.test(previous))) return;
   if (missing.test(text) && !/\b(?:find (?:the |any )?information|get (?:my |the )?haircut|get them dirty|paycheck|pay check|see them (?:move|shake)|getting paid|receive my salary|see it.{0,30}censored)\b/iu.test(text)
     && (/\b(?:still waiting for|didn'?t get what|subscription|subscr\w+|subbed|my order|access|promis\w+|posts?|gift|custom|paid|purchase|unlocked|donated|delivery|you sent|you were going to)\b|заказ|подписк|прислал|оплат|не наш[её]л|не могу найти/iu.test(text) || payment.test(previous))) return "missing";
-  if (unsatisfied.test(text) || patterns.complaint.test(text) && !missing.test(text)) return "complaint";
+  if (unsatisfied.test(text) || /\b(?:paid|spent) (?:[$€£]?\d+(?:[.,]\d+)? (?:bucks |dollars )?)?for nothing\b|зря (?:платил|заплатил|купил)/iu.test(text) ||
+    patterns.complaint.test(text) && !missing.test(text)) return "complaint";
 }
 
 /** Sibling text stops here. Only a reader who can open that chat sees the cue to check it. */
@@ -34,8 +35,9 @@ export function branchAttention(side: "fan" | "us", words: string) {
   return side === "fan" ? !!issue(normalize(words)) : teamTone(normalize(words));
 }
 
+const spendingReproach = /\b(?:no money|don'?t have (?:any )?money).{0,55}spend(?:ing)?.{0,32}on other(?:s| people| girls| creators)|\bspend(?:ing)?.{0,40}on other(?:s| people| girls| creators).{0,55}don'?t have (?:any )?money\b/iu;
 function teamTone(text: string) {
-  return tone.test(text) ||
+  return tone.test(text) || spendingReproach.test(text) ||
     /\b(?:(?:wanna|going to|gonna|here to|again to|to) waste my time|(?:sessions?|conversations?|chats?) (?:just |really )?(?:aren'?t|isn'?t) worth it|(?:if (?:you|u) (?:really )?want (?:me )?to (?:chat|talk|text|reply)|(?:talk|chat) (?:with|to) (?:you|u|me)).{0,30}(?:tip me|pay me|open (?:that|this|the)))\b/iu.test(text);
 }
 
@@ -114,6 +116,10 @@ function preference(c: Conversation, fans: Line[], result: ContactSignal) {
 }
 
 function refused(c: Conversation, l: Line, index: number) {
+  const following = c.lines[index + 1];
+  if (following?.side === "us" && following.at - l.at < HOUR && (!following.reply || following.reply === l.ref)
+    && /^(?:i (?:need|have|want) to stop|please stop|stop now|я (?:должен|хочу) остановиться|хватит)[^\p{L}]*$/iu.test(l.words)
+    && /\b(?:don'?t stop|keep going|don'?t you dare stop)\b|не останавливайся|продолжай/iu.test(following.words)) return following;
   if (!privateRequest.test(l.words)) return;
   for (const next of c.lines.slice(index + 1, index + 4)) {
     if (next.side !== "us" || next.at - l.at > 14 * HOUR) break;
@@ -122,11 +128,24 @@ function refused(c: Conversation, l: Line, index: number) {
   }
 }
 
+// Show both statements, without claiming which terms apply or that an order was made.
+function checkTerms(previous: Line | undefined, current: Line) {
+  if (!previous || previous.side !== "us" || current.at - previous.at > HOUR) return;
+  const refusal = /\b(?:won't|don'?t|can'?t|cannot|never|not going to) (?:do|make|send|include|show|reveal|offer)\b|не (?:делаю|покажу|показываю|могу показать|сделаю)/iu;
+  const condition = /\b(?:charge extra|extra (?:fee|charge)|costs? extra|only (?:for|with) (?:a |an )?(?:subscription|extra|additional)|(?:can|could) (?:do|make|send|include|show).{0,42} for (?:[$€£]|\d))|за доплату|за дополнительную плату/iu;
+  const a = previous.words, b = current.words;
+  if (!(refusal.test(a) && condition.test(b) || refusal.test(b) && condition.test(a))) return;
+  const subject = [/\b(?:my |your )?face\b|лиц[оа]/iu, /\b(?:video |private )?calls?\b|звон[ко]/iu, /\b(?:meet|meetings?|irl)\b|встреч/iu];
+  return subject.some((item) => item.test(a) && item.test(b)) ? previous : undefined;
+}
+
 // An unfinished exchange is a reason to check for a continuation, never an order,
 // payment or commitment by itself.
 function lastArrangement(fan: Line, replies: Line[], add: (kind: ContactConcern, l: Line, context?: Line) => void) {
   const follow = replies.find((m) => m.side === "us" && m.at - fan.at < 14 * HOUR);
   if (!follow) return;
+  if (/\b(?:let me think (?:it over|about (?:it|that))|i (?:need|want) (?:a little |some )?time to (?:think|decide))\b|дай (?:мне )?подумать|мне надо подумать/iu.test(fan.words)
+    && /^(?:for sure|of course|sure|take your time|no rush|no worries|okay|ok|конечно|хорошо|не спеши)(?!\p{L})/iu.test(follow.words)) add("thinking", fan);
   if (follow.at - fan.at < HOUR && /\b(?:\d+ (?:for (?:the |a )?)?custom|custom (?:for sure|please|for \d+)|i(?:'ll| will) (?:take|order) (?:the |a )?custom)\b|возьму (?:этот )?кастом/iu.test(fan.words)
     && /\b(?:waiting|i(?:'ll| will) wait|let me know|tell me when|we can start)\b|буду ждать/iu.test(follow.words)) add("terms", fan);
   if (/^(?:let'?s |we can |can we )?(?:start|begin|начн[её]м|начинай)[^\p{L}]*$/iu.test(fan.words) &&
@@ -147,10 +166,18 @@ export function readContext(c: Conversation, lookback: Line[], result: ContactSi
   let depth = 0, team = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i]!;
-    if (now - l.at > 90 * DAY) break;
     const text = l.words;
+    if (lines.length - i <= 50 && now - l.at <= 175 * DAY && l.side === "us" && spendingReproach.test(text)) add("tone", l);
+    if (now - l.at > 90 * DAY) {
+      if (lines.length - i > 50 || now - l.at > 175 * DAY) break;
+      continue;
+    }
     if (l.side === "us") {
       if (++team <= 8 && teamTone(text)) add("tone", l);
+      if (team <= 5 && now - l.at < 14 * DAY) {
+        const earlier = checkTerms(lines[i - 1], l);
+        if (earlier) add("conditions", l, earlier);
+      }
       continue;
     }
     depth++;
@@ -171,7 +198,7 @@ export function readContext(c: Conversation, lookback: Line[], result: ContactSi
       add("budget", l);
       if (depth <= 4) {
         const offer = lines.slice(i + 1, i + 6).find((m) => m.side === "us" && m.at - l.at < HOUR &&
-          /\b(?:i can (?:do|give|offer)|how about|would you like|i'll give).{0,38}\b(?:discount|cheaper|off|special price)\b|могу (?:дать|сделать) скидку/iu.test(m.words));
+          /\b(?:i can (?:do|give|offer)|how about|would you like|i'll give|i(?:'ve|ve)? (?:made|added|applied)).{0,38}\b(?:discount|cheaper|off|special price)\b|(?:могу (?:дать|сделать)|сделала) скидку/iu.test(m.words));
         if (offer) add("afterBudget", offer, l);
       }
     }

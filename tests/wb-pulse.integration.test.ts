@@ -89,13 +89,13 @@ describe("the rows of «Пульс»", () => {
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
       ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
-      ...of("reading", "asked.kind", "asked.match", "asked.ref", "attempts", "branches[]", "fan.resumed.at", "fan.resumed.times",
+      ...of("reading", "asked.kind", "asked.match", "asked.ref", "attempts", "branches[]", "fan.greeting",
         "fundraiser", "gap", "gapReason", "latest", "nuances[]", "order", "other", "questions", "signature", "starts[]",
-        "task.at", "task.ref", "topic.kind", "topic.ref", "topic.since"),
+        "task.at", "task.ref", "task.question", "topic.kind", "topic.ref", "topic.since"),
       ...of("reading.branches[]", "pageLabel", "at", "side"),
       ...of("reading.exchanges", "days", "balanced", "fanTexts", "returns", "afterQuestion"),
       ...of("reading.lines[]", "at", "author", "media", "ref", "side", "text"),
-      ...of("reading.fan", ...turn), ...of("reading.us", ...turn),
+      ...of("reading.fan", ...turn, "resumed.at", "resumed.times"), ...of("reading.us", ...turn, "resumed.at", "resumed.times"),
       ...of("reading.work.holder", "revision", "active", "mine", "name", "at", "page"),
       ...of("reading.dismissed", "at", "by"),
       ...of("metrics", "active28", "baseDays", "careDays", "contactDays", "days", "declining", "earlyDays", "hour", "hourHits", "lastPurchase", "lastTipMills", "payDays", "payDrop", "payThreshold", "pendingSince",
@@ -126,6 +126,7 @@ describe("the rows of «Пульс»", () => {
       expect(alex.reading?.work.holder).toMatchObject({ active: true, mine: true });
       expect(alex.reading?.branches).toEqual([{ pageLabel: "mia-2", at: fans.ago(50).toISOString(), side: "us" }]);
       expect(alex.reading?.task?.ref).toBeTruthy();
+      expect(alex.reading?.task?.question).toBe(true);
       expect(alex.reading?.latest).toBe("fan");
       expect(dan.reading).toBeUndefined();
       expect(ben.reading?.work.holder).toMatchObject({ active: true, mine: false });

@@ -162,6 +162,8 @@ function exchanges({ all, events, now }: Conversation): ContactExchanges {
 function openPrompt(l: Line): ContactSignal["prompt"] {
   const s = l.words;
   if (isQuestion(l) || /\b(?:no need to|don'?t have to|no pressure|whenever you (?:feel like|want))\b/iu.test(s)) return;
+  if (/\b(?:tell me more|i'm listening(?:, [\p{L}]+)?[^\p{L}]*$)|расскажи (?:мне )?(?:ещ[её]|подробнее)/iu.test(s) &&
+    !/\b(?:don'?t|never|doesn'?t|can'?t|wish you would|asked (?:me|you) to) tell me more\b|не рассказывай/iu.test(s)) return { ref: l.ref, kind: "request" };
   if (/\b(?:waiting for your (?:review|feedback|reaction)|(?:waiting|want|wanna|love) to hear what (?:you|u) (?:thought|think)|tell me what you thought)\b|жду (?:твоего )?отзыва/iu.test(s)) return { ref: l.ref, kind: "feedback" };
   if (/\b(?:(?:you|u) (?:just |still |really )?(?:dis+a+p+e+a+r+\w*|vanished|went (?:so )?quiet|never replied|never answered|owe me an answer)|left me hanging|haven'?t heard (?:back )?from (?:you|u))\b|ты (?:пропал|молчишь|не ответил)/iu.test(s)) return { ref: l.ref, kind: "nudge" };
   if (/\b(?:i (?:still )?(?:wanna|want to|would like to|need to|am waiting to) (?:hear|know|find out) (?:you|what|if|when|who|whether|how|which)|waiting for (?:you to|your (?:reply|answer))|please (?:explain|reply|answer)|explain (?:it )?(?:please|to me|what|why))\b|жду (?:ответа|твоего ответа)|пожалуйста ответь/iu.test(s)) return { ref: l.ref, kind: "request" };

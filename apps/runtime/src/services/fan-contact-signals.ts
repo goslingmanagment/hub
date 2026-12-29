@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { PULSE_TALK_DAYS, type ContactFragment, type ContactRecord, type DialogueBranch, type PulseChat, type PulseFacts, type PulseTask } from "@agency_hub_core/db";
 import type { ContactBranch, ContactEntry, ContactReading, ContactSignal, ContactWork, WbViewer } from "@agency_hub_core/shared";
 import { branchAttention, readContext } from "./fan-contact-context.ts";
-import { conversationSignals, excerpt, iso, toLine } from "./fan-contact-conversation.ts";
+import { conversationSignals, excerpt, isQuestion, iso, toLine } from "./fan-contact-conversation.ts";
 import { readDates } from "./fan-contact-dates.ts";
 import { readTopics } from "./fan-contact-topics.ts";
 import { DAY, ms } from "./fan-pulse-metrics.ts";
@@ -60,7 +60,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   const task = input.assignment ?? (!input.task.fromChat && input.task.lastTask ? { at: ms(input.task.lastTask), ref: null } : null);
   if (task && task.at <= now && now - task.at <= PULSE_TALK_DAYS * DAY) {
     const seen = all.find((l) => l.ref === task.ref && (l.side === "task" || l.side === "fundraiser"));
-    result.task = { at: iso(task.at), ...(seen && { ref: seen.ref }) };
+    result.task = { at: iso(task.at), ...(seen && { ref: seen.ref }), ...(seen?.side === "task" && isQuestion(seen) && { question: true }) };
   }
   readContext(c, lookback, result);
   readDates(c, lookback, input, result);

@@ -30,7 +30,7 @@ export type ContactTopic = "pet" | "travel" | "work" | "plans" | "hobby" | "food
 export type ContactTag = "topic" | "event" | "nuance" | "promise";
 export type ContactLimit = "stop" | "initiative" | "pause";
 export type ContactConcern = "complaint" | "consent" | "permission" | "trust" | "tone" | "missing" | "attention"
-  | "clarify" | "delicate" | "contentLimit" | "budget" | "terms" | "start" | "afterBudget";
+  | "clarify" | "delicate" | "contentLimit" | "budget" | "terms" | "start" | "afterBudget" | "thinking" | "conditions";
 export interface ContactSource {
   ref: string;
   /** Bounds of the literal clause in a message that also talks about something else. */
@@ -76,7 +76,7 @@ export interface ContactSignal {
   us?: ContactTurn;
   other?: string;
   fundraiser?: string;
-  task?: { at: string; ref?: string };
+  task?: { at: string; ref?: string; question?: true };
   exchanges?: ContactExchanges;
   welcome?: ContactSource;
   appreciation?: ContactSource;
