@@ -59,6 +59,24 @@ describe("the two parallel views of a chat", () => {
     expect(reply.prompt).toBeUndefined();
   });
 
+  it("preserves a brief follow-up at the end of a long turn and an earlier concern about losing contact", () => {
+    const r = read([line("a", 2200, "fan", "After I subscribed you stopped replying"), line("b", 2199, "us", "I'm here"),
+      line("c", 2198, "fan", "Have a good day"), line("d", 2182, "fan", "Just a quick hello")]);
+    expect(r.nuances).toContainEqual({ kind: "attention", ref: "a", next: "b", response: "c" });
+    expect(r.fan?.greeting).toBe("d");
+    expect(contactRow(board, row(), r, []).flags).toMatchObject({ old: true, check: true, care: false });
+    expect(read([line("a", 20, "fan", "A quick hello", 0, "older")]).fan?.greeting).toBeUndefined();
+    expect(read([line("a", 20, "fan", "After I subscribed to another creator, our chat got worse")]).nuances).toEqual([]);
+  });
+
+  it("requires a real activity in an ambiguous quoted reply and prefers a concrete interest to a generic one", () => {
+    const history = [line("a", 72, "us", "Imagine the possibilities."), line("b", 71, "fan", "I thought about painting those.", 0, "a")];
+    expect(read(history).topic).toBeUndefined();
+    expect(read([...history, line("c", 40, "fan", "I do have hobbies. I'm actually a big gamer.")]).topic).toMatchObject({ kind: "games", ref: "c" });
+    expect(read([line("a", 2400, "fan", "I went to the gym that afternoon")]).topic).toBeUndefined();
+    expect(read([line("a", 2400, "fan", "I love hiking with friends")]).topic?.kind).toBe("sport");
+  });
+
   it("distinguishes unanswered requests without question marks, service arrangements, and pressure from the team", () => {
     const r = read([line("a", 97, "fan", "I'm learning to play the piano"), line("b", 96, "us", "Waiting for your feedback when you're ready")]);
     expect(r.prompt).toEqual({ ref: "b", kind: "feedback" });

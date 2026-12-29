@@ -18,7 +18,11 @@ export const excerpt = ({ ref, at, side, author, text, media }: Line): ContactLi
 const withoutLinks = (s: string) => s.replace(/https?:\/\/\S+/giu, "").trim();
 const hasWords = (l: Line) => /[\p{L}\d]/u.test(withoutLinks(l.words));
 const hello = /^(?:hi+|he+y+|hello+|howdy|hiya+|good (?:morning|evening)|morning+|long time|i miss(?:ed)? (?:you|u)|it's been a while|hope you|just checking in|как ты|привет\p{L}*|доброе утро|я скучаю)(?!\p{L})/iu;
-const greeting = (line: Line) => !line.reply && hello.test(line.words.replace(/^[^\p{L}]+/u, ""));
+const checkingIn = /^(?:(?:just (?:saying |wanted to say |stopping by to say )?)?(?:a )?(?:quick |little )?(?:hello|hi)|просто (?:хотел |хотела )?поздороваться)(?!\p{L})/iu;
+const greeting = (line: Line) => {
+  const text = line.words.replace(/^[^\p{L}]+/u, "");
+  return !line.reply && (hello.test(text) || checkingIn.test(text));
+};
 export function isQuestion(line: Line) {
   const clean = withoutLinks(line.words);
   if (/[?？]/u.test(clean)) return true;
