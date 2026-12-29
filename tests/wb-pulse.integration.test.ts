@@ -89,8 +89,11 @@ describe("the rows of «Пульс»", () => {
       "contact", ...of("contact", "attempts", "days", "group", "interval", "since", "stage"), "fundraiser", ...of("fundraiser", "afterDialogue", "at", "by", "similarTask"),
       "last", ...of("last", "at", "kind", "media", "sender", "text"), "otherContact", ...of("otherContact", "at", "author", "pageLabel"), "queue", ...of("queue", "by", "leased", "mine", "name"),
       ...of("queue.timing", "addedAt", "endsAt", "notBefore", "paused"),
-      ...of("reading", "asked.match", "asked.ref", "attempts", "event.day", "event.kind", "event.ref", "gap", "latest",
-        "nuances[]", "order", "other", "questions", "signature", "starts[]", "topic.kind", "topic.ref"),
+      ...of("reading", "asked.kind", "asked.match", "asked.ref", "attempts", "branches[]", "fan.resumed.at", "fan.resumed.times",
+        "fundraiser", "gap", "gapReason", "latest", "nuances[]", "order", "other", "questions", "signature", "starts[]",
+        "task.at", "task.ref", "topic.kind", "topic.ref", "topic.since"),
+      ...of("reading.branches[]", "pageLabel", "at", "side"),
+      ...of("reading.exchanges", "days", "balanced", "fanTexts", "returns", "afterQuestion"),
       ...of("reading.lines[]", "at", "author", "media", "ref", "side", "text"),
       ...of("reading.fan", ...turn), ...of("reading.us", ...turn),
       ...of("reading.work.holder", "revision", "active", "mine", "name", "at", "page"),
@@ -121,6 +124,9 @@ describe("the rows of «Пульс»", () => {
       expect((await fansOf("carl")).eve.reading).toBeUndefined();
       const { alex, dan, ben } = await fansOf("anna");
       expect(alex.reading?.work.holder).toMatchObject({ active: true, mine: true });
+      expect(alex.reading?.branches).toEqual([{ pageLabel: "mia-2", at: fans.ago(50).toISOString(), side: "us" }]);
+      expect(alex.reading?.task?.ref).toBeTruthy();
+      expect(alex.reading?.latest).toBe("fan");
       expect(dan.reading).toBeUndefined();
       expect(ben.reading?.work.holder).toMatchObject({ active: true, mine: false });
       expect(ben.reading?.dismissed).toEqual({ at: fans.ago(4).toISOString(), by: "lena by name" });
@@ -133,11 +139,13 @@ describe("the rows of «Пульс»", () => {
     }
     // The page does not see the second account any more, so its face is not shown either.
     const { alex, gone, ben, eve: restored } = await fansOf("carl");
+    expect(alex.reading?.branches).toEqual([]);
+    expect(alex.reading?.beside).toBe(true);
     expect([alex.avatar, gone?.avatar, ben.avatar]).toEqual(["a".repeat(32), undefined, undefined]);
     expect(restored.reading?.work.holder).toMatchObject({ active: true, mine: false, name: "lena by name" });
     expect(restored.historyPaused).toBeUndefined();
     expect(restored.access).toBeUndefined();
-    // Carl has one page of the three, and nothing says there are others; Boris none of them.
+    // Carl sees only the existence of a newer conversation outside his page. Boris has none.
     const carl = await bench.rows(await viewerOf("carl"), "pulse", "pulsePage", "presence");
     expect([...new Set(carl.map((row) => row.p))]).toEqual([fans.pages["mia-1"]]);
     expect(JSON.stringify(carl)).not.toMatch(/mia-2|mia-of|by name.{0,40}pageLabel/);

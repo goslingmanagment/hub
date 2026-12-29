@@ -26,14 +26,31 @@ function inCut({ before, after }: Places, cut: Cut) {
 }
 const selection: Record<Section, string> = {
   today: "Входящие, договорённости, личная связь и проверки. В каждой строке один диалог.",
-  incoming: "Последняя личная реплика фана. Вопрос, ответ, реакция и вложение могут быть частью одной серии.",
+  incoming: "Сначала свежие обращения. Включены сообщения с другой страницы, если там нет отдельной карточки.",
   promises: "Заказы, просьбы и слова команды. Сверяйте сроки с перепиской.",
-  care: "Знакомые люди, личные темы и напоминания. Можно просто поинтересоваться делами.",
+  care: "Сначала договорённости и взаимное общение. Можно просто поинтересоваться делами. Решение за вами.",
   written: "Последнее личное сообщение команды здесь или на другой странице.",
-  check: "Пробелы в истории, доступ, спорные пометки и отправки без подтверждения.",
+  check: "Сначала спорные ситуации и просьбы, затем полнота истории и доступ. Откройте реплику, чтобы сверить контекст.",
   pauses: "Ограничения, даты команды и ваши напоминания. Входящие и обязательства остаются видны.",
-  old: "С последнего личного сообщения прошло не меньше 90 дней.",
+  old: "С последнего личного сообщения на этой странице прошло не меньше 90 дней.",
   all: "Все видимые спендеры и доступные обязательства. Один фан на двух страницах занимает две строки.",
+};
+const indicators: Record<string, [string, (p: Person) => boolean]> = {
+  wishes: ["Пожелания о связи", (p) => !!p.r.welcome || !!p.r.distance || !!p.limit],
+  returns: ["Возвращался после паузы", (p) => p.returns > 0],
+  pace: ["Пауза дольше обычной", (p) => !!p.typical && p.later],
+  simple: ["Без личной темы", (p) => !p.topic && p.readable],
+  used: ["Уже обсуждали", (p) => !!p.topic?.discussed],
+  dated: ["События и памятные даты", (p) => !!p.event],
+  attention: ["Вопросы и претензии к нам", (p) => !!p.issue || !!p.peerReview],
+  sensitive: ["Деликатный контекст", (p) => p.sensitive || p.notes.some((n) => n.kind === "budget")],
+  asked: ["Вопрос или просьба команды", (p) => p.afterQuestion || p.following || !!p.r.prompt],
+  peers: ["Позже на другой странице", (p) => !!p.peer || !!p.r.beside],
+  inbox: ["Фан писал на другой странице", (p) => p.peerIncoming],
+  task: ["Есть задание или отправка", (p) => !!p.row.queue || !!p.r.task],
+  unverified: ["Задание без подтверждения", (p) => !!p.r.task && !p.r.task.ref],
+  gap: ["Неполная история", (p) => p.gap],
+  unsigned: ["Автор не подтверждён", (p) => p.unsigned],
 };
 const noRows: never[] = [];
 const normalize = (s: string) => s.toLowerCase().replaceAll("ё", "е").trim();
@@ -43,7 +60,8 @@ function match(p: Person, query: string) {
   const fields = [row.name, row.alias, row.handle, board.page.pageLabel, row.ref, p.us?.author, p.w.holder?.name,
     topic?.kind && subject[topic.kind], topic?.line.text, topic?.entry?.memo, event?.entry?.memo, event?.line.text,
     p.fan?.text, p.us?.text, p.line(p.r.asked?.ref)?.text, p.line(p.r.fan?.question)?.text,
-    ...p.r.related?.flatMap((t) => [subject[t.kind], p.line(t.ref)?.text]) ?? [],
+    p.reason, p.peer?.pageLabel, ...p.notes.map((t) => subject[t.kind]), ...p.r.lines.map((l) => l.text),
+    ...p.r.related?.map((t) => subject[t.kind]) ?? [],
     ...p.orders.map((o) => o.code)];
   return fields.some((s) => !!s && normalize(s).includes(query));
 }
@@ -68,11 +86,13 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(60);
   const [point, remember] = useState<string>();
-  const [focus, aim] = useState<{ id: string; ref?: string }>();
+  const [focus, aim] = useState<{ id: string; ref?: string; position: number }>();
   const list = useRef<HTMLDivElement>(null);
   const prior = useRef<string | null>(null);
   const key = mask ? "" : normalize(search).replace(/^@/u, "");
-  const values = { whales: "Крупные", mine: "Мои", unseen: "Не просмотрено", changed: "Новые реплики" };
+  const values = { whales: "Крупные", mine: "Мои", unseen: "Не просмотрено", changed: "Обновились" };
+  const field = params.get("indicator") ?? "";
+  const indicator = !mask && Object.hasOwn(indicators, field) ? field : "";
   const filter = (name: keyof typeof values) => params.get(name) === "1";
   const whales = filter("whales"), mine = filter("mine"), unseen = filter("unseen"), changed = filter("changed");
   const data = useAnswer(contactDesk, { labels: label ? [label] : pages.map((p) => p.pageLabel) });
@@ -81,19 +101,20 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
   const updates = useMemo(() => {
     const set = new Set<string>();
     for (const p of people) {
-      const signature = (p.fan?.ref ?? "") + "/" + (p.us?.ref ?? "");
+      const signature = p.changes;
       const initial = entered.current.get(p.id);
       if (initial !== undefined && initial !== signature) set.add(p.id);
     }
     return set;
   }, [people]);
   useEffect(() => {
-    for (const p of people) if (!entered.current.has(p.id)) entered.current.set(p.id, (p.fan?.ref ?? "") + "/" + (p.us?.ref ?? ""));
+    for (const p of people) if (!entered.current.has(p.id)) entered.current.set(p.id, p.changes);
   }, [people]);
-  const pool = useMemo(() => people.filter((p) =>
+  const filtered = useMemo(() => people.filter((p) =>
     (!whales || whale(p.row)) && (!mine || p.w.holder?.active && p.w.holder.mine || !!p.w.remind?.day)
     && (!unseen || !p.seen) && (!changed || updates.has(p.id)) && match(p, key)),
   [people, whales, mine, unseen, changed, updates, key]);
+  const pool = useMemo(() => indicator ? filtered.filter(indicators[indicator]![1]) : filtered, [filtered, indicator]);
   const joint = useMemo(() => pool.filter((p) => ranks.has(p.id)), [pool, ranks]);
   const rows = useMemo(() => comparing
     ? joint.filter((p) => inCut(ranks.get(p.id)!, cut)).sort(comparisonOrder(ranks, old))
@@ -102,9 +123,13 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
   const asked = selected && (params.get("contactPage") ?? label) + "." + selected;
   const person = asked ? people.find((p) => p.id === asked) : undefined;
   const index = rows.findIndex((p) => p.id === (asked ?? point));
+  // Marking the open row as seen can remove it from this list. Its former neighbour
+  // has just moved into that same position. Keep the reader open and both arrows useful.
+  const slot = index >= 0 ? index : Math.min(focus?.id === asked ? focus?.position ?? 0 : 0, rows.length);
+  const previous = rows[slot - 1], nextRow = rows[slot + (index >= 0 ? 1 : 0)];
   const shown = Math.max(index + 1, limit);
   const asOf = data.data?.[0]?.board.asOf;
-  const switching = [label, pair, comparing, cut, section, whales, mine, unseen, changed, key, old].join("|");
+  const switching = [label, pair, comparing, cut, section, whales, mine, unseen, changed, indicator, key, old].join("|");
   useLayoutEffect(() => {
     setLimit(60);
     remember(undefined);
@@ -131,14 +156,15 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
     setParams(next, { replace, preventScrollReset: true });
   }
   const open: Open = (p, ref) => {
-    aim({ id: p.id, ...(ref && { ref }) });
+    aim({ id: p.id, position: Math.max(0, rows.indexOf(p)), ...(ref && { ref }) });
     change({ member: String(p.row.member), chat: "1", contactPage: label ? null : p.board.page.pageLabel }, !!asked);
   };
   const close = () => { aim(undefined); change({}, true); };
   const before = joint.filter((p) => ranks.get(p.id)!.before).length;
   const after = joint.filter((p) => ranks.get(p.id)!.after).length;
   const count = (s: Section) => pool.filter((p) => p.flags[s]).length;
-  const isOther = !!key && pool.length > rows.length && !comparing;
+  const isOther = (!!key || !!indicator) && pool.length > rows.length && !comparing;
+  const inSection = filtered.filter((p) => comparing ? ranks.has(p.id) && inCut(ranks.get(p.id)!, cut) : p.flags[section]);
   const pageName = (s: string) => mask ? "Страница " + (pages.findIndex((p) => p.pageLabel === s) + 1) : s;
   return <div className="wb-content fp-content cr-content">
     <header className="fp-heading">
@@ -180,8 +206,14 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
             placeholder={mask ? "Имена и текст скрыты" : "Фан, тема, чаттер, заказ"} onChange={(e) => setSearch(e.target.value)}/>
             {search && !mask && <button aria-label="Очистить поиск" onClick={() => setSearch("")}><X size={14}/></button>}
           </label>
+          {!mask && <div className="cr-select cr-indicator">
+            <select aria-label="Индикатор диалога" value={indicator} onChange={(e) => change({ indicator: e.target.value })}>
+              <option value="">Все индикаторы</option>
+              {Object.entries(indicators).map(([id, [title, matches]]) => <option value={id} key={id}>{title} · {inSection.filter(matches).length}</option>)}
+            </select><ChevronDown size={14}/>
+          </div>}
           {(Object.keys(values) as (keyof typeof values)[]).map((name) => <button key={name}
-            title={name === "mine" ? "Мои закрепления и напоминания" : name === "changed" ? "После открытия экрана" : name === "whales" ? "Группа крупных из текущей выдачи" : undefined}
+            title={name === "mine" ? "Мои закрепления и напоминания" : name === "changed" ? "Новая реплика, задание, сбор или соседний диалог с момента открытия" : name === "whales" ? "Группа крупных из текущей выдачи" : undefined}
             aria-pressed={filter(name)} onClick={() => change({ [name]: filter(name) ? null : "1" })}>
             {values[name]}{name === "changed" && " · " + updates.size}</button>)}
           <span aria-live="polite">Диалогов · {rows.length}</span>
@@ -196,14 +228,15 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
             : <div className="fp-blank">{key ? "Здесь совпадений нет" : "В этой подборке пока пусто"}
               <button onClick={() => {
                 setSearch("");
-                change({ whales: null, mine: null, changed: null, unseen: null, diff: null, section: "all" });
+                change({ whales: null, mine: null, changed: null, unseen: null, indicator: null, diff: null, section: "all" });
               }}>{comparing ? "Вся выдача" : "Все диалоги"}</button></div>}
           {shown < rows.length && <button className="fp-earlier" onClick={() => setLimit(shown + 60)}>Показать ещё · {rows.length - shown}</button>}
         </div>
       </section>
       {person && <ContactReader key={person.id + "." + mask} p={person} mask={mask} user={user} count={rows.length} close={close} index={index}
         focus={focus?.id === person.id ? focus.ref : undefined} ranks={comparing ? ranks.get(person.id) : undefined}
-        step={(n) => { const to = rows[index + n]; if (to) open(to); }} />}
+        canBack={!!previous} canNext={!!nextRow}
+        step={(n) => { const to = n < 0 ? previous : nextRow; if (to) open(to); }} />}
     </div> : <div className="fp-blank" role="status">{data.isPending ? "Сверяем переписку и данные команды…" : "Не удалось получить доступные диалоги"}
       {data.isError && <button onClick={() => void data.refetch()}>Повторить</button>}</div>}
   </div>;

@@ -5,19 +5,23 @@ import { contactHistoryStart } from "./fan-pulse-report.ts";
 
 /** The chats' personal tails and the last words before them for a missing side or a continuing silence. */
 export async function readTalks(db: Pick<Database, "execute">, page: number, conversations: readonly string[], bursts: readonly PulseBurst[],
-  read: PulseRead, complete: ReadonlySet<string>): Promise<{
+  read: PulseRead, complete: ReadonlySet<string>, depth: "report" | "dialogues" = "report"): Promise<{
   talks: PulseChat[]; older: { conversation: string; at: Date; fragment: ContactFragment | null }[];
+  extended: Map<string, PulseChat>;
   olderOut: { conversation: string; at: Date; author: string | null; fragments: ContactFragment[] }[];
 }> {
   let talks = await pulseTalks(db, page, conversations, bursts, read);
   // In busy chats the usual row limit can cut through both the cadence and the report windows.
   // Read just those complete archives once more, with the same snapshot, socket and mailing classification.
   const since = contactHistoryStart(midnightOf(read.asOf.getTime()));
-  const dense = talks.filter((t) => t.partial && complete.has(t.conversation) && (t.events[0]?.[0] ?? Infinity) > since);
+  const dense = talks.filter((t) => t.partial && complete.has(t.conversation)
+    && (depth === "dialogues" || (t.events[0]?.[0] ?? Infinity) > since));
+  const extended = new Map<string, PulseChat>();
   if (dense.length) {
     const longer = await pulseTalks(db, page, dense.map((t) => t.conversation), bursts, read, "extended");
-    const byChat = new Map(longer.map((t) => [t.conversation, t]));
-    talks = talks.map((t) => byChat.get(t.conversation) ?? t);
+    for (const chat of longer) extended.set(chat.conversation, chat);
+    // The full thread belongs to Dialogues. For the existing list keep its original report horizon.
+    talks = talks.map((t) => (t.events[0]?.[0] ?? Infinity) > since ? extended.get(t.conversation) ?? t : t);
   }
   const missing = (kind: "in" | "out") => {
     const found = new Set(talks.filter((talk) => talk.partial || talk.events.some((e) => e[1] === kind)).map((talk) => talk.conversation));
@@ -27,5 +31,5 @@ export async function readTalks(db: Pick<Database, "execute">, page: number, con
   // distinguish a second retry from a first. The list reads the last time and sender, the reader a bounded series.
   const quiet = missing("in");
   const prior = [...new Set([...quiet, ...missing("out")])];
-  return { talks, older: await pulseOlderIncoming(db, page, quiet, read), olderOut: await pulseOlderOutgoing(db, page, prior, read) };
+  return { talks, extended, older: await pulseOlderIncoming(db, page, quiet, read), olderOut: await pulseOlderOutgoing(db, page, prior, read) };
 }

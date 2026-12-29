@@ -1064,6 +1064,10 @@ const heldByArchive = (m: SQL) => sql`exists (
         where held.account_id = ${m}.page_id and held.platform = 'fansly' and held.message_ref = ${m}.platform_message_id
       )`;
 
+/** Visible socket rows that can still contribute to a thread outside the archive. */
+const unsettledLive = (m: SQL) => sql`(${m}.confirmed_at is null or ${m}.confirm_outcome = 'excluded') and ${shownLive(m)}`;
+export const dmLiveAheadSql = (m: SQL) => sql`${unsettledLive(m)} and not ${heldByArchive(m)}`;
+
 /** The overlay arm of readDmLiveUnion: visible, unconfirmed (for this
  * reader's store) overlay rows of one known chat, newest first. */
 async function listDmLiveReaderMessages(
@@ -1173,7 +1177,7 @@ export async function readDmLiveAhead(
         select from unnest(${sql.param(of.sentWithin.map(({ from }) => from.toISOString()))}::timestamptz[], ${sql.param(of.sentWithin.map(({ to }) => to.toISOString()))}::timestamptz[]) s(from_at, to_at)
         where ${m}.created_at >= s.from_at and ${m}.created_at < s.to_at)`);
   // A fast deletion can leave the socket as the only copy. The transcript can request it, still marked by `gone`.
-  const visible = sql`(m.confirmed_at is null or m.confirm_outcome = 'excluded') and ${shownLive(sql`m`)}`;
+  const visible = unsettledLive(sql`m`);
   const include = chats && of.showDeleted
     ? sql`((${visible}) or (m.deleted_at is not null and ${capturedLive(sql`m`)}))` : visible;
   const lines = await db.execute<{

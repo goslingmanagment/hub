@@ -249,6 +249,18 @@ const teamHands = [{ id: 13, name: "Лев" }, { id: 14, name: "Майя" }];
 const stamp = "0".repeat(32);
 const contactLines = (row: FanPulseRow) => {
   const lines = conversation(row);
+  const fan = lines.find((l) => l.kind === "fan")!;
+  const us = lines.find((l) => l.kind === "us")!;
+  if (row.member === 6) {
+    const ago = (hours: number) => iso(hoursAgo(new Date(fan.at), hours));
+    lines.push({ ...fan, id: "6", at: ago(98), text: "You can always message me first, I love our chats." },
+      { ...us, id: "7", at: ago(97), text: "I like hearing about the puppy." },
+      { ...fan, id: "8", at: ago(48), text: "Hey! We went for our first walk in the park today." },
+      { ...us, id: "9", at: ago(47), text: "How did she do outside?" });
+  }
+  if (row.member === 8) fan.text = "Could I use one of your pictures for my illustration?";
+  if (row.member === 19 && us.at > fan.at) us.text = "I’m waiting for your feedback when you have time.";
+  if (row.member === 40) us.text = "I'll try to have your video ready in a week.";
   if (row.member === 12) lines.push({ ...lines.find((l) => l.kind === "fan")!, id: "4", text: "What do you think of my new camera?",
     at: iso(new Date(Date.parse(row.lastIn!) - 60_000)), media: 0 });
   if (row.member % 5 === 1) lines.push({ id: "5", kind: "mass", text: "Hello everyone! A little news from me today.",
@@ -274,16 +286,26 @@ export function demoContact(row: FanPulseRow, page: string, role: string): Conta
     row.cue === "dogOutside" || row.member % 4 === 3 ? "pet" : row.member % 4 === 1 ? "travel" : row.member % 4 === 2 ? "hobby" : "food";
   return {
     lines, latest: sentLast ? "us" : "fan", work,
+    ...(row.member === 6 && {
+      welcome: { kind: "welcome", ref: "6", next: "7" },
+      exchanges: { fanTexts: 3, days: 3, balanced: 0, returns: 2, afterQuestion: 1, example: { ref: "8", reply: "9" } },
+    }),
+    ...(row.member === 19 && sentLast && { prompt: { ref: us.ref, kind: "feedback" } }),
+    ...(row.member === 40 && { promise: { ref: "2", kind: "try", timing: "relative" } }),
+    ...(row.member === 10 && row.fundraiser && { task: { at: row.fundraiser.at } }),
+    ...(row.fundraiser && { fundraiser: "3" }),
+    ...(row.otherContact && { branches: [{ pageLabel: row.otherContact.pageLabel, side: "fan", at: row.otherContact.at, outside: true }] }),
     fan: { last: fan.ref, count: row.member === 12 ? 2 : 1, media: fan.media, questions: question ? 1 : 0, since: question?.at ?? fan.at,
       ...(question && { question: question.ref }), ...(fan.media && { attachment: fan.ref }) },
     us: { last: us.ref, count: 1, media: 0, questions: us.text.includes("?") ? 1 : 0, since: us.at },
-    ...(us.text.includes("?") && { asked: { ref: us.ref, match: sentLast ? "none" : "unclear", ...(!sentLast && { reply: fan.ref }) } }),
+    ...(us.text.includes("?") && { asked: { ref: us.ref, kind: "personal", match: sentLast ? "none" : "unclear", ...(!sentLast && { reply: fan.ref }) } }),
     ...(last.side === "mass" || last.side === "fundraiser" ? { other: last.ref } : {}),
-    ...(topic && { topic: { kind: topic, ref: fan.ref } }),
+    ...(topic && { topic: { kind: topic, ref: fan.ref, ...(sentLast && { next: us.ref }), ...(row.member === 6 && { discussed: us.ref }) } }),
     ...(row.stopAt && { distance: { kind: "stop", ref: fan.ref } }),
     ...(row.reason === "order" && { order: true }),
     ...(row.reminder && { request: { kind: "request", ref: fan.ref, day: row.reminder.due.slice(0, 10) } }),
-    nuances: [], questions: sentLast && us.text.includes("?") ? 1 : 0, attempts, starts: attempts ? [us.at] : [],
+    nuances: row.member === 8 ? [{ ref: fan.ref, kind: "permission" }] : [],
+    questions: sentLast && us.text.includes("?") ? 1 : 0, attempts, starts: attempts ? [us.at] : [],
   };
 }
 

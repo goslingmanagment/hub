@@ -194,6 +194,16 @@ describe("a fan's row", () => {
     }
   });
 
+  it("recovers dialogue evidence beyond the report horizon without replacing the original chat for the report", async () => {
+    const tail = reading([fan(NOW - 44 * DAY), team(NOW - HOUR)]).chat!;
+    const clipped = { ...tail, partial: true };
+    const full = reading([fan(NOW - 57 * DAY), ...tail.events]).chat!;
+    const execute = vi.fn().mockResolvedValueOnce({ rows: [clipped] }).mockResolvedValueOnce({ rows: [full] });
+    const { talks, extended } = await readTalks({ execute }, 1, ["33"], [], { asOf: new Date(NOW) }, new Set(["33"]), "dialogues");
+    expect(talks).toEqual([clipped]);
+    expect(extended.get("33")).toEqual(full);
+  });
+
   it("keeps a real gap and bounds the second read even if the longer tail is still short", async () => {
     const clipped = { ...reading([fan(NOW - DAY), team(NOW - HOUR)]).chat!, partial: true };
     for (const complete of [false, true]) {
