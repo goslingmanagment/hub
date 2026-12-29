@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContactFragment, ContactRecord } from "@agency_hub_core/db";
 import type { ContactReading, ContactWork } from "@agency_hub_core/shared";
-import { contactForViewer, contactSignals, type ContactInput } from "../apps/runtime/src/services/fan-contact-signals.ts";
+import { contactForViewer, contactSignals, type ContactInput, type ContactPeer } from "../apps/runtime/src/services/fan-contact-signals.ts";
 import { bySection, contactRow, roster } from "../apps/workboard/src/screens/fans/pulse/contact/model.ts";
 import type { Order } from "../apps/workboard/src/screens/fans/pulse/contact/data.ts";
 import type { PulseBoard, Row } from "../apps/workboard/src/screens/fans/pulse/model.ts";
@@ -23,6 +23,159 @@ const row = (member = 1, priority = 1) => ({
 const order: Order = { due: "2026-02-20", next: null, code: "K1", state: "open", version: 1 };
 
 describe("the two parallel views of a chat", () => {
+  it("brings up the newest question of a returning fan even when there is a later gif and an older question in the same run", () => {
+    const r = read([line("q", 74, "us", "How is the new job?"), line("a", 26, "fan", "Still here?"),
+      line("b", 2, "fan", "Hello again"), line("c", 1.8, "fan", "Did you get my note?"),
+      line("d", 1.5, "fan", "https://example.test/gif?key=value", 1)]);
+    expect(r.asked).toMatchObject({ match: "unclear" });
+    expect(r.asked?.reply).toBeUndefined();
+    expect(r.fan).toMatchObject({ firstQuestion: "a", question: "c", questions: 2, words: "c", last: "d", resumed: { times: 2 } });
+    expect(contactRow(board, row(), r, [])).toMatchObject({ question: true, greeting: true, repeated: true, flags: { incoming: true, care: false } });
+    expect(read([line("q", 82, "us", "How are you?"), line("r", 1, "fan", "Fine", 0, "q")]).asked)
+      .toMatchObject({ match: "direct", reply: "r" });
+  });
+
+  it("counts two-sided returns independently of mailings, direct quotes and time spent waiting on a reply", () => {
+    const history = [line("a", 160, "fan", "Good morning"), line("b", 159, "us", "How are you?"),
+      line("c", 120, "fan", "All good"), line("d", 119, "us", "Glad to hear it"),
+      line("e", 70, "fan", "Hi again"), line("f", 69, "us", "Hi there"),
+      line("g", 5, "fan", "True", 0, "b"), line("h", 4, "us", "Agreed")];
+    expect(read(history).exchanges).toMatchObject({ returns: 2, afterQuestion: 1, example: { ref: "e", reply: "f" } });
+    expect(read(history, { events: [[now - 75 * 3_600_000, "bulk", null, false, false, false, false, false, false, null, null]] }).exchanges)
+      .toMatchObject({ returns: 1, afterQuestion: 1, example: { ref: "c", reply: "d" } });
+    const task = line("i", 1, "task", "Hello again");
+    const r = read([...history, task], { assignment: { at: task[1], ref: task[0] } });
+    expect(r).toMatchObject({ latest: "us", us: { last: "h" }, task: { ref: "i" } });
+    expect(read(history, { assignment: { at: task[1], ref: null } }).task).toEqual({ at: new Date(task[1]).toISOString() });
+  });
+
+  it("recognizes a new greeting after an answer but keeps a delayed review with its request", () => {
+    const r = read([line("a", 96, "us", "How was your day?"), line("b", 95, "fan", "Good"), line("c", 83, "fan", "Hey again")]);
+    expect(r.asked?.reply).toBe("b");
+    expect(r.fan).toMatchObject({ greeting: "c" });
+    expect(contactRow(board, row(), r, [])).toMatchObject({ greeting: true, flags: { incoming: true, care: false } });
+    const reply = read([line("a", 96, "us", "Waiting for your feedback when you're ready"), line("b", 83, "fan", "Hey, loved it!")]);
+    expect(reply.fan?.greeting).toBeUndefined();
+    expect(reply.prompt).toBeUndefined();
+  });
+
+  it("distinguishes unanswered requests without question marks, service arrangements, and pressure from the team", () => {
+    const r = read([line("a", 97, "fan", "I'm learning to play the piano"), line("b", 96, "us", "Waiting for your feedback when you're ready")]);
+    expect(r.prompt).toEqual({ ref: "b", kind: "feedback" });
+    expect(contactRow(board, row(), r, []).flags).toMatchObject({ care: false, written: true });
+    expect(read([line("a", 26, "us", "Tell me more")]).questions).toBe(1);
+    expect(read([line("a", 26, "us", "Oh tell me more")]).prompt?.kind).toBe("request");
+    expect(read([line("a", 26, "us", "I'm listening to music")]).prompt).toBeUndefined();
+    expect(read([line("a", 25, "fan", "Let's start"), line("b", 24.9, "us", "We can start")]).nuances)
+      .toContainEqual({ kind: "start", ref: "a", next: "b" });
+    for (const text of ["If you want to talk to me, tip me", "My time isn't free"]) {
+      expect(read([line("a", 5, "us", text)]).nuances, text).toContainEqual({ kind: "tone", ref: "a" });
+    }
+  });
+
+  it("keeps a single expired check-in available for a known fan, while protecting a pending personal question and repeated attempts", () => {
+    const history = [line("a", 340, "fan", "You can always message me first"), line("b", 221, "fan", "Back from work")];
+    const atHome = line("c", 220, "us", "Are you still around tonight?");
+    const flags = (...tail: ContactFragment[]) => contactRow(board, row(), read([...history, ...tail]), []).flags;
+    expect(flags(atHome, line("m", 48, "mass", "Update", 2))).toMatchObject({ care: true, written: true });
+    expect(flags(atHome, line("m", 1, "mass", "Update", 2)).care).toBe(false);
+    expect(flags(atHome, line("f", 190, "us", "Just checking in")).care).toBe(false);
+    expect(flags(line("c", 220, "us", "How was your exam?")).care).toBe(false);
+    expect(flags(atHome, line("f", 210, "fan", "Please give me some space")).care).toBe(false);
+  });
+
+  it("keeps a question sent as a task visible without moving the personal clock or counting a fundraiser as a question", () => {
+    const exchange = [line("a", 220, "fan", "I play the piano"), line("b", 219, "us", "Nice!")];
+    const task = line("c", 1, "task", "Did your concert go well?");
+    const more = { assignment: { ref: task[0], at: task[1] } };
+    const withTask = read([...exchange, task], more);
+    expect(withTask).toMatchObject({ questions: 0, latest: "us", us: { last: "b" }, task: { ref: "c", question: true } });
+    expect(contactRow(board, row(), withTask, [])).toMatchObject({
+      since: exchange[1]![1], taskQuestion: { ref: "c" }, flags: { written: true, care: true },
+    });
+    expect(read([...exchange, line("c", 1, "fundraiser", task[4])], more).task?.question).toBeUndefined();
+    const answered = read([...exchange, task, line("d", 0.4, "fan", "It did!")], more);
+    expect(contactRow(board, row(), answered, []).taskQuestion).toBeUndefined();
+  });
+
+  it("keeps a preference from older history with its source and follows later changes, including an agreed break", () => {
+    const lookback = [line("a", 5000, "fan", "Please message me from time to time")];
+    const exchange = [line("b", 244, "fan", "Hello again"), line("c", 243, "us", "Hello")];
+    const r = read(exchange, { lookback });
+    expect(r.welcome?.ref).toBe("a");
+    expect(r.lines[0]?.ref).toBe("a");
+    const newer = read([...exchange, line("d", 101, "fan", "I'm taking a break from this site"),
+      line("e", 100, "us", "I'll be here"), line("f", 99, "fan", "https://example.test/sticker")], { lookback });
+    expect(newer.distance).toMatchObject({ kind: "break", ref: "d", next: "e" });
+    expect(newer.welcome).toBeUndefined();
+    expect(contactRow(board, row(), newer, []).flags).toMatchObject({ care: false, incoming: true, pauses: true });
+    expect(read([...exchange, line("d", 10, "fan", "I want to watch less adult content")]).distance).toBeUndefined();
+    const words = "I just can't stop messaging you.";
+    expect(read([line("a", 9, "fan", words)]).distance).toBeUndefined();
+    expect(read([line("a", 9, "fan", words + " Please leave me alone.")]).distance).toMatchObject({ kind: "stop", ref: "a" });
+  });
+
+  it("keeps sensitive or borrowed facts out of personal topics, preserves a real topic and links the team's later question", () => {
+    for (const text of ["I love your new bike", "I like gym outfits", "My job is done because I lost my job", "My pet project is a test",
+      "I'm a fan of your music", "I had a CAT scan", "I lost my dog last week", "Мой сосед работает в кафе", "Я не люблю играть в шахматы"]) {
+      expect(read([line("a", 7, "fan", text)]).topic, text).toBeUndefined();
+    }
+    const r = read([line("a", 96, "fan", "Hello! I play the violin."), line("b", 95, "us", "How long have you played the violin?"),
+      line("c", 93, "fan", "A decade"), line("d", 89, "fan", "My phone died")]);
+    expect(r.nuances).toEqual([]);
+    expect(r.topic).toMatchObject({ kind: "music", ref: "a", part: [7, 25], discussed: "b", response: "c" });
+    expect(read([line("a", 8, "fan", "My dog passed away"), line("b", 7, "fan", "My dog loved walks")]).topic).toBeUndefined();
+    expect(read([line("a", 8, "fan", "My little dog died yesterday")]).nuances).toContainEqual({ kind: "delicate", ref: "a" });
+  });
+
+  it("distinguishes a concrete event and a recurring birthday from a memory, ambiguous date or change of plans", () => {
+    const date = (text: string) => read([line("a", 50, "fan", text)]).event?.day;
+    expect(date("My birthday is 02/02")).toBeUndefined();
+    expect(date("My birthday is 04/04")).toBe("2026-04-04");
+    expect(date("My birthday is 03/04")).toBeUndefined();
+    expect(date("I lost my grandfather. His birthday was on March 2.")).toBeUndefined();
+    expect(date("I might have an exam on March 2")).toBeUndefined();
+    expect(date("I am off until March 2 when I go back to work")).toBe("2026-03-02");
+    expect(read([line("a", 5, "fan", "I have an exam on March 2"), line("b", 4, "fan", "Change of plans, it was cancelled")]).event).toBeUndefined();
+    expect(read([line("a", 5, "us", "I'll try to finish your order around March 2")], { custom: true }).promise)
+      .toMatchObject({ kind: "try", timing: "around", day: "2026-03-02" });
+  });
+
+  it("separates service and trust concerns from an ordinary conversation and keeps a subsequent exchange visible", () => {
+    const r = read([line("a", 80, "fan", "I paid for the order but I never received it"), line("b", 79, "us", "I'll check"),
+      line("c", 40, "fan", "Good day"), line("d", 39, "us", "Hi"), line("e", 36, "fan", "Are you a bot?")]);
+    expect(r.nuances).toContainEqual(expect.objectContaining({ kind: "missing", ref: "a", next: "b" }));
+    expect(contactRow(board, row(), r, [])).toMatchObject({ issue: { kind: "trust" }, flags: { check: true, incoming: true, care: false } });
+    expect(read([line("a", 80, "fan", "People act differently when they see you in person")]).nuances).toEqual([]);
+    expect(read([line("a", 80, "fan", "Not even for the holidays?")]).nuances).toEqual([]);
+    expect(read([line("a", 70, "fan", "Can I take a screenshot of your photo?")]).nuances[0]?.kind).toBe("permission");
+    const decision = line("a", 70, "fan", "I need time to decide");
+    expect(read([decision, line("b", 69.9, "us", "Take your time")]).nuances[0]).toMatchObject({ kind: "thinking", next: "b" });
+    expect(read([decision, line("b", 69.9, "us", "Take your time"), line("c", 12, "fan", "I've decided")]).nuances).toEqual([]);
+    expect(read([line("a", 2, "fan", "I paid for nothing")]).nuances[0]?.kind).toBe("complaint");
+    expect(read([line("a", 2, "fan", "Too expensive sorry"), line("b", 1.8, "us", "I added a discount")]).nuances)
+      .toContainEqual({ kind: "afterBudget", ref: "b", context: "a" });
+    const decline = line("a", 2, "us", "I don't do video calls");
+    const conditional = line("b", 1.95, "us", "I charge extra for private calls");
+    expect(read([decline, conditional, line("c", 1.9, "fan", "So it's possible")]).nuances)
+      .toContainEqual({ kind: "conditions", ref: "b", context: "a", next: "c" });
+    expect(read([decline, line("b", 1.95, "us", "I charge extra for revisions")]).nuances).toEqual([]);
+  });
+
+  it("uses only permitted sibling evidence and keeps a fan's newer message visible even without a second row", () => {
+    const r = read([line("a", 95, "fan", "I play the piano"), line("b", 94, "us", "Lovely")]);
+    const branch: ContactPeer = { page: 2, pageLabel: "elsewhere", at: asOf, side: "fan", outside: true, attention: true };
+    const view = (allowed: number[], sibling = branch) => contactForViewer(r, [], [], 1, { userId: 7, chatPages: new Set(allowed) }, [sibling]);
+    const allowed = view([1, 2]);
+    expect(contactRow(board, row(), allowed, [])).toMatchObject({ outside: true, flags: { incoming: true, check: true, care: false } });
+    expect(contactRow(board, row(), allowed, []).basis).not.toContain(String(now));
+    const hidden = view([1]);
+    expect(hidden).toMatchObject({ branches: [], beside: true, signature: r.signature });
+    expect(hidden).toEqual(view([1], { ...branch, pageLabel: "secret", at: new Date(now - 1000).toISOString() }));
+    expect(contactRow(board, row(), hidden, []).flags).toMatchObject({ incoming: false, care: false });
+    expect(view([1], { ...branch, at: new Date(now - 100 * 3_600_000).toISOString() }).beside).toBeUndefined();
+  });
+
   it("keeps a question before a captionless attachment, ignores later broadcasts, and keeps personal and team dates distinct", () => {
     const exchange = [line("a", 39, "us", "How is the new puppy?"), line("b", 38, "fan", "Which photo?"),
       line("c", 37, "fan", "", 2), line("d", 14, "mass", "News?"), line("e", 13, "auto", "Hello")];
@@ -105,6 +258,9 @@ describe("the two parallel views of a chat", () => {
       expect(read([line("a", 3, "fan", text)]).nuances, text).toEqual([]);
     }
     expect(read([line("a", 2, "fan", "I want a refund for that order")]).nuances).toEqual([{ ref: "a", kind: "complaint" }]);
+    const stop = line("a", 2, "fan", "I need to stop");
+    expect(read([stop, line("b", 1.99, "us", "Keep going")]).nuances).toContainEqual({ kind: "consent", ref: "a", context: "b" });
+    expect(read([stop, line("b", 1.99, "us", "Of course")]).nuances).toEqual([]);
   });
 
   it("requires a commitment and keeps unrelated dates out of the comparison", () => {

@@ -1,5 +1,5 @@
 import {
-  contactAuthors, contactEntries, type ContactFragment, type ContactRecord,
+  contactAuthors, contactEntries, contactLookback, dialogueBranches, type ContactFragment, type ContactRecord,
   pulseBusyPagesAt, pulseChatAt, pulseChatsOfHours, pulseContactsAt, pulseFacts, pulseHandAt, pulseHands, pulseHeldLines, pulseKeysOf, pulseLastLines, pulseLinkFans, pulseMemberAt,
   pulseMembers, pulseOperationAt, pulsePostFans, pulseQueued, pulseStandingKeys, pulseTails, pulseTaskAt, pulseTasks, pulseThreadFans, pulseWrittenBy,
   PULSE_TALK_DAYS, readDmLiveAhead,
@@ -7,7 +7,7 @@ import {
 } from "@agency_hub_core/db";
 import { FAN_PULSE_QUEUES, meaningfulAlias, millsToNumber, probeDue, pulsePreviewText, pulseQueuesOf, type ContactSignal, type WbPulseDoc, type WbPulseLine } from "@agency_hub_core/shared";
 
-import { contactComplete, contactForViewer, contactSignals } from "../../services/fan-contact-signals.ts";
+import { branchOf, contactForViewer, contactGap, contactSignals, type ContactPeer } from "../../services/fan-contact-signals.ts";
 import { peerWeekBounds, pulseShare, type PulseShare } from "../../services/fan-pulse-calibration.ts";
 import { DAY, HOUR, midnightOf } from "../../services/fan-pulse-metrics.ts";
 import { readTalks } from "../../services/fan-pulse-read.ts";
@@ -44,7 +44,7 @@ interface PulseStored {
   /** What is different for the reader. */
   patch: PulseReaders<Partial<Fan>>;
   tally: PulseTally;
-  reading?: { signal: ContactSignal; entries: ContactRecord[]; peers: number[] };
+  reading?: { signal: ContactSignal; entries: ContactRecord[]; peers?: number[]; branches?: ContactPeer[] };
 }
 
 const touching = (table: string, what: (mark: WbMark) => Omit<PulseTouched, "page"> | null): WbTableInput => ({
@@ -71,7 +71,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   kind: "pulse",
   lane: "chat",
   stage: 2,
-  schema: 7,
+  schema: 8,
   inputs: [
     byChat("message_archive"), byChat("dm_live_messages"),
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"), byFan("online_attempts"),
@@ -87,8 +87,13 @@ export const pulseKind: WbKind<PulseStored, null> = {
         return fans.length === 0 ? [] : pulseStandingKeys(db, { fans });
       },
     },
-    // The one table whose own row makes the key: it may be gone.
-    { table: "fan_spend_lifetime", keysOf: async (marks) => marks.map((mark) => `${mark.pageId}:${mark.ref}`) },
+    // Keep the key of a deleted row too. Sibling dialogues show whether it has its own row.
+    {
+      table: "fan_spend_lifetime",
+      keysOf: async (marks, db) => [...new Set([...marks.map((mark) => `${mark.pageId}:${mark.ref}`),
+        ...await pulseKeysOf(db, marks.flatMap(({ pageId, ref }) =>
+          pageId !== null && ref !== null ? [{ page: pageId, fan: Number(ref) }] : []))])],
+    },
     // Another page's number says who is a page of the agency, its being in work who is talked to elsewhere.
     { table: "pages", keysOf: (_marks, db) => pulseStandingKeys(db) },
     { table: "page_automated_messages", keysOf: (marks, db) => pulseStandingKeys(db, { besidePages: marks.flatMap((mark) => mark.pageId ?? []) }) },
@@ -143,7 +148,7 @@ export const pulseKind: WbKind<PulseStored, null> = {
   allKeys: (db) => pulseStandingKeys(db),
   forViewer: ({ doc, pageId }, viewer) => ({
     ...doc.fan, ...forReader(doc.patch, pageId!, viewer),
-    ...(doc.reading && { reading: contactForViewer(doc.reading.signal, doc.reading.entries, doc.reading.peers, pageId!, viewer) }),
+    ...(doc.reading && { reading: contactForViewer(doc.reading.signal, doc.reading.entries, doc.reading.peers ?? [], pageId!, viewer, doc.reading.branches) }),
   }),
 };
 
@@ -165,7 +170,16 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const bursts = mailings.filter((one) => one.page === page);
   const complete = new Set([...facts.values()].flatMap((f) =>
     f.conversation && f.history === "complete" && !f.historyPaused ? [f.conversation] : []));
-  const { talks, older, olderOut } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read, complete);
+  const { talks, older, olderOut, extended } = await readTalks(db, page, chats.filter((chat) => !chat.legacy).map((chat) => chat.conversation), bursts, read, complete, "dialogues");
+  const lookback = new Map<string, ContactFragment[]>();
+  const active = talks.filter((t) => (extended.get(t.conversation) ?? t).events.some((e) => e[1] === "in"));
+  for (const { conversation, fragment } of await contactLookback(db, page, active.map((t) => t.conversation), read)) {
+    lookback.set(conversation, [...lookback.get(conversation) ?? [], fragment]);
+  }
+  const branches = new Map<number, ContactPeer[]>();
+  for (const b of await dialogueBranches(db, page, chats.map((c) => c.member), mailings.filter((one) => one.page !== page), read)) {
+    branches.set(b.member, [...branches.get(b.member) ?? [], branchOf(b)]);
+  }
   const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))
     .map(({ member, ...task }) => [member, task]));
   const platform = spenders[0]?.platform ?? "";
@@ -205,6 +219,9 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
       tail: tails.get(member.member),
       evidence: {
         older: prior,
+        lookback: lookback.get(known.conversation ?? "") ?? [],
+        extended: extended.get(known.conversation ?? ""),
+        branches: branches.get(member.member) ?? [],
         entries: entries.get(member.member) ?? [],
       },
     }];
@@ -235,7 +252,9 @@ export interface FanReading {
   olderOut: { at: Date | string; author: string | null } | null;
   last: WbPulseLine | null;
   tail: string | undefined;
-  evidence?: { older: ContactFragment[]; entries: ContactRecord[] };
+  evidence?: {
+    older: ContactFragment[]; entries: ContactRecord[]; lookback: ContactFragment[]; extended: PulseChat | undefined; branches: ContactPeer[];
+  };
 }
 
 const NOBODY = { logins: new Set<number>(), elsewhere: false, otherContact: null };
@@ -287,16 +306,19 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
     [base, ...own.map(({ value }) => value)])];
   const contacts = [fan.lastIn, fan.lastOut, ...variants.map((v) => v.otherContact?.at)];
   const readable = fan.account === "seen" && fan.hasChat && facts.visible && !facts.unavailable && (!fan.access || fan.access.issue === "permission");
+  const dialogue = one.evidence?.extended ?? chat;
+  const gap = contactGap(facts, dialogue, now.getTime());
   const reading = readable && one.evidence && {
     signal: contactSignals({
-      fragments: [...one.evidence.older, ...chat?.fragments ?? []].sort((a, b) => a[1] - b[1]),
-      events: chat?.events ?? [], task: one.task, complete: contactComplete(facts, chat, now.getTime()),
+      fragments: [...one.evidence.older, ...dialogue?.fragments ?? []].sort((a, b) => a[1] - b[1]),
+      events: dialogue?.events ?? [], task: one.task, complete: !gap, ...(gap && { gapReason: gap }),
+      assignment: dialogue?.assignment ?? null, lookback: one.evidence.lookback, openedAt: facts.delivery?.openedAt ?? null,
       custom: facts.delivery?.open ?? facts.custom, completedAt: facts.delivery?.completedAt ?? null,
       dismissed: facts.dismissed,
       instructions: facts.instructions, ...(facts.uncertainAt && { uncertain: new Date(facts.uncertainAt).toISOString() }),
     }, now.getTime()),
     entries: one.evidence.entries,
-    peers: facts.contacts.filter(([, at]) => at > Math.max(Date.parse(fan.lastIn ?? "") || 0, Date.parse(fan.lastOut ?? "") || 0)).map(([id]) => id),
+    branches: one.evidence.branches,
   };
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,

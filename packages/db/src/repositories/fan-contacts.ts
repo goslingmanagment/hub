@@ -1,7 +1,7 @@
 import type { ContactEntry, ContactLimit, ContactTag } from "@agency_hub_core/shared";
 import { sql, type SQL } from "drizzle-orm";
 import type { Database } from "../client.ts";
-import { chosenChats, contactStamp, lastTeam, pulseTails, type PulsePage, type PulseRead } from "./fan-pulse.ts";
+import { chosenChats, contactStamp, lastTeam, PULSE_TALK_DAYS, pulseTails, type ContactFragment, type PulsePage, type PulseRead } from "./fan-pulse.ts";
 import { chatPermissionAtSql } from "./fan-account-state.ts";
 import { signedInLoginSql } from "./team-roles.ts";
 
@@ -9,6 +9,27 @@ type Db = Pick<Database, "execute">;
 type Slot = ContactTag | "holder" | "seen" | "remind" | "boundary";
 const time = (at: Date) => sql`${at.toISOString()}::timestamptz`;
 const media = sql`coalesce(jsonb_array_length(m.media_metadata),0)`;
+
+/** A birthday or an explicit contact preference can outlast the normal conversation window.
+ * The bounded lookback must never supply turns, topics, answers or exchange counts. */
+export async function contactLookback(db: Db, page: number, conversations: readonly string[], { asOf, live }: PulseRead) {
+  if (!conversations.length) return [];
+  const ago = (days: number) => time(new Date(asOf.getTime() - days * 86_400_000));
+  const result = await db.execute<{ conversation: string; fragment: ContactFragment }>(sql`
+    select c.conversation,json_build_array(m.message_ref, floor(extract(epoch from m.occurred_at)*1000)::bigint, 'fan',null,
+      left(m.text_plain,1000),m.media,m.in_reply_to_ref) as fragment
+    from unnest(${sql.param([...conversations])}::text[]) c(conversation) cross join lateral (
+      select m.message_ref,m.occurred_at,m.text_plain,${media} as media,m.in_reply_to_ref
+      from message_archive m where m.account_id=${page} and m.conversation_ref=c.conversation
+        and m.occurred_at>=${ago(365)} and m.occurred_at<${ago(PULSE_TALK_DAYS)}
+        and m.sender_role='fan' and not m.is_sent_by_me and m.is_tip is not true and m.deleted_at is null and m.content_pending is not true
+        ${live?.gone.length ? sql`and m.message_ref<>all(${sql.param([...live.gone])}::text[])` : sql``}
+        and m.text_plain ~* '(birth ?day|b-?day|born on|stop (messag|text|contact)|leave me alone|give me (some )?space|reach out to me|message me|contact me|text me|write (to )?me|dm me|say (hi|hello) to me|hit me up|when you (write|text|message) first|день рождения|родил(ся|ась)|пиши|писать|в покое)'
+      order by m.occurred_at desc nulls last,m.id desc limit 80
+    ) m
+    order by c.conversation,m.occurred_at,m.message_ref`);
+  return result.rows;
+}
 
 /** The latest explicit rule, never a guess made from a message. The model and platform fan, not a handle, define its scope. */
 export async function contactRestriction(db: Db, page: number, member: number, at: Date): Promise<ContactLimit | null> {
