@@ -1,17 +1,15 @@
 # syntax=docker/dockerfile:1.7
 
 ARG NODE_BASE_IMAGE=node:26-bookworm-slim
+# The version of package.json's "packageManager".
+ARG PNPM_VERSION=12.31.0
 ARG APP_DEPENDENCY_CHECKSUM=unknown
 ARG APP_SOURCE_REVISION=unknown
 
 FROM ${NODE_BASE_IMAGE} AS target-base
 
-ENV PNPM_HOME=/pnpm
-ENV COREPACK_HOME=/corepack
-ENV PATH=$PNPM_HOME:$PATH
-
-# Node stopped shipping corepack with 25: it reads the pinned pnpm from package.json, as before.
-RUN npm install --global corepack@0.37.0 && corepack enable
+ARG PNPM_VERSION
+RUN npm install --global pnpm@${PNPM_VERSION}
 
 WORKDIR /app
 
@@ -29,19 +27,13 @@ COPY packages/fansly/package.json ./packages/fansly/package.json
 COPY packages/platform-core/package.json ./packages/platform-core/package.json
 COPY packages/shared/package.json ./packages/shared/package.json
 
-RUN --mount=type=cache,id=agency-hub-corepack-target-${TARGETARCH},target=/corepack,sharing=locked \
-    --mount=type=cache,id=agency-hub-pnpm-target-${TARGETARCH},target=/pnpm/store,sharing=locked \
-    pnpm config set store-dir /pnpm/store \
-    && pnpm install --prod --frozen-lockfile --filter @agency_hub_core/runtime... \
-    && pnpm rebuild --pending --filter @agency_hub_core/runtime...
+RUN --mount=type=cache,id=agency-hub-pnpm-target-${TARGETARCH},target=/pnpm/store,sharing=locked \
+    pnpm install --prod --frozen-lockfile --store-dir /pnpm/store --filter @agency_hub_core/runtime...
 
 FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS build
 
-ENV PNPM_HOME=/pnpm
-ENV COREPACK_HOME=/corepack
-ENV PATH=$PNPM_HOME:$PATH
-
-RUN npm install --global corepack@0.37.0 && corepack enable
+ARG PNPM_VERSION
+RUN npm install --global pnpm@${PNPM_VERSION}
 
 WORKDIR /app
 
@@ -62,11 +54,8 @@ COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/typecheck/package.json ./packages/typecheck/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 
-RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
-    --mount=type=cache,id=agency-hub-pnpm-build-${BUILDARCH},target=/pnpm/store,sharing=locked \
-    pnpm config set store-dir /pnpm/store \
-    && pnpm install --frozen-lockfile \
-    && pnpm rebuild --pending
+RUN --mount=type=cache,id=agency-hub-pnpm-build-${BUILDARCH},target=/pnpm/store,sharing=locked \
+    pnpm install --frozen-lockfile --store-dir /pnpm/store
 
 COPY tsconfig.base.json tsconfig.json tsconfig.web.json vitest.config.ts ./
 COPY apps ./apps
@@ -76,8 +65,7 @@ COPY scripts ./scripts
 # Direct Docker/full deploys typecheck by default. CI may reuse its explicit
 # typecheck or an identical-tree proof, but must opt out deliberately.
 ARG CI_TYPECHECK_ALREADY_PASSED=false
-RUN --mount=type=cache,id=agency-hub-corepack-build-${BUILDARCH},target=/corepack,sharing=locked \
-    bash scripts/build-container.sh
+RUN bash scripts/build-container.sh
 
 # Changes only with the dependencies, so it is what CI keeps in its layer cache
 # (.github/workflows/ci.yml, "Image layer cache"): whatever comes from the
