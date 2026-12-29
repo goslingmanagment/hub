@@ -16,11 +16,15 @@ const missing = /\b(?:(?:didn'?t|never|not|haven'?t) (?:even |ever |actually |st
 const asksUse = /\b(?:can|may|could) i (?:take|keep|save|record|make|use|screenshot|download)\b|можно (?:мне )?(?:сохранить|записать|скачать|сделать скрин)/iu;
 const material = /\b(?:screen ?shot\w*|screen ?record\w*|save|download|your (?:photos?|videos?|content|images?))\b|скрин|скачать|сохранить фото/iu;
 const pressure = /\b(?:how much (?:to|for you to) (?:meet|come over|visit)|(?:give|send) me your (?:address|number)|(?:can|may|could|will|would|do|want|like|let's) (?:we |you |to )?(?:meet|see you) (?:in person|irl)|(?:no amount of money|not even for).{0,55}(?:you (?:would|will)|would (?:you|convince)|[$€£]|\d+))\b|ни за какие деньги|даже за деньги|встретимся лично/iu;
+function lostContact(text: string) {
+  if (!/\b(?:subbed|subscri\w+|after i paid)\b|подпис(?:ал|к)|после оплаты/iu.test(text) || elsewhere.test(text)) return false;
+  return /\b(?:(?:our chats?|the conversation|talking to you|chatting with you).{0,110}(?:meaningless|pointless|changed for the worse|worse than before)|(?:you|u) (?:just |completely )?(?:stopped (?:replying|responding|talking to me)|started ignoring me))\b|(?:перестала отвечать|общение потеряло смысл)/iu.test(text);
+}
 function issue(text: string, previous = ""): ContactConcern | undefined {
   if (patterns.permission.test(text) || asksUse.test(text) && material.test(text)) return "permission";
   if (patterns.escalates.test(text) && (pressure.test(text) || privateRequest.test(previous))) return "consent";
   if (trust.test(text) || /\b(?:improve the experience|do better)\b/iu.test(text) && /\b(?:suspicious|fake|not really you)\b/iu.test(text)) return "trust";
-  if (attention.test(text)) return "attention";
+  if (attention.test(text) || lostContact(text)) return "attention";
   if (elsewhere.test(text)) return;
   if (complaint.test(text)) return "complaint";
   if (!(goods.test(text) || payment.test(text) || payment.test(previous))) return;
@@ -170,6 +174,7 @@ export function readContext(c: Conversation, lookback: Line[], result: ContactSi
     if (lines.length - i <= 50 && now - l.at <= 175 * DAY && l.side === "us" && spendingReproach.test(text)) add("tone", l);
     if (now - l.at > 90 * DAY) {
       if (lines.length - i > 50 || now - l.at > 175 * DAY) break;
+      if (lines.length - i <= 5 && l.side === "fan" && lostContact(text)) add("attention", l);
       continue;
     }
     if (l.side === "us") {

@@ -59,6 +59,11 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
     if (best && best.score >= score) return;
     best = { line: l, source: { ref: l.ref, kind, since: depth - 1, ...(linked && context && { context: context.ref }) }, score, subject };
   };
+  // Thinking about an activity, or a reply about an unnamed object, is weak
+  // evidence. A concrete activity elsewhere in the message can still win.
+  if (/\b(?:i(?:'ve| have)? (?:thought (?:of|about)|joked about|imagined) \w+ing|i (?:do )?have (?:some |a few )?hobbies(?=[^\p{L}]*$))\b/iu.test(words)) return;
+  if (l.reply && !context && /\b(?:(?:paint|draw|play|cook)(?:ing)?|rid(?:e|ing)|bak(?:e|ing)) (?:them|it|that|those)\b/iu.test(words) && !detail) return;
+  if (/\bi(?:'m| am) (?:actually |really |a |an |big |huge |avid |casual |lifelong ){0,5}gamer\b/iu.test(words)) take("games", 9);
   if (city && !/\b(?:hotel|heaven|love|trouble|bed|meet|together)\b/iu.test(words)) take("travel", 7);
   if (/\b(?:my|our) (?:housemate|friend|partner|brother|sister|mother|father|dad|mom|neighbour|colleague|manager|barista)'?s? (?:partner |dog |cat )?(?:is|was|has|works?|likes?|loves?|plays?|wants?|got a new|starts?|started)\b/iu.test(words)) return;
   if (age > 7 && /\b(?:this morning|last night|today)\b/iu.test(words) && /\bwatching\b/iu.test(words) && !detail && /\b(?:football|soccer|tennis|golf|baseball|basketball|hockey)\b/iu.test(words)) return;
@@ -76,6 +81,7 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
     const profession = kind === "work" && job && term.index - job.index < 50 && term.index >= job.index;
     if (!possession && !active && !profession && !(linked && !short.test(words))) continue;
     if (kind === "pet" && (sensitivePet || animal.test(l.words) || !possession && !linked)) continue;
+    if (kind === "sport" && age > 90 && !detail && /\b(?:ran|went|walked|drove|headed) to the gym\b/iu.test(words)) continue;
     if (kind === "work" && !profession && linked && !/\b(?:job|career|industry|employed|work|business|company|study|university)\b|работ|учусь/iu.test(words) && !replyTo) continue;
     if (kind === "work" && (!profession && !linked || age > 28 && oneOff.test(words) && !detail)) continue;
     if (kind === "travel" && /\b(?:hotel|meet|together|your place|dream (?:holiday|trip))\b/iu.test(l.words)) continue;
