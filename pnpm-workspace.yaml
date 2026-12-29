@@ -1,3 +1,24 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+overrides:
+  "telegram>htmlparser2": "^12.0.0"
+
+patchedDependencies:
+  "zod@4.6.7": patches/zod@4.6.7.patch
+
+# Nothing runs an install script: the native packages carry their binaries,
+# esbuild takes its own from an optional dependency.
+allowBuilds:
+  argon2: false
+  bufferutil: false
+  cpu-features: false
+  es5-ext: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false
+  utf-8-validate: false
+
+# `pnpm <script>` runs the script and installs nothing by itself.
+verifyDepsBeforeRun: false
