@@ -331,7 +331,7 @@ describe("Workboard's auditor", () => {
     await lane.beat();
     // The rows above are what the rows below give, and the rows below were wrong.
     expect((await kindState("matter")).verified).toBe(true);
-    expect((await health()).unverified).toEqual([{ kind: "finding", asOf: sure }, { kind: "matter", asOf: sure }]);
+    expect((await health()).unverified).toEqual([{ kind: "finding", asOf: sure }, { kind: "matter", asOf: sure, inherited: true }]);
 
     // A sure kind of a silent lane is right up to its last word.
     later(MINUTE);

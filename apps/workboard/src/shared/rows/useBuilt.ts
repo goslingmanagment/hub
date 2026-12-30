@@ -76,6 +76,14 @@ export function useBuilt<Query, Answer>(builder: WbBuilder<Query, Answer>, query
   return useRowsRead(builder, query).built;
 }
 
+/** A shortcut while the full read is on its way. The summary must agree with the rows the full read would get. */
+export function useSummary<Query, Answer>(kind: WbKindName, builder: WbBuilder<Query, Answer>, query: Query | null): Answer | undefined {
+  const { tab, built, reading } = useRowsRead(builder, query);
+  const ready = () => tab?.status.canUseSummary(kind, reading.kinds()) ?? false;
+  const current = useSyncExternalStore(tab?.status.subscribe ?? nothing, ready, ready);
+  return current && built.state === "here" ? built.value : undefined;
+}
+
 /** What a screen takes of its read. */
 export type Answered<Answer> = {
   /** On its way, for the first time or again. */

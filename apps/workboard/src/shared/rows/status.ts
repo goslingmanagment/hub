@@ -26,14 +26,12 @@ export interface Fresh {
     | "outdated";
   /** Milliseconds; null — nothing to say, or not known. */
   asOf: number | null;
-  /** The tab has caught up with Hub's rows. Hub may still be checking those very rows against their sources. */
-  inSync: boolean;
 }
 
-export const FRESH: Fresh = { state: "ok", asOf: null, inSync: true };
+export const FRESH: Fresh = { state: "ok", asOf: null };
 
 /** «» — nothing to say. */
-export function freshWords({ state, asOf }: Pick<Fresh, "state" | "asOf">): string {
+export function freshWords({ state, asOf }: Fresh): string {
   const at = asOf === null ? "" : ` на ${formatTimeOfDay(asOf)}`;
   switch (state) {
     case "ok": return "";
@@ -72,7 +70,7 @@ export class RowStatus {
     const next = this.look(kinds);
     const key = [...kinds].sort().join(" ");
     const before = this.said.get(key) ?? FRESH;
-    if (before.state === next.state && before.asOf === next.asOf && before.inSync === next.inSync) return before;
+    if (before.state === next.state && before.asOf === next.asOf) return before;
     this.said.set(key, next);
     return next;
   }
@@ -144,18 +142,26 @@ export class RowStatus {
     return lanes.some((lane) => this.written[lane] > this.reached[lane]);
   }
 
-  private look(kinds: ReadonlySet<WbKindName>): Fresh {
-    if (this.outdated) return { state: "outdated", asOf: this.link.heardAt, inSync: false };
-    if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt, inSync: false };
+  /** May the tab use this summary in place of reading all its inputs? The age warning applies to both. */
+  canUseSummary(summary: WbKindName, kinds: ReadonlySet<WbKindName>): boolean {
+    return !this.stands && !this.late(kinds) && !this.health.unverified.some(({ kind, inherited }) => kind === summary && !inherited);
+  }
+
+  private late(kinds: ReadonlySet<WbKindName>): boolean {
     const lanes = [...new Set([...kinds].map((kind) => WB_KIND_LANES[kind]))];
-    const late = this.anew || this.link.state === "catching" || lanes.some((lane) => this.behind[lane] > BEHIND_MS)
+    return this.anew || this.link.state === "catching" || lanes.some((lane) => this.behind[lane] > BEHIND_MS)
       || this.health.rebuilding.some((kind) => kinds.has(kind)) || this.waiting(lanes);
+  }
+
+  private look(kinds: ReadonlySet<WbKindName>): Fresh {
+    if (this.outdated) return { state: "outdated", asOf: this.link.heardAt };
+    if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt };
     const wrong = this.health.unverified.filter(({ kind }) => kinds.has(kind)).map(({ asOf }) => Date.parse(asOf));
-    if (wrong.length > 0) return { state: "checking", asOf: Math.min(...wrong), inSync: !late };
+    if (wrong.length > 0) return { state: "checking", asOf: Math.min(...wrong) };
     if (!this.health.ledger.ok && LEDGER_KINDS.some((kind) => kinds.has(kind))) {
-      return { state: "ledger", asOf: this.health.ledger.asOf === null ? null : Date.parse(this.health.ledger.asOf), inSync: !late };
+      return { state: "ledger", asOf: this.health.ledger.asOf === null ? null : Date.parse(this.health.ledger.asOf) };
     }
-    return late ? { state: "updating", asOf: null, inSync: false } : FRESH;
+    return this.late(kinds) ? { state: "updating", asOf: null } : FRESH;
   }
 
   /** Whoever says it looks again: something of the above is another, or the screen is made of other kinds. */

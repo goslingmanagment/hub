@@ -118,8 +118,9 @@ export function parseWbCursor(text: string): Record<WbLane, number> | null {
 
 /** What the header of a screen may say of the data's age. */
 export interface WbHealth {
-  /** The kinds not «сверено» now, and the moment their data is surely right for. */
-  unverified: { kind: WbKindName; asOf: string }[];
+  /** The kinds not «сверено» now, and the moment their data is surely right for.
+   *  `inherited` — the kind itself checked out. Only the rows it was built from are in doubt. */
+  unverified: { kind: WbKindName; asOf: string; inherited?: true }[];
   /** Kinds being computed anew by another formula. */
   rebuilding: WbKindName[];
   ledger: { ok: boolean; asOf: string | null };

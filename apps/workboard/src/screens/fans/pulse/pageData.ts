@@ -4,7 +4,7 @@ import type { FanPulseHistory, FanPulsePages, FanPulsePreview } from "@agency_hu
 import { fanPulseAheadBuilder, fanPulseListBuilder, fanPulsePreviewsBuilder, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, type WbBuilder, type WbPulseNamedQueue } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { askAhead } from "@/shared/rows/ahead";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { useAnswer, useSummary } from "@/shared/rows/useBuilt";
 import { accessLost } from "../sources/model.js";
 import { marksBeside } from "./bookmarks.js";
 import { conversationEnd } from "./conversationEnd.js";
@@ -58,9 +58,7 @@ const EMPTY_SHIFT_MS = 350;
 /** Search, filters and the other queues use the whole list. Until it is here the board has counts and one complete short queue. */
 export function usePulseDesk(pageLabel: string, user: number, view: Collection = "shift", linked = false) {
   const queue = WB_PULSE_NAMED.find((name) => name === view);
-  const { data: short, fresh } = useAnswer(first, queue ? { pageLabel, queue } : null);
-  // Both lists read the same Pulse rows. A full read cannot resolve an audit warning, which stays in the bar.
-  const people = fresh.inSync ? short : undefined;
+  const people = useSummary("pulsePage", first, queue ? { pageLabel, queue } : null);
   const [stayed, stay] = useState<string>();
   const passing = view === "shift" && !linked && stayed !== pageLabel
     && people?.rows.length === 0 && !marksBeside(user, pageLabel, people.rows);
