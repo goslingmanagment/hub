@@ -242,6 +242,7 @@ export class WbRowSet {
 
   /** The rows of the part; null — the part is not here whole. */
   read<K extends WbKindName>(kind: K, where: WbWhere = {}, inspect?: "resident"): readonly WireRow<K>[] | null {
+    if (emptyWindow(where)) return [];
     const kept = this.kinds.get(kind);
     if (kept === undefined) return null;
     const { keys, ...part } = where;
@@ -305,12 +306,18 @@ export function wbDaysCovered(whole: readonly WbNeed[], need: WbNeed): boolean {
   return !!need.days && !need.keys && covered(whole.filter((part) => part.kind === need.kind && part.days && !part.keys), need);
 }
 
+/** A journal ending before the first eligible sale has no sale days, even in a cold tab. */
+function emptyWindow({ days }: WbWhere): boolean {
+  return days !== undefined && days.from > days.to;
+}
+
 function covered(whole: readonly WbWhere[], asked: WbWhere): boolean {
   return uncovered(whole, asked).length === 0;
 }
 
 /** Whole parts may cover successive days, but each must include all the requested pages and users. */
 function uncovered<T extends WbWhere>(whole: readonly WbWhere[], asked: T): T[] {
+  if (emptyWindow(asked)) return [];
   const among = (part: readonly number[] | undefined, want: readonly number[] | undefined) =>
     part === undefined || (want !== undefined && want.every((id) => part.includes(id)));
   const intervals = [];
