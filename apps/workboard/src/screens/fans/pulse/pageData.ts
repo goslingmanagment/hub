@@ -4,7 +4,7 @@ import type { FanPulseHistory, FanPulsePages, FanPulsePreview } from "@agency_hu
 import { fanPulseAheadBuilder, fanPulseListBuilder, fanPulsePreviewsBuilder, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, type WbBuilder, type WbPulseNamedQueue } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
 import { askAhead } from "@/shared/rows/ahead";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import { useAnswer, useSummary } from "@/shared/rows/useBuilt";
 import { accessLost } from "../sources/model.js";
 import { marksBeside } from "./bookmarks.js";
 import { conversationEnd } from "./conversationEnd.js";
@@ -58,9 +58,9 @@ const EMPTY_SHIFT_MS = 350;
 /** Search, filters and the other queues use the whole list. Until it is here the board has counts and one complete short queue. */
 export function usePulseDesk(pageLabel: string, user: number, view: Collection = "shift", linked = false) {
   const queue = WB_PULSE_NAMED.find((name) => name === view);
-  const { data: people, fresh } = useAnswer(first, queue ? { pageLabel, queue } : null);
+  const people = useSummary("pulsePage", first, queue ? { pageLabel, queue } : null);
   const [stayed, stay] = useState<string>();
-  const passing = view === "shift" && !linked && stayed !== pageLabel && fresh.state === "ok"
+  const passing = view === "shift" && !linked && stayed !== pageLabel
     && people?.rows.length === 0 && !marksBeside(user, pageLabel, people.rows);
   useEffect(() => {
     if (!passing) return;
@@ -69,7 +69,7 @@ export function usePulseDesk(pageLabel: string, user: number, view: Collection =
   }, [passing, pageLabel]);
   const { data: whole, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, passing ? null : { pageLabel });
   const { data: figuresAlone } = useAnswer(first, whole === undefined ? { pageLabel } : null);
-  const ahead = accessLost(error) ? undefined : fresh.state === "ok" && people ? people : figuresAlone;
+  const ahead = accessLost(error) ? undefined : people ?? figuresAlone;
   const board = whole ?? (ahead && !marksBeside(user, pageLabel, ahead.rows) ? ahead : undefined);
   const groups = useMemo(() => (board ? collections(board.rows, board.asOf) : undefined), [board]);
   const figures = useMemo(() => (board && !board.counts && groups ? figuresOf(board, groups) : undefined), [board, groups]);

@@ -89,7 +89,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     For short shift, risk and answer queues, `named` gives this reader's members and ranks by the same masks as the count.
     A fixed row cannot join any of these queues by the clock alone (`shift` already passed `pulseOnShift` at scoring).
     The tab leaves this directory out of its persistent copy and receives it with the menu. It can show a complete short
-    queue by key while the selected page loads for search, other groups and dialogues. On an empty shift it gives the reader
+    queue by key while the selected page loads for search, other groups and dialogues. A warning inherited from the input
+    rows (`health.unverified[].inherited`) applies to both readings. A warning about the figures themselves, a rebuild or
+    a stream that fell behind makes the tab wait for the full reading. On an empty shift it gives the reader
     a moment to move on. A completed page settles which earlier keys still belong, up to the cursor its read started from.
     `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an

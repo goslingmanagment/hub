@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
+  fanPulseAheadBuilder, packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -15,7 +15,7 @@ import type { RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
 import { createRereader, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
 import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
 import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
-import { setRowsTab, useAnswer, useAnswerOrAsk } from "../apps/workboard/src/shared/rows/useBuilt.ts";
+import { setRowsTab, useAnswer, useAnswerOrAsk, useSummary } from "../apps/workboard/src/shared/rows/useBuilt.ts";
 import { QueryClient, QueryClientProvider, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // Workboard's rows in a tab, driven by Hub's frames: nothing is lost, nothing old comes back, no number of a part of the rows
@@ -795,6 +795,44 @@ describe("the connection", () => {
 });
 
 describe("what is said of the data's age", () => {
+  it("can show an empty shift while its inputs are audited, but waits if the summary itself is in doubt", async () => {
+    const hub = start(stateOf({
+      sets: [{ kind: "page" }, { kind: "pulsePage" }],
+      rows: [
+        { k: "page", i: "10", r: 1, x: { label: "sample", model: { name: "Sample" } } },
+        { k: "pulsePage", i: "10", p: 10, r: 1, x: { counts: { shift: 0 }, named: { shift: [] } } },
+      ] as unknown as WireRow[],
+    }));
+    setRowsTab(hub.tab);
+    await settle();
+    hub.beat();
+    const asOf = new Date(NOW - SECOND).toISOString();
+    const inputs = { kind: "pulse" as const, asOf };
+    const summary = { kind: "pulsePage" as const, asOf };
+    const inherited = { ...HEALTHY, unverified: [inputs, { ...summary, inherited: true as const }] };
+    const status = () => hub.tab.status.of(new Set(["pulse", "pulsePage"]));
+    function Screen() {
+      const short = useSummary("pulsePage", fanPulseAheadBuilder, { pageLabel: "sample", queue: "shift" });
+      return short?.rows.length ?? "waiting";
+    }
+    const draw = () => renderToStaticMarkup(createElement(Screen));
+    hub.say({ t: "state", health: inherited });
+    const warning = status();
+    expect(warning.state).toBe("checking");
+    expect(draw()).toBe("0");
+    hub.beat({ chat: 9_000, work: 0 });
+    expect(draw()).toBe("waiting");
+    hub.beat();
+    expect(draw()).toBe("0");
+    hub.say({ t: "state", health: { ...inherited, rebuilding: ["pulse"] } });
+    expect(draw()).toBe("waiting");
+    hub.say({ t: "state", health: { ...HEALTHY, unverified: [inputs, summary] } });
+    expect(status()).toBe(warning);
+    expect(draw()).toBe("waiting");
+    hub.say({ t: "state", health: HEALTHY });
+    expect(draw()).toBe("0");
+  });
+
   it("is about the kinds on the screen, the worst of it first, and nothing when all is well", async () => {
     const hub = start();
     await settle();

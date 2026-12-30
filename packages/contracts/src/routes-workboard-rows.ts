@@ -41,7 +41,7 @@ const rowSchema = z.object({
 });
 const goneSchema = z.object({ k: z.string(), i: z.string(), r: z.number().int(), del: z.literal(1) });
 const healthSchema = z.object({
-  unverified: z.array(z.object({ kind: z.string(), asOf: z.string() })),
+  unverified: z.array(z.object({ kind: z.string(), asOf: z.string(), inherited: z.literal(true).optional() })),
   rebuilding: z.array(z.string()),
   ledger: z.object({ ok: z.boolean(), asOf: z.string().nullable() }),
 });

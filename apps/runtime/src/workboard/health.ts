@@ -52,6 +52,7 @@ export async function wbHealth(
   const lanes = await readWbState(db);
   const ledger = await readWbLedgerHealth(db, now);
   const doubtful = new Map<WbKindName, Date>();
+  const unverified: WbHealth["unverified"] = [];
   const rebuilding: WbKindName[] = [];
   for (const kind of [...kinds].sort((left, right) => left.stage - right.stage)) {
     const state = states.get(kind.kind);
@@ -60,16 +61,16 @@ export async function wbHealth(
       continue;
     }
     const { beatAt } = lanes[kind.lane];
+    const silent = now.getTime() - beatAt.getTime() > LANE_LATE_MS;
     const since = [
       ...(state.verified ? [] : [state.verifiedAt]),
-      ...(now.getTime() - beatAt.getTime() > LANE_LATE_MS ? [beatAt] : []),
+      ...(silent ? [beatAt] : []),
       ...kind.inputs.flatMap((input) => (input.rows === undefined ? [] : doubtful.get(input.rows) ?? [])),
     ];
-    if (since.length > 0) doubtful.set(kind.kind, new Date(Math.min(...since.map((at) => at.getTime()))));
+    if (since.length === 0) continue;
+    const asOf = new Date(Math.min(...since.map((at) => at.getTime())));
+    doubtful.set(kind.kind, asOf);
+    unverified.push({ kind: kind.kind, asOf: asOf.toISOString(), ...(state.verified && !silent && { inherited: true }) });
   }
-  return {
-    unverified: [...doubtful].map(([kind, asOf]) => ({ kind, asOf: asOf.toISOString() })),
-    rebuilding,
-    ledger: { ok: ledger.ok, asOf: ledger.ok ? null : ledger.asOf },
-  };
+  return { unverified, rebuilding, ledger: { ok: ledger.ok, asOf: ledger.ok ? null : ledger.asOf } };
 }

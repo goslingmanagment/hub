@@ -142,6 +142,17 @@ export class RowStatus {
     return lanes.some((lane) => this.written[lane] > this.reached[lane]);
   }
 
+  /** May the tab use this summary in place of reading all its inputs? The age warning applies to both. */
+  canUseSummary(summary: WbKindName, kinds: ReadonlySet<WbKindName>): boolean {
+    return !this.stands && !this.late(kinds) && !this.health.unverified.some(({ kind, inherited }) => kind === summary && !inherited);
+  }
+
+  private late(kinds: ReadonlySet<WbKindName>): boolean {
+    const lanes = [...new Set([...kinds].map((kind) => WB_KIND_LANES[kind]))];
+    return this.anew || this.link.state === "catching" || lanes.some((lane) => this.behind[lane] > BEHIND_MS)
+      || this.health.rebuilding.some((kind) => kinds.has(kind)) || this.waiting(lanes);
+  }
+
   private look(kinds: ReadonlySet<WbKindName>): Fresh {
     if (this.outdated) return { state: "outdated", asOf: this.link.heardAt };
     if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt };
@@ -150,10 +161,7 @@ export class RowStatus {
     if (!this.health.ledger.ok && LEDGER_KINDS.some((kind) => kinds.has(kind))) {
       return { state: "ledger", asOf: this.health.ledger.asOf === null ? null : Date.parse(this.health.ledger.asOf) };
     }
-    const lanes = [...new Set([...kinds].map((kind) => WB_KIND_LANES[kind]))];
-    const late = this.anew || this.link.state === "catching" || lanes.some((lane) => this.behind[lane] > BEHIND_MS)
-      || this.health.rebuilding.some((kind) => kinds.has(kind)) || this.waiting(lanes);
-    return late ? { state: "updating", asOf: null } : FRESH;
+    return this.late(kinds) ? { state: "updating", asOf: null } : FRESH;
   }
 
   /** Whoever says it looks again: something of the above is another, or the screen is made of other kinds. */
