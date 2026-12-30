@@ -824,10 +824,18 @@ describe("what is said of the data's age", () => {
     expect(draw()).toBe("waiting");
     hub.beat();
     expect(draw()).toBe("0");
+    const presence: WbNeed = { kind: "presence", keys: ["10"] };
+    hub.tab.loader.want([presence])();
+    await settle();
     hub.say({ t: "state", health: { ...inherited, rebuilding: ["pulse"] } });
     expect(draw()).toBe("waiting");
     hub.say({ t: "state", health: { ...HEALTHY, unverified: [inputs, summary] } });
     expect(status()).toBe(warning);
+    expect(draw()).toBe("waiting");
+    // This read started before the stream reported the broken directory. Its rows still belong here.
+    hub.rows[0]!.answer(answerOf({ health: inherited, sets: [presence] }));
+    await settle();
+    expect(hub.tab.store.source.read("presence", presence)).toEqual([]);
     expect(draw()).toBe("waiting");
     hub.say({ t: "state", health: HEALTHY });
     expect(draw()).toBe("0");
@@ -850,6 +858,26 @@ describe("what is said of the data's age", () => {
     expect([of("page"), of("presence")]).toEqual(["Обновляется", ""]);
     hub.frame("c:1.w:1", "c:1.w:4");
     expect(of("page")).toBe("");
+  });
+
+  it("keeps a later read's health when an earlier page arrives last, and still accepts recovery", async () => {
+    const hub = start();
+    const kinds = new Set<WbKindName>(["pulsePage"]);
+    const pages = [10, 11, 12].map((id) => ({ kind: "pulse", pages: [id] } as const));
+    const health = { ...HEALTHY, unverified: [{ kind: "pulsePage" as const, asOf: new Date(NOW).toISOString() }] };
+    const ready = () => hub.tab.status.canUseSummary("pulsePage", kinds);
+    hub.tab.loader.want(pages)();
+    await settle();
+    hub.rows[1]!.answer(answerOf({ health, sets: [pages[1]!] }));
+    await settle();
+    expect(ready()).toBe(false);
+    hub.rows[0]!.answer(answerOf({ sets: [pages[0]!] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", pages[0]!)).toEqual([]);
+    expect(ready()).toBe(false);
+    hub.rows[2]!.answer(answerOf({ sets: [pages[2]!] }));
+    await settle();
+    expect(ready()).toBe(true);
   });
 });
 
