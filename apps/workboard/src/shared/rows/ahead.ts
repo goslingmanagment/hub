@@ -8,11 +8,13 @@ interface Ahead {
 }
 
 /** The rows a thing opens with are asked for before it is opened, where they do not come with the rest; nobody waits for them. */
+export function askAhead<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Query): void {
+  const built = builtNow(builder, query);
+  if (built.state === "waiting") rowsTab()?.loader.want(built.needs)();
+}
+
 function ahead<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Query): Ahead {
-  const ask = () => {
-    const built = builtNow(builder, query);
-    if (built.state === "waiting") rowsTab()?.loader.want(built.needs)();
-  };
+  const ask = () => askAhead(builder, query);
   return { onMouseEnter: ask, onFocus: ask };
 }
 

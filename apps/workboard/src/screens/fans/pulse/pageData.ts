@@ -1,15 +1,20 @@
-import { infiniteQueryOptions, replaceEqualDeep, useQuery, type InfiniteData } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
-import type { FanPulseHistory, FanPulsePreview } from "@agency_hub_core/contracts";
-import { fanPulseListBuilder, fanPulsePreviewsBuilder, type WbBuilder } from "@agency_hub_core/shared";
+import { infiniteQueryOptions, replaceEqualDeep, type InfiniteData } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FanPulseHistory, FanPulsePages, FanPulsePreview } from "@agency_hub_core/contracts";
+import { fanPulseAheadBuilder, fanPulseListBuilder, fanPulsePreviewsBuilder, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, type WbBuilder, type WbPulseNamedQueue } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
+import { askAhead } from "@/shared/rows/ahead";
 import { useAnswer } from "@/shared/rows/useBuilt";
+import { accessLost } from "../sources/model.js";
+import { marksBeside } from "./bookmarks.js";
 import { conversationEnd } from "./conversationEnd.js";
 import { figuresOf } from "./figures.js";
 import { collections, type Collection, type PulseBoard, type Row } from "./model.js";
 
 /** A page's list, everyone in it at once. */
 const everyone: WbBuilder<{ pageLabel: string }, PulseBoard | null> = fanPulseListBuilder;
+/** The page before that: its figures (`counts`), and of its people a short queue's alone. */
+const first: WbBuilder<{ pageLabel: string; queue?: WbPulseNamedQueue }, PulseBoard | null> = fanPulseAheadBuilder;
 
 /** Every conversation of a page's fans that was read begins with this key; the desk drops them all when it is left. */
 export const historiesKey = (user: number, pageLabel: string) => ["fanPulseHistory", user, pageLabel] as const;
@@ -32,19 +37,6 @@ export function historyQuery(user: number, pageLabel: string, { member, version,
   });
 }
 
-/**
- * What the team's own messages came to (`calibration.reach`): the owner's alone, and no row's. Hub is asked for it when it is
- * looked at, with the least part of a list that carries it.
- */
-export function useReach(user: number, pageLabel: string, asked: boolean) {
-  return useQuery({
-    queryKey: ["fanPulseReach", user, pageLabel],
-    queryFn: async ({ signal }) =>
-      (await kernel.fanPulseList({ params: { pageLabel }, query: { queue: "all", limit: 1 } }, { signal })).calibration?.reach ?? null,
-    enabled: asked, retry: false, staleTime: 60_000, meta: { suppressGlobalError: true },
-  });
-}
-
 const linesHere: WbBuilder<{ pageLabel: string; members: number[] }, { messages: FanPulsePreview[] } | null> = fanPulsePreviewsBuilder;
 type Lines = Readonly<Record<number, FanPulsePreview>>;
 
@@ -60,10 +52,36 @@ export function useLastLines(pageLabel: string, members: number[]) {
   return { lines, failed: read.isError, loading: read.isPending };
 }
 
-/** Stay on the selected queue even when the last candidate leaves for a live conversation. */
-export function usePulseDesk(pageLabel: string, view: Collection = "shift") {
-  const { data: board, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, { pageLabel });
+/** Let somebody passing through empty shifts move on without downloading those pages. */
+const EMPTY_SHIFT_MS = 350;
+
+/** Search, filters and the other queues use the whole list. Until it is here the board has counts and one complete short queue. */
+export function usePulseDesk(pageLabel: string, user: number, view: Collection = "shift", linked = false) {
+  const queue = WB_PULSE_NAMED.find((name) => name === view);
+  const { data: people, fresh } = useAnswer(first, queue ? { pageLabel, queue } : null);
+  const [stayed, stay] = useState<string>();
+  const passing = view === "shift" && !linked && stayed !== pageLabel && fresh.state === "ok"
+    && people?.rows.length === 0 && !marksBeside(user, pageLabel, people.rows);
+  useEffect(() => {
+    if (!passing) return;
+    const timer = setTimeout(() => stay(pageLabel), EMPTY_SHIFT_MS);
+    return () => clearTimeout(timer);
+  }, [passing, pageLabel]);
+  const { data: whole, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, passing ? null : { pageLabel });
+  const { data: figuresAlone } = useAnswer(first, whole === undefined ? { pageLabel } : null);
+  const ahead = accessLost(error) ? undefined : fresh.state === "ok" && people ? people : figuresAlone;
+  const board = whole ?? (ahead && !marksBeside(user, pageLabel, ahead.rows) ? ahead : undefined);
   const groups = useMemo(() => (board ? collections(board.rows, board.asOf) : undefined), [board]);
-  const figures = useMemo(() => (board && groups ? figuresOf(board, groups) : undefined), [board, groups]);
-  return { view, board, groups, figures, error, pending, fetching, refetch };
+  const figures = useMemo(() => (board && !board.counts && groups ? figuresOf(board, groups) : undefined), [board, groups]);
+  return { view, board, groups, figures, error, pending, fetching, refetch, onSearch: passing ? () => stay(pageLabel) : undefined };
+}
+
+/** «На смену» of every page of the directory: a few people each, in one request, and most often what is opened next. */
+export function useShiftsAhead(pages: FanPulsePages["pages"], queue: Collection = "shift") {
+  const small = pages.filter(({ counts }) => counts?.shift && counts.shift <= WB_NEED_KEYS_MAX);
+  const total = small.reduce((n, page) => n + (page.counts?.shift ?? 0), 0);
+  const labels = queue === "shift" && total <= WB_NEED_KEYS_MAX ? JSON.stringify(small.map((page) => page.pageLabel)) : "[]";
+  useEffect(() => {
+    for (const pageLabel of JSON.parse(labels) as string[]) askAhead(first, { pageLabel, queue: "shift" });
+  }, [labels]);
 }

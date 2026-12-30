@@ -14,10 +14,10 @@ export function pulsePageOf({ label, username, platform, model, avatar }: WbPage
 }
 
 /** The page by its label and its «Пульс»; null — there is none, or it is not this reader's. */
-export function pulseBoardOf(rows: WbRowSource, pageLabel: string): { page: WireRow<"page">; board: WbPulsePageDoc } | null {
+export function pulseBoardOf(rows: WbRowSource, pageLabel: string): { page: WireRow<"page">; board: WbPulsePageDoc; revision: number } | null {
   const page = rows.of("page").find((row) => row.x.label === pageLabel);
   const board = page === undefined ? null : rows.one("pulsePage", page.i);
-  return page === undefined || board === null ? null : { page, board: board.x };
+  return page === undefined || board === null ? null : { page, board: board.x, revision: board.r };
 }
 
 /** The standing the answers open with; `everyone` — with the people of the list too. */
@@ -28,6 +28,25 @@ export const pulseEveryoneOf = ({ fans, chats, visibleChats }: WbPulseStanding) 
 
 const compare = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
+/** A fan as the lists have them at `at`: what the clock and their presence add to the row. */
+function fanOf({ x: { score, last: _, reading: _reading, contact, otherContact, ...fan } }: WireRow<"pulse">, rank: number | null, seen: Readonly<Record<string, string>>, at: number): WbPulseFan {
+  const seenAt = seen[fan.member] ?? null;
+  const access = pulseAccessAt(fan.access, seenAt, at);
+  return {
+    ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
+    rank, seenAt, access, priority: pulsePriority({ score, ...fan, contact, otherContact, access }, seenAt, at),
+  };
+}
+
+/** The few the page's figures name, by their keys: the same fans in the same places as in the whole list. */
+export function pulseNamedOf(rows: WbRowSource, page: WireRow<"page">, named: readonly [member: number, rank: number][], at: number): WbPulseFan[] {
+  if (named.length === 0) return [];
+  const seen = rows.one("presence", page.i)?.x ?? {};
+  const ranks = new Map(named);
+  return rows.of("pulse", { keys: named.map(([member]) => `${page.i}:${member}`) }).map((row) => fanOf(row, ranks.get(row.x.member) ?? null, seen, at))
+    .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0));
+}
+
 /** The page's fans as the list has them at `at`: the active ones by what they spent, then the legacy ones. */
 export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbPulsePageDoc, at: number): WbPulseFan[] {
   const seen = rows.one("presence", page.i)?.x ?? {};
@@ -36,14 +55,9 @@ export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbP
   const placed = (legacy: boolean, skipped: readonly number[]) => {
     const taken = new Set(skipped);
     let place = 0;
-    return fans.filter((row) => (row.x.account === "legacy") === legacy).map(({ x: { score, last: _, reading: _reading, contact, otherContact, ...fan } }): WbPulseFan => {
+    return fans.filter((row) => (row.x.account === "legacy") === legacy).map((row) => {
       do place += 1; while (taken.has(place));
-      const seenAt = seen[fan.member] ?? null;
-      const access = pulseAccessAt(fan.access, seenAt, at);
-      return {
-        ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
-        rank: legacy ? null : place, seenAt, access, priority: pulsePriority({ score, ...fan, contact, otherContact, access }, seenAt, at),
-      };
+      return fanOf(row, legacy ? null : place, seen, at);
     });
   };
   return [...placed(false, board.skipped.active), ...placed(true, board.skipped.legacy)];

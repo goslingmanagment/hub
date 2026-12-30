@@ -1,7 +1,7 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, wbNeedText,
-  type WbKindName, type WbNeed, type WbRowsState, type WbSnapshotRest, type WbViewer,
+  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
+  type WbKindName, type WbNeed, type WbRowsState, type WbSnapshotRest, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -189,12 +189,30 @@ function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
 const handedOver = (viewer: WbViewer, now: Date): WbNeed[] =>
   (viewer.assignedPages === null ? [] : [{ kind: "custom", pages: [...viewer.assignedPages] }, ...byDays([since(now, 2)], ["reportCard"])]);
 
+/** The linked short queue, or «На смену» of each page in the directory. All keys come from this reader's own figures. */
+function pulseQueues(rows: readonly WireRow[], search: URLSearchParams): WbNeed[] {
+  if (search.has("source") || search.has("mode") || search.has("pulseModel")) return [];
+  const label = search.get("pulsePage");
+  const queue = WB_PULSE_NAMED.find((name) => name === (search.get("queue") ?? "shift"));
+  if (!queue || (label === null && queue !== "shift")) return [];
+  const page = rows.find((row) => row.k === "page" && (row as WireRow<"page">).x.label === label);
+  const lists = rows.flatMap((row) => {
+    const people = row.k === "pulsePage" && (label === null || row.i === page?.i) ? (row as WireRow<"pulsePage">).x.named?.[queue] : undefined;
+    return !people?.length ? [] : [{ page: row.i, keys: people.map(([member]) => `${row.i}:${member}`) }];
+  });
+  const keys = lists.flatMap((one) => one.keys);
+  if (!keys.length || keys.length > WB_NEED_KEYS_MAX) return [];
+  return [{ kind: "presence", keys: lists.map((one) => one.page) }, { kind: "pulse", keys }];
+}
+
 interface Screen {
   at: RegExp;
   /** What its first screen is made of. */
   needs: (shown: Shown) => WbNeed[];
   /** What it needs a moment later: it stands below the window, or comes into its place and moves nothing. */
   rest?: (shown: Shown) => WbNeed[];
+  /** And what of that only the rows of the first screen can name. */
+  named?: (rows: readonly WireRow[], search: URLSearchParams) => WbNeed[];
   limits?: WbLimits;
 }
 
@@ -226,7 +244,7 @@ const SCREENS: readonly Screen[] = [
     ],
   },
   { at: /^\/waiting$/, needs: ({ viewer }) => [...WAITING, ...all("question", "heldSend", "moneyTask"), ...(viewer.owner ? [{ kind: "ledgerQuestion" as const, keys: ["open"] }] : [])] },
-  { at: /^\/reactivation$/, needs: () => all("pulsePage", "source") },
+  { at: /^\/reactivation$/, needs: () => all("pulsePage", "source"), named: pulseQueues },
   {
     at: /^\/customs(?:\/([^/]+))?$/,
     needs: ({ match, search }) => {
@@ -281,10 +299,11 @@ export function readSnapshotRows(
       const read = await readPortion(tx, reader, moment, { needs: needs.first, after: null }, { ...(screenOf(address.path)?.limits ?? LIMITS), until: until.first });
       const { rows, sets } = wholeOf(read);
       const first = wbRowsState(moment, reader, build, now, { rows, sets, absent: read.absent });
-      if (read.rest !== null || needs.rest.length === 0) return ready({ first, rest: null });
+      const behind = [...screenOf(address.path)?.named?.(rows, address.search) ?? [], ...needs.rest];
+      if (read.rest !== null || behind.length === 0) return ready({ first, rest: null });
       const portion = emptyPortion();
-      ready({ first: { ...first, rest: needs.rest }, rest: { over, soFar: () => wholeOf(portion) } });
-      await readPortion(tx, reader, moment, { needs: needs.rest, after: null }, { ...WEEKS, until: until.rest }, { before: rows, portion });
+      ready({ first: { ...first, rest: behind }, rest: { over, soFar: () => wholeOf(portion) } });
+      await readPortion(tx, reader, moment, { needs: behind, after: null }, { ...WEEKS, until: until.rest }, { before: rows, portion });
     });
     // Heard here whoever else listens: the page may be gone by the time it fails.
     over.catch(failed);

@@ -1,5 +1,5 @@
 import { hashKey, replaceEqualDeep } from "@tanstack/react-query";
-import { wbBuild, wbNeedText, type WbBuilder, type WbKindName, type WbNeed, type WbRowSet, type WbViewer } from "@agency_hub_core/shared";
+import { wbBuild, wbNeedText, type WbBuilder, type WbCursor, type WbKindName, type WbNeed, type WbRowSet, type WbViewer } from "@agency_hub_core/shared";
 import type { RowLoader } from "./load.js";
 import type { RowStore } from "./store.js";
 
@@ -39,6 +39,8 @@ interface Entry {
   /** What it was made of, asked or not here: `version` of each at that moment. */
   versions: ReadonlyMap<WbKindName, number>;
   reads: readonly WbNeed[];
+  /** An incomplete set was inspected against this cursor. The same row can arrive on the stream unchanged. */
+  cursor: WbCursor | null;
   era: number;
   tick: number;
   /** Of an answer that lacks something: what the loader knew then. */
@@ -89,7 +91,7 @@ export class RowAnswers {
       watch: (listener) => {
         const question = ask();
         question.watchers += 1;
-        const stop = this.store.watch({ kinds: () => kindsOf(question), wake: listener });
+        const stop = this.store.watch({ kinds: () => kindsOf(question), followsCursor: () => question.entry?.cursor != null, wake: listener });
         if (question.watchers === 1) this.onOpen();
         return () => {
           question.watchers -= 1;
@@ -166,19 +168,24 @@ export class RowAnswers {
     if (store.base === null) return this.without(loader.nothing);
     if (entry?.built.state === "here" && entry.era === store.era && [...entry.versions.keys()].some((kind) => (this.held.get(kind) ?? 0) > 0)) return entry.built;
     if (entry !== null && entry.era === store.era && entry.tick === clock.tick
+      && (entry.cursor === null || entry.cursor === store.base.cursor)
       && (entry.loads === null || entry.loads === loader.version)
       && [...entry.versions].every(([kind, version]) => store.version(kind) === version)) return entry.built;
 
     const reads: WbNeed[] = [];
+    const cursor = store.base.cursor;
+    let inspected = false;
     const made = make(question.builder, {
-      read: (kind, where) => {
+      read: (kind, where, inspect) => {
         reads.push({ kind, ...where });
-        return store.source.read(kind, where);
+        if (inspect) inspected = true;
+        return store.source.read(kind, where, inspect);
       },
-    }, question.query, store.base.viewer, clock.now());
+    }, question.query, store.base.viewer, clock.now(), cursor);
     question.entry = {
       built: same(entry?.built, made === null ? ABSENT : made.ok ? builtOf(made.value) : this.lacking(made.needs)),
       versions: new Map(reads.map(({ kind }) => [kind, store.version(kind)])),
+      cursor: inspected ? cursor : null,
       reads, era: store.era, tick: clock.tick, loads: made?.ok === false ? loader.version : null,
     };
     return question.entry.built;

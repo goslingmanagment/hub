@@ -67,7 +67,7 @@ export class RowsTab {
 
   constructor(private readonly host: RowsHost) {
     this.clock = { now: () => new Date(Date.now() + this.ahead), tick: 0 };
-    this.loader = new RowLoader({ ask: this.ask, store: this.store, onOther: () => void this.renew() });
+    this.loader = new RowLoader({ ask: this.ask, store: this.store, onOther: () => void this.renew(), onLoss: () => this.host.kept?.erase() });
     this.answers = new RowAnswers(this.store, this.loader, this.clock, () => this.status.tell());
     this.ready = new Promise((resolve) => { this.setReady = resolve; });
   }
@@ -102,6 +102,7 @@ export class RowsTab {
       },
       // Hub's client is on its way to the sign-in.
       onSignedOut: () => this.signedOut(),
+      onRefused: () => this.forget(),
     };
     this.feed = typeof port === "function" ? port(options) : startFeed({ port, page, ...options });
     this.stops.push(page.onReturn(() => {
@@ -172,9 +173,11 @@ export class RowsTab {
         this.store.drop();
         this.signedOut();
         return this.host.onSignedOut();
-      case "resync":
-        if (event.why === "rights" || event.why === "epoch") this.host.kept?.erase();
-        return void this.renew();
+      case "resync": {
+        const checkRights = event.why === "rights" || event.why === "epoch";
+        if (checkRights) this.host.kept?.erase();
+        return void this.renew(checkRights);
+      }
       case "upgrade":
         return event.compatible ? undefined : this.outdate(event.build);
       case "bye":
@@ -189,19 +192,22 @@ export class RowsTab {
   // ─────────────────────────────────────────────────────────── What is loaded beside it
 
   private readonly ask: AskRows = async (query) => {
+    const { era } = this.store;
     try {
       const answer = await this.host.ask(query);
       if (this.stopped) throw new Error("Workboard's rows are not read any more");
       this.schema ??= answer.schema;
       if (answer.schema !== this.schema) {
+        this.loader.dropIfLost(answer, era);
         this.outdate(answer.build);
         throw new Error("Workboard's rows are of another build");
       }
-      this.hear(answer);
+      if (this.store.era === era) this.hear(answer);
       return answer;
     } catch (error) {
       const status = statusOf(error);
       if (status === 401) this.signedOut();
+      if (status === 403 && !this.stopped && this.store.era === era && this.store.base) this.forget();
       // Of the rows as such, not of what is asked for: to a screen «404» says there is no such order.
       if (status !== null && status < 500) throw new Error("Hub gives no rows", { cause: error });
       throw error;
@@ -222,7 +228,7 @@ export class RowsTab {
     const { epoch, rights, build } = base;
     const brought = this.ask({ since, epoch, rights }).then(
       // Hub of another build may count other kinds among the ones no tab holds, and says nothing of them.
-      (answer) => (answer.changes == null || answer.build !== build ? null : { sets, rows: [...rows, ...answer.changes] }),
+      (answer) => (!this.loader.current(answer, era) || answer.changes == null || answer.build !== build || answer.cut !== base.cut ? null : { sets, rows: [...rows, ...answer.changes] }),
       () => null,
     );
     if (!await this.loader.expect(sets, brought)) return;
@@ -266,7 +272,7 @@ export class RowsTab {
    * person types there is not lost to a page or a colleague more. What they may no longer see goes with the first answer
    * (`RowLoader.anew`): a tab that was away is told only that its rights are others.
    */
-  private async renew(): Promise<void> {
+  private async renew(checkRights = false): Promise<void> {
     if (this.renewing || this.stopped) return;
     this.renewing = true;
     this.wholeSince = null;
@@ -275,7 +281,7 @@ export class RowsTab {
     this.feed?.restart();
     for (let attempt = 0; !this.stopped; attempt += 1) {
       try {
-        await this.loader.anew((rows, viewer) => this.answers.missing(rows, viewer));
+        await this.loader.anew((rows, viewer) => this.answers.missing(rows, viewer), checkRights);
         break;
       } catch {
         await this.pause(pauseOf(attempt));
@@ -300,10 +306,12 @@ export class RowsTab {
     this.wholeSince = null;
     this.host.kept?.erase();
     this.loader.stop();
-    this.ready = new Promise((resolve) => { this.setReady = resolve; });
+    // During a renewal the feed is already waiting on its promise. That same renewal retries the failed read.
+    if (!this.renewing) this.ready = new Promise((resolve) => { this.setReady = resolve; });
     this.feed?.restart();
     this.store.drop();
     this.host.onChanges("all");
+    if (this.renewing) return;
     // Once more when the rows are here: what changed before their cursor nobody has told the other reads.
     void this.fill().then(() => { if (!this.stopped) this.host.onChanges("all"); });
   }
@@ -311,6 +319,7 @@ export class RowsTab {
   private signedOut(): void {
     this.host.kept?.erase();
     this.stop();
+    if (this.store.base) this.store.drop();
   }
 
   private setWhole(): void {

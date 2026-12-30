@@ -13,12 +13,21 @@ export interface WbNeed extends WbWhere {
   kind: WbKindName;
 }
 
+/** A page fetched after rows by key. Only the last portion certifies what is absent as of the first one's cursor. */
+export interface WbPageRead {
+  kind: WbKindName;
+  through: number;
+  seen: ReadonlySet<string>;
+}
+
 /** What a builder reads. The rows come in no order: whoever shows a list sorts it. */
 export interface WbRowSource {
   of<K extends WbKindName>(kind: K, where?: WbWhere): readonly WireRow<K>[];
   one<K extends WbKindName>(kind: K, key: string): WireRow<K> | null;
   /** The part is here: nothing found in it means there is nothing, not that it is still to be loaded. */
   whole(kind: WbKindName, where: WbWhere): boolean;
+  /** Check a directory against rows already received. Incomplete rows can disprove a summary, never certify a total. */
+  resident<K extends WbKindName>(kind: K, where: WbWhere): { whole: boolean; through: number; rows: readonly WireRow<K>[] };
 }
 
 interface Kept {
@@ -27,6 +36,8 @@ interface Kept {
   gone: Map<string, number>;
   byDay: Map<string, Set<string>>;
   byPage: Map<number, Set<string>>;
+  /** An earlier read must not add a missing key after the complete page arrived. */
+  through?: Map<number, number>;
   byUser: Map<number, Set<string>>;
   /** Which parts of the kind are here whole. */
   whole: WbWhere[];
@@ -75,6 +86,7 @@ export class WbRowSet {
         if (known === undefined) continue;
         this.forget(kept, known);
       } else {
+        if (change.p !== undefined && change.r <= (kept.through?.get(change.p) ?? -1)) continue;
         if (known !== undefined && known.r === change.r) continue;
         if (known !== undefined) this.forget(kept, known);
         kept.gone.delete(change.i);
@@ -92,12 +104,25 @@ export class WbRowSet {
   }
 
   /** `rows` are everything there is of `needs` for this reader; with them may come the word of what is gone. */
-  load(needs: readonly WbNeed[], rows: readonly WireChange[]): Set<WbKindName> {
+  load(needs: readonly WbNeed[], rows: readonly WireChange[], list?: WbPageRead): Set<WbKindName> {
     const changed = this.apply(rows);
     for (const { kind, keys, ...where } of needs) {
       const kept = this.kept(kind);
       if (keys !== undefined) for (const key of keys) kept.asked.add(key);
-      else if (!covered(kept.whole, where)) kept.whole.push(where);
+      else {
+        if (list?.kind === kind && where.pages && !where.days && !where.users) {
+          const through = kept.through ??= new Map();
+          for (const page of where.pages) {
+            if ((through.get(page) ?? -1) >= list.through) continue;
+            for (const key of kept.byPage.get(page) ?? []) {
+              const row = kept.rows.get(key)!;
+              if (!list.seen.has(key) && row.r <= list.through) this.forget(kept, row);
+            }
+            through.set(page, list.through);
+          }
+        }
+        if (!covered(kept.whole, where)) kept.whole.push(where);
+      }
       if (!changed.has(kind)) kept.version += 1;
       changed.add(kind);
     }
@@ -156,14 +181,16 @@ export class WbRowSet {
   }
 
   /** The rows of the part; null — the part is not here whole. */
-  read<K extends WbKindName>(kind: K, where: WbWhere = {}): readonly WireRow<K>[] | null {
+  read<K extends WbKindName>(kind: K, where: WbWhere = {}, inspect?: "resident"): readonly WireRow<K>[] | null {
     const kept = this.kinds.get(kind);
     if (kept === undefined) return null;
     const { keys, ...part } = where;
-    if (keys === undefined) {
-      if (!covered(kept.whole, part)) return null;
-    } else if (keys.some((key) => !kept.rows.has(key) && !kept.asked.has(key) && !kept.gone.has(key)) && !covered(kept.whole, part)) {
-      return null;
+    if (!inspect) {
+      if (keys === undefined) {
+        if (!covered(kept.whole, part)) return null;
+      } else if (keys.some((key) => !kept.rows.has(key) && !kept.asked.has(key) && !kept.gone.has(key)) && !covered(kept.whole, part)) {
+        return null;
+      }
     }
     return this.candidates(kept, where).filter((row): row is WireRow<K> => matches(row, where));
   }

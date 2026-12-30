@@ -9,7 +9,13 @@ import type * as Wire from "../apps/runtime/src/workboard/wire.ts";
 // The two pieces of the page's rows over a stand-in table whose clock moves with every part read: what the second piece
 // brings, and that a database gone in the middle of it takes neither the page nor the process.
 
-const table = vi.hoisted(() => ({ bytes: {} as Record<string, number>, ms: 0, away: "", read: [] as string[] }));
+const table = vi.hoisted(() => ({
+  bytes: {} as Record<string, number>,
+  docs: {} as Record<string, Record<string, unknown>>,
+  ms: 0,
+  away: "",
+  read: [] as string[],
+}));
 vi.mock("../apps/runtime/src/workboard/moment.ts", async () => {
   const { WB_KINDS } = await import("../apps/runtime/src/workboard/registry.ts");
   const kinds = new Map(WB_KINDS.map(({ kind, schema }) => [kind, { schema, filledFrom: "2026-01-01" }]));
@@ -17,11 +23,13 @@ vi.mock("../apps/runtime/src/workboard/moment.ts", async () => {
 });
 vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
   ...(await original<typeof Wire>()),
-  wireOf: ({ kind, key }: { kind: string; key: string }) => ({ k: kind, i: key, r: 1, x: "x".repeat(table.bytes[kind] ?? 0) }),
+  wireOf: ({ kind, key }: { kind: string; key: string }) => ({
+    k: kind, i: key, r: 1, x: table.docs[kind]?.[key] ?? "x".repeat(table.bytes[kind] ?? 0),
+  }),
 }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...(await original<typeof Db>()),
-  readWbKeys: async (_: unknown, { kind }: WbNeed) => ["1", "2"].map((key) => ({ kind, key, audience: { all: true } })),
+  readWbKeys: async (_: unknown, { kind, keys }: WbNeed) => (keys ?? Object.keys(table.docs[kind] ?? { 1: 1, 2: 1 })).map((key) => ({ kind, key, audience: { all: true } })),
   readWbRows: async (_: unknown, [{ kind, keys }]: [Required<WbNeed>]) => {
     table.read.push(kind);
     vi.setSystemTime(Date.now() + table.ms);
@@ -29,6 +37,7 @@ vi.mock("@agency_hub_core/db", async (original) => ({
     return keys.map((key) => ({ kind, key }));
   },
 }));
+const { readRowsAnswer } = await import("../apps/runtime/src/workboard/portions.ts");
 const { readSnapshotRows } = await import("../apps/runtime/src/workboard/snapshot.ts");
 
 const viewer: WbViewer = {
@@ -47,7 +56,7 @@ const unheard: unknown[] = [];
 const hear = (reason: unknown) => { unheard.push(reason); };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T09:00:00Z") });
-  Object.assign(table, { bytes: {}, ms: 0, away: "", read: [] });
+  Object.assign(table, { bytes: {}, docs: {}, ms: 0, away: "", read: [] });
   unheard.length = 0;
   process.on("unhandledRejection", hear);
 });
@@ -92,5 +101,43 @@ describe("the rows of a page in two pieces", () => {
     expect(texts(rest!.soFar().sets)).toEqual(MENU.slice(0, 2));
     expect(unheard).toEqual([]);
     await expect(rest!.over).rejects.toThrow("terminating");
+  });
+
+  it("only preloads complete small shifts for the directory or the selected page, and caps the total", async () => {
+    const index = (n: number) => ({ named: { shift: Array.from({ length: n }, (_, j) => [11 + j, 1 + j]), risk: [[22, 3]], answer: [[33, 5]] } });
+    table.docs = {
+      page: { 7: { label: "first" }, 8: { label: "second" } },
+      pulsePage: { 7: index(2), 8: index(1) },
+    };
+    const restOf = async (search: string) => {
+      const url = workboardAddressOf("/workboard/reactivation" + search)!;
+      const { first, rest } = await readSnapshotRows(app, { viewer, only: null }, url, "b", new Date(), { first: Date.now() + 250, rest: Date.now() + 800 });
+      await rest!.over;
+      expect(texts(rest!.soFar().sets)).toEqual(texts(first.rest));
+      return texts(first.rest?.filter((part) => part.kind === "pulse" || part.kind === "presence"));
+    };
+    expect(await restOf("")).toEqual(["presence;keys=7,8", "pulse;keys=7:11,7:12,8:11"]);
+    expect(await restOf("?pulsePage=second")).toEqual(["presence;keys=8", "pulse;keys=8:11"]);
+    expect(await restOf("?pulsePage=second&queue=answer")).toEqual(["presence;keys=8", "pulse;keys=8:33"]);
+    expect(await restOf("?pulsePage=first&queue=risk")).toEqual(["presence;keys=7", "pulse;keys=7:22"]);
+    expect(await restOf("?queue=risk")).toEqual([]);
+    expect(await restOf("?pulsePage=absent")).toEqual([]);
+    expect(await restOf("?pulsePage=first&queue=all")).toEqual([]);
+    expect(await restOf("?mode=compare")).toEqual([]);
+    table.docs.pulsePage![8] = index(60);
+    expect(await restOf("")).toEqual([]);
+  });
+
+  it("enlarges explicit page reads only, never mixed continuations or a narrow reader", async () => {
+    table.bytes = { pulse: 800_000, custom: 800_000 };
+    const ask = (query: Parameters<typeof readRowsAnswer>[2], only: WbNeed[] | null = null) =>
+      readRowsAnswer(app, { viewer, only }, query, "b", new Date());
+    const page = await ask({ need: ["pulse;pages=7"] });
+    expect([page.rows.length, page.more]).toEqual([2, null]);
+    expect((await ask({ need: ["pulse;keys=7:1,7:2"] })).more).not.toBeNull();
+    expect((await ask({ need: ["pulse;pages=7"] }, [{ kind: "pulse", pages: [7] }])).more).not.toBeNull();
+    const mixed = await ask({ need: ["custom;keys=9", "pulse;pages=7"] });
+    expect(mixed.rows).toHaveLength(1);
+    expect((await ask({ more: mixed.more! })).more).not.toBeNull();
   });
 });

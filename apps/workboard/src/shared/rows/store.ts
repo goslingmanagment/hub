@@ -1,5 +1,5 @@
 import {
-  unpackViewer, WB_ASKED_KINDS, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbRowsState, type WbViewer, type WireChange, type WireRow,
+  unpackViewer, WB_ASKED_KINDS, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbPageRead, type WbRowsState, type WbViewer, type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
 /**
@@ -15,6 +15,7 @@ export const ROWS_MAX = 60_000;
 export interface RowWatcher {
   /** What it is made of. Asked at every change: an answer of other rows is made of other kinds. */
   kinds(): ReadonlySet<WbKindName>;
+  followsCursor?(): boolean;
   wake(): void;
 }
 
@@ -31,7 +32,8 @@ export interface RowsCopy extends ReturnType<WbRowSet["copy"]> {
   base: RowsBase;
 }
 
-const NOT_KEPT: ReadonlySet<WbKindName> = new Set(WB_ASKED_KINDS);
+// The menu brings the directory on each opening. A cached copy stripped of fan keys could win at equal revision.
+const NOT_KEPT: ReadonlySet<WbKindName> = new Set([...WB_ASKED_KINDS, "pulsePage"]);
 
 export class RowStore {
   private rows = new WbRowSet();
@@ -71,13 +73,13 @@ export class RowStore {
   apply(frame: { prev: WbCursor; cursor: WbCursor; changes: readonly WireChange[] }): "ok" | "gap" {
     if (this.at === null || frame.prev !== this.at.cursor) return "gap";
     this.at = { ...this.at, cursor: frame.cursor };
-    this.wake(this.rows.apply(frame.changes));
+    this.wake(this.rows.apply(frame.changes), frame.prev !== frame.cursor);
     return "ok";
   }
 
   /** Parts loaded on the side: `rows` are everything there is of `parts`. The stream's place stays where it was. */
-  add(parts: readonly WbNeed[], rows: readonly WireChange[]): void {
-    const changed = this.rows.load(parts, rows);
+  add(parts: readonly WbNeed[], rows: readonly WireChange[], list?: WbPageRead): void {
+    const changed = this.rows.load(parts, rows, list);
     this.wake(new Set([...changed, ...this.rows.trim(this.max, this.inUseFrom)]));
   }
 
@@ -115,7 +117,8 @@ export class RowStore {
 
   /** Null — nothing is here yet, or what is here is not what Hub said. */
   copy(): RowsCopy | null {
-    return this.at === null || this.hidden > 0 ? null : { base: this.at, ...this.rows.copy(NOT_KEPT) };
+    if (this.at === null || this.hidden > 0) return null;
+    return { base: this.at, ...this.rows.copy(NOT_KEPT) };
   }
 
   watch(watcher: RowWatcher): () => void {
@@ -133,10 +136,10 @@ export class RowStore {
     this.wakeAll();
   }
 
-  private wake(changed: ReadonlySet<WbKindName>): void {
-    if (changed.size === 0) return;
+  private wake(changed: ReadonlySet<WbKindName>, advanced = false): void {
+    if (!advanced && changed.size === 0) return;
     for (const watcher of [...this.watchers]) {
-      if ([...watcher.kinds()].some((kind) => changed.has(kind))) watcher.wake();
+      if ((advanced && watcher.followsCursor?.()) || (changed.size && [...watcher.kinds()].some((kind) => changed.has(kind)))) watcher.wake();
     }
   }
 }

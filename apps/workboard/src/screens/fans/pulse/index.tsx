@@ -15,14 +15,17 @@ import {
   X,
 } from "lucide-react";
 import { FileSearch, MessageCircleReply, ListChecks } from "@agency_hub_core/ui/icons";
-import type { FanPulsePages } from "@agency_hub_core/contracts";
+import type { FanPulseCounts, FanPulsePages } from "@agency_hub_core/contracts";
 import { pulseNeedsReview } from "@agency_hub_core/shared";
 import { carryParams } from "@/shared/links";
-import { part } from "@/shared/part";
+import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { usePulsePages, useSourceLinks } from "@/shared/reactivation";
 import { useMe } from "@/shared/useMe";
+import { useAnswer } from "@/shared/rows/useBuilt";
+import { contactDesk } from "./contact/data.js";
 import { PageSelector, PageIdentity, Coverage, useOverview } from "./Selector.js";
+import { directoryFigures } from "./figures.js";
 import { historiesKey, usePulseDesk } from "./pageData.js";
 import { useBookmarks, useMask } from "./bookmarks.js";
 import { PulseStudy } from "./PulseStudy.js";
@@ -87,27 +90,37 @@ function Modes({ sources, hasSources = true }: { sources: boolean; hasSources?: 
 }
 
 export function PulseScreen() {
-  const { user, canReactivate } = useMe();
+  const { user, canReactivate, query: { refetch: refreshMe } } = useMe();
   const [params, setParams] = useSearchParams();
   const pages = usePulsePages(canReactivate);
   const links = useSourceLinks(canReactivate);
   const privacy = useMask();
   const overview = useOverview();
   const directory = pages.data?.pages ?? [];
+  const changed = !!pages.data && (pages.data.userId !== user?.id || pages.data.role !== user.role);
+  useEffect(() => { if (changed) void refreshMe(); }, [changed, refreshMe]);
   const hasSources = !!links.data?.sources.length;
   const requested = params.has("pulsePage") || params.has("pulseModel");
   const source = params.has("source") || params.get("mode") === "sources" ||
     (!requested && pages.data !== undefined && !directory.length && hasSources);
+  // Start the reader's actual data request alongside the lazy code for the two contact modes.
+  const contact = params.get("mode") === "contact" || params.get("mode") === "compare";
+  const label = params.get("pulsePage");
+  const open = canReactivate && user && !changed && !source && contact && directory.length && (label === null || directory.some((p) => p.pageLabel === label));
+  const conversations = useAnswer(contactDesk, open ? { labels: label ? [label] : directory.map((p) => p.pageLabel) } : null);
+  if (changed) return <div className="fp-blank" role="status" aria-busy>Проверяем доступ…</div>;
   if (!canReactivate || !user) return <Sources />;
   if (source) return <Sources modes={directory.length ? <Modes sources /> : undefined} privacy={privacy} />;
-  const page = directory.find((p) => p.pageLabel === params.get("pulsePage"));
+  const page = directory.find((p) => p.pageLabel === label);
   const refresh = () => {
     void pages.refetch();
     void links.refetch();
   };
-  if ((params.get("mode") === "contact" || params.get("mode") === "compare") && directory.length && (page || !params.has("pulsePage"))) {
-    return <ContactScreen key={user.id} pages={directory} user={user.id} mask={privacy.mask} refresh={refresh}
-      controls={<><Modes sources={false} hasSources={hasSources} /><MaskControl {...privacy} /></>} />;
+  if (open) {
+    return <PartPlace fallback={<div className="fp-blank" role="status" aria-busy>Сверяем переписку и данные команды…</div>}>
+      <ContactScreen key={user.id} data={conversations} pages={directory} user={user.id} mask={privacy.mask} refresh={refresh}
+        controls={<><Modes sources={false} hasSources={hasSources} /><MaskControl {...privacy} /></>} />
+    </PartPlace>;
   }
   if (!params.has("pulsePage") && directory.length) {
     return (
@@ -132,7 +145,7 @@ export function PulseScreen() {
       <>
         <ScreenHeader title="Реактивация" tabs={<Modes sources={false} hasSources={hasSources} />} />
         <div className="wb-content">
-          <div className="fp-blank" role="status">
+          <div className="fp-blank" role="status" aria-busy={pages.isPending}>
             {pages.isPending
               ? "Проверяем доступ…"
               : pages.isError
@@ -193,13 +206,14 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const desk = usePulseDesk(pageLabel, queue);
+  const desk = usePulseDesk(pageLabel, user, queue, params.has("member"));
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
   }, [page.account, pageLabel]);
   const denied = accessLost(desk.error);
-  const { view, board: data, groups, figures } = desk;
+  const { view, board: data, groups } = desk;
+  const figures = desk.figures ?? directoryFigures(page);
   useEffect(() => {
     if (data) lastPages.set(user, pageLabel);
   }, [user, pageLabel, data]);
@@ -216,7 +230,7 @@ function Page({
         </div>
         <div className="fp-page">
           <Modes sources={false} hasSources={hasSources} />
-          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} user={user} mask={mask} />}
+          {data && figures && <PulseStudy key={pageLabel} calibration={data.calibration} figures={figures} page={pageLabel} pending={desk.pending} mask={mask} />}
           <MaskControl mask={mask} toggle={toggle} />
           <button
             title="Обновить"
@@ -230,26 +244,23 @@ function Page({
       </header>
       <div className="fp-desk">
         {data && groups ? (
-          <Board key={pageLabel} params={params} view={view} board={data} unmarked={groups} mask={mask} user={user} />
+          <Board key={pageLabel} params={params} view={view} board={data} unmarked={groups} mask={mask} user={user}
+            onSearch={desk.onSearch} retry={desk.error ? refresh : undefined} />
         ) : (
-          <div className="fp-blank" role="status">
-            {desk.pending ? (
-              <>
-                <Radio size={24} />
-                Сверяем диалоги и покупки…
-              </>
-            ) : (
-              <>
-                {denied ? "Доступ к странице изменился" : "Не удалось обновить данные"}
-                <button onClick={refresh}>Повторить</button>
-              </>
-            )}
+          <div className="fp-blank" role="status" aria-busy={desk.pending}>
+            {denied ? <>Доступ к странице изменился<button onClick={refresh}>Повторить</button></>
+              : <OnTheWay retry={desk.pending ? undefined : refresh} />}
           </div>
         )}
       </div>
     </div>
   );
 }
+
+/** The page's people are not here yet; `retry` — they did not come. */
+const OnTheWay = ({ retry }: { retry: (() => void) | undefined }) => retry
+  ? <>Не удалось обновить данные<button onClick={retry}>Повторить</button></>
+  : <><Radio size={24} />Сверяем диалоги и покупки…</>;
 
 const tileIcon = {
   shift: ListChecks,
@@ -275,8 +286,11 @@ const requestedQueue = (params: URLSearchParams) => options.find((opt) => params
 const defaultSort = (view: Collection): Sort =>
   view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" || view === "pause" ? "due" : "priority";
 
-function Board({ params, view, board, unmarked, mask, user }: {
+function Board({ params, view, board, unmarked, mask, user, retry, onSearch }: {
   params: URLSearchParams; view: Collection; board: PulseBoard; unmarked: Collections; mask: boolean; user: number;
+  /** The whole list did not come. */
+  retry: (() => void) | undefined;
+  onSearch: (() => void) | undefined;
 }) {
   const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
@@ -288,7 +302,17 @@ function Board({ params, view, board, unmarked, mask, user }: {
   const groups = useMemo(() => marked(unmarked, marks), [unmarked, marks]);
   // The marks of this tab are the browser's own.
   const done = useMemo(() => unmarked.shift.rows.reduce((n, r) => marks.get(markKey(r)) === "seen" ? n + 1 : n, 0), [unmarked, marks]);
-  const size = (name: Collection) => groups[name].rows.length;
+  // Before the whole list (`usePulseDesk`): how many are in each queue, but for the marks of this tab, and whether this one's people are here.
+  const told: Partial<Record<Collection, number>> | undefined = board.counts satisfies FanPulseCounts | undefined;
+  const here = !told || board.queue === view;
+  const size = (name: Collection) => {
+    if (told?.[name] === undefined || (here && name === view)) return groups[name].rows.length;
+    // A fan marked in another queue may belong to the shift too. Every marked row is present in this short answer.
+    const markedHere = name === "shift" ? unmarked.shift.rows.length - groups.shift.rows.length : 0;
+    return Math.max(0, told[name] - markedHere);
+  };
+  // These two can change just by the clock, between a directory update and the complete read.
+  const count = (name: Collection) => told && (name === "tips" || name === "upcoming") ? "≈" + size(name) : size(name);
   const [order, setOrder] = useState<{ view: Collection; sort: Sort; reverse?: boolean }>();
   const sort = order?.view === view ? order.sort : defaultSort(view);
   const reverse = order?.view === view && !!order.reverse;
@@ -338,6 +362,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
   // Only an explicit member opens the reader. The last row is a return point, never a request for its history.
   const index = asked ? rows.findIndex((r) => String(r.member) === asked) : rows.findIndex((r) => r.member === lastRead);
   const row = asked ? rows[index] : undefined;
+  const waiting = !!told && (!here || (!!key && !rows.length) || (!!asked && !row));
   const missing = asked && !row ? board.rows.find((r) => String(r.member) === asked) : undefined;
   const movedTo = view === "shift" && missing && visible(missing)
     ? missing.lane === "answer" ? "answer" : pulseNeedsReview(missing) ? "check" : undefined
@@ -444,7 +469,7 @@ function Board({ params, view, board, unmarked, mask, user }: {
             </option>
             {extra.filter((v) => v !== "reconnect" || view === v || size(v) !== remaining).map((v) => (
               <option key={v} value={v}>
-                {groups[v].label} · {size(v)}
+                {groups[v].label} · {count(v)}
               </option>
             ))}
           </select>
@@ -454,16 +479,16 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {(["access", "planned", "upcoming", "later", "whaleRisk", "afterGoal", "whales", "written", "mine", "reviewed", "cohort", "seen", "channel"] as const)
           .filter((name) => size(name) || name === view || name === "whaleRisk")
           .map((name) => <button key={name} onClick={() => select(name)} aria-pressed={view === name}>
-            {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{size(name)}</b>
+            {name === "written" ? "Я писал лично" : name === "reviewed" ? "Разбор" : groups[name].label} <b>{count(name)}</b>
           </button>)}
       </div>
       <section className="fp-queue">
         <div className="fp-top">
           <div className="fp-band">
             <h2>
-              {groups[view].label} <small aria-live="polite">{rows.length}</small>
+              {groups[view].label} <small aria-live="polite">{here ? rows.length : count(view)}</small>
             </h2>
-            {view === "shift" && shiftTotal > 0 && (
+            {here && view === "shift" && shiftTotal > 0 && (
               <div className="fp-progress">
                 Просмотрено{" "}
                 <b>
@@ -478,12 +503,13 @@ function Board({ params, view, board, unmarked, mask, user }: {
           {view === "other" && <p className="fp-access-note">{board.page.platform === "fansly"
             ? "Страница не видит профиль. Публичный поиск не подтверждает ни блокировку, ни удаление."
             : "OnlyFans не вернул профиль или сообщил о блокировке либо удалении."}</p>}
-          <div className="fp-tools">
+          <div className="fp-tools" inert={!here}>
             <label>
               <Search size={16} />
               <input
                 aria-label="Поиск по списку"
                 placeholder={mask ? "Имена скрыты" : "Фан, тема, # или ссылка"}
+                onFocus={onSearch}
                 title={mask ? undefined : "Поиск по фану, чаттеру, теме, месту в рейтинге или ссылке на чат"}
                 disabled={mask}
                 value={mask ? "" : query}
@@ -535,30 +561,34 @@ function Board({ params, view, board, unmarked, mask, user }: {
         {view === "afterGoal" && <div className="fp-frozen">
           В чате есть ссылка на сбор. С тех пор личных сообщений в истории нет. Сверьте срок проверки. На входящие отвечайте сразу.
         </div>}
-        {frozen && <div className="fp-frozen">
+        {frozen && here && <div className="fp-frozen">
           {view === "reviewed" ? "Исходы ручного разбора" : "Все киты на дату среза"} · {when(groups[view].rows[0]?.review?.checkpoint?.at ?? null)} МСК.
           В списке сохранены и те, кто уже вышел из риска.
         </div>}
-        {asked && !row && <div className="fp-moved" role="status">
+        {asked && !row && !told && <div className="fp-moved" role="status">
           {movedTo ? `Диалог теперь во вкладке «${groups[movedTo].label}».` : missing ? "Этот диалог теперь вне выборки." : "Диалог недоступен на этой странице."}
           {missing && <button onClick={() => select(movedTo ?? (visible(missing) ? "all" : missing.account === "legacy" ? "archive" : "other"), missing.member)}>
             Открыть {fanIdentity(missing, mask).label}</button>}
           <button onClick={() => update(view, undefined, true)}>К списку</button>
         </div>}
-        {elsewhere.length > 0 && <div className="fp-moved" role="status">
+        {elsewhere.length > 0 && !told && <div className="fp-moved" role="status">
           Совпадения вне выборки
           {elsewhere.map(({ name, count }) => <button key={name} onClick={() => select(name, undefined, true)}>
             {groups[name].label} · {count}</button>)}
         </div>}
         <AppliedFilters filters={filters} replace={refine} />
-        <Segments view={view} segments={segments} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />
+        {here && <Segments view={view} segments={segments} rows={pool} active={segment} onChange={(i) => refine(filters, i)} />}
         {hint && <div className="fp-frozen" role="status">{hint}</div>}
         <div ref={list} className="fp-list">
-          {rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
+          {here && rows.length > 0 && <Roster pageLabel={board.page.pageLabel}
             rows={rows} shownTo={shownTo} groupByPriority={view === "shift" || view === "answer" || view === "check"} asOf={board.asOf} frozen={frozen}
             mask={mask} marks={marks} picked={index} sort={sort} reverse={reverse} sortBy={sortBy}
             open={(r) => update(view, r.member, !!asked)} mark={mark} />}
-          {!rows.length && (
+          {told && !waiting && (!!key || retry) && <div className="fp-moved" role="status">
+            {retry ? <OnTheWay retry={retry} /> : "Проверяем совпадения вне выборки…"}
+          </div>}
+          {waiting && <div className="fp-blank" role="status" aria-busy={!retry}><OnTheWay retry={retry} /></div>}
+          {!rows.length && !waiting && (
             <div className="fp-blank">
               {elsewhere.length ? "В этой выборке совпадений нет" : narrowed ? "По этим условиям никого не нашли"
                 : view !== "shift" ? "В этой группе пока пусто" : done ? "Все диалоги смены просмотрены" : "Пока нет чатов, готовых к реактивации"}

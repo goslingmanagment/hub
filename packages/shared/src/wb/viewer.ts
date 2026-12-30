@@ -36,7 +36,7 @@ export function unpackViewer(wire: WbViewerWire): WbViewer {
 /**
  * What the reader no longer has; none — whatever they saw is still theirs, and only what is more is to come. `after` null —
  * Hub gives them no rows any more. Rather too much than too little: a page lost for its conversations alone is named whole.
- * What their own numbers stand beside (`teamPages`, `teamLogins`) and the pages of one model open nothing by themselves.
+ * What their own numbers stand beside (`teamPages`, `teamLogins`) open nothing by themselves.
  */
 export function wbLostBetween(before: WbViewer, after: WbViewer | null): WbRevoked[] {
   const every: WbRevoked[] = [{ kinds: Object.keys(WB_KIND_LANES) as WbKindName[] }];
@@ -47,6 +47,10 @@ export function wbLostBetween(before: WbViewer, after: WbViewer | null): WbRevok
     const lost = lostOf(before[field], after[field]);
     if (lost === null) return every;
     for (const page of lost) pages.add(page);
+  }
+  // Pulse rows of a retained page can still name a contact on one of its former siblings.
+  for (const [page, others] of before.relatedPages) {
+    if ([...others].some((other) => !after.relatedPages.get(page)?.has(other))) pages.add(page);
   }
   const bindings = lostOf(before.sourceBindings, after.sourceBindings);
   const users = new Set((["reportUsers", "ownLogins", "cardLogins"] as const).flatMap((field) => lostOf(before[field], after[field]) ?? []));

@@ -15,6 +15,11 @@ export function wbNeedText({ kind, keys, pages, users, days }: WbNeed): string {
   ].join(";");
 }
 
+/** Only a full page of the fan list may travel in large portions. */
+export function wbPulsePageRead({ kind, pages, keys, users, days }: WbNeed): boolean {
+  return kind === "pulse" && pages?.length === 1 && !keys && !users && !days;
+}
+
 /** Null — not a part of anything. */
 export function parseWbNeed(text: string): WbNeed | null {
   const [kind = "", ...conditions] = text.split(";");
@@ -65,13 +70,13 @@ export function wbNeedQueries(needs: readonly WbNeed[]): string[][] {
 }
 
 /** Keys of one text: even the longest of them, a person and a moment, leave room in the address for more. */
-const KEYS_MAX = 60;
+export const WB_NEED_KEYS_MAX = 60;
 
 function piecesOf(need: WbNeed): string[] {
   const { keys } = need;
-  if (keys === undefined || keys.length <= KEYS_MAX) return [wbNeedText(need)];
-  return Array.from({ length: Math.ceil(keys.length / KEYS_MAX) }, (_, piece) =>
-    wbNeedText({ ...need, keys: keys.slice(piece * KEYS_MAX, (piece + 1) * KEYS_MAX) }));
+  if (keys === undefined || keys.length <= WB_NEED_KEYS_MAX) return [wbNeedText(need)];
+  return Array.from({ length: Math.ceil(keys.length / WB_NEED_KEYS_MAX) }, (_, piece) =>
+    wbNeedText({ ...need, keys: keys.slice(piece * WB_NEED_KEYS_MAX, (piece + 1) * WB_NEED_KEYS_MAX) }));
 }
 
 /** `:` stands in most keys and needs no hiding; what separates the parts of the text does. */

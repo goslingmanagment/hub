@@ -12,6 +12,14 @@ export function useMask() {
 
 const bookKey = (user: number, page: string) => user + ":" + page;
 
+/** Whether this tab may have marked somebody of the page who is not among `rows`: how many are in a queue is not known without them. */
+export function marksBeside(user: number, page: string, rows: readonly Row[]): boolean {
+  const kept = bookmarks.get(bookKey(user, page));
+  if (!kept?.size) return false;
+  const here = new Set(rows.map(markKey));
+  return [...kept.keys()].some((version) => !here.has(version));
+}
+
 /** The marks still standing: a row whose version moved on lost its mark. */
 export function readBookmarks(user: number, page: string, rows: readonly Row[]): Map<string, Mark> {
   const kept = bookmarks.get(bookKey(user, page));

@@ -225,6 +225,42 @@ describe("the stream into the rows", () => {
     expect(hub.seen.changes).toEqual(["all", "all"]);
   });
 
+  it("does not save a fan index or declare a stripped directory complete on a later visit", () => {
+    const page = { k: "pulsePage", i: "10", p: 10, r: 1, x: { total: 3, named: { shift: [[2, 1]] } } } as unknown as WireRow;
+    const hub = start(stateOf({ sets: [{ kind: "pulsePage" }], rows: [page] }));
+    expect(hub.tab.store.copy()).toMatchObject({ rows: [], sets: [] });
+    expect(hub.tab.store.source.read("pulsePage")).toEqual([page]);
+  });
+
+  it("drops the old screen and discards a replacement when grants shrink between portions on return", async () => {
+    const hub = start(stateOf({ viewer: chatter(10, 11), sets: [days(TODAY)], rows: [{ ...sale("b", 7), p: 11 }] }));
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    await settle();
+    hub.rows[0]!.answer(answerOf({ viewer: chatter(10, 11), rows: [{ ...sale("b", 8), p: 11 }], more: "rest" }));
+    await settle();
+    const less = { viewer: chatter(10), rights: "r2", sets: [days(TODAY)] };
+    hub.rows[1]!.answer(answerOf(less));
+    await settle();
+    expect([today.sum, hub.tab.store.size]).toEqual([[7, "waiting"], 0]);
+    await settle(SECOND);
+    hub.rows[2]!.answer(answerOf(less));
+    await settle();
+    expect(today.sum).toEqual([7, "waiting", 0]);
+  });
+
+  it("does not leave the previous reader on screen when the new grant comes with an incompatible build", async () => {
+    const hub = start(stateOf({ viewer: chatter(10, 11), sets: [days(TODAY)], rows: [{ ...sale("b", 7), p: 11 }] }));
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    await settle();
+    hub.rows[0]!.answer(answerOf({ schema: 2, build: "b", viewer: chatter(10), rights: "r2" }));
+    await settle();
+    expect([today.sum, hub.tab.store.size, hub.seen.otherBuilds]).toEqual([[7, "waiting"], 0, ["b"]]);
+  });
+
   it("keeps the screen, and what is typed there, when the reader has a page more", async () => {
     const hub = start(stateOf({ viewer: chatter(10), sets: [days(TODAY)], rows: [sale("a", 5)] }));
     const today = screen(hub, total, { from: TODAY, to: TODAY });
@@ -266,10 +302,68 @@ describe("the stream into the rows", () => {
     hub.rows[0]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
     await settle();
     // It is asked for once: everything comes anew, and this with it.
-    expect([month.sum, hub.rows.slice(1).map(({ args }) => args)]).toEqual([["waiting"], [{ tier: "1" }]]);
+    expect(hub.tab.store.size).toBe(0);
+    expect([new Set(month.sum), hub.rows.slice(1).map(({ args }) => args)]).toEqual([new Set(["waiting"]), [{ tier: "1" }]]);
     hub.rows[1]!.answer(answerOf({ ...less, sets: [days("2026-12-01", TODAY)], rows: [sale("a", 5)] }));
     await settle();
     expect([month.sum.at(-1), hub.tab.store.base?.rights]).toEqual([5, "r2"]);
+  });
+
+  it("does not keep showing old grants through a failed check on return", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    await settle();
+    hub.rows[0]!.fail(new Error("offline"));
+    await settle();
+    expect([hub.tab.store.size, today.sum.at(-1)]).toEqual([0, "failed"]);
+    hub.tab.retry();
+    await settle();
+    hub.rows[1]!.answer(answerOf({ rights: "r2", sets: [days(TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect([today.sum.at(-1), hub.streams.at(-1)!.args.at.rights]).toEqual([5, "r2"]);
+  });
+
+  it("drops the rows on a refusal of the whole reader even before the stream catches up", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.tab.loader.want([{ kind: "pulse", pages: [10] }])();
+    await settle();
+    hub.rows[0]!.fail(refusal(403));
+    await settle();
+    expect([hub.tab.store.size, today.sum.at(-1), hub.rows[1]?.args]).toEqual([0, "waiting", { tier: "1" }]);
+  });
+
+  it.each(["stream", "poll"] as const)("forgets the rows if Hub refuses the reader on the %s, without signing them out", async (port) => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle(port === "poll" ? 8 * SECOND : 0);
+    if (port === "poll") hub.polls[0]!.fail(refusal(403));
+    else hub.streams[0]!.fail(refusal(403));
+    await settle();
+    expect([hub.tab.store.size, today.sum.at(-1), hub.seen.out]).toEqual([0, "waiting", 0]);
+    hub.rows.at(-1)!.answer(answerOf({ rights: "r2", sets: [days(TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect(today.sum.at(-1)).toEqual(5);
+  });
+
+  it("reconnects the waiting stream after a renewal is refused and then succeeds", async () => {
+    const hub = start();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle();
+    hub.say({ t: "resync", why: "rights" });
+    await settle();
+    hub.rows[0]!.fail(refusal(403));
+    await settle(SECOND);
+    expect(today.sum.at(-1)).toEqual("waiting");
+    hub.rows.at(-1)!.answer(answerOf({ rights: "r2", sets: [days(TODAY)], rows: [sale("a", 5)] }));
+    await settle();
+    expect(hub.streams.at(-1)!.args.at.rights).toEqual("r2");
+    hub.frame("c:1.w:1", "c:1.w:2", sale("a", 10, TODAY, 2));
+    await settle();
+    expect(today.sum.at(-1)).toEqual(10);
   });
 
   it("keeps nothing of a reader whom Hub gives no rows any more", async () => {
@@ -303,6 +397,104 @@ describe("the stream into the rows", () => {
 });
 
 describe("what is loaded beside the stream", () => {
+  it("reconsiders a resident row once the stream reaches it without having to replace that same row", async () => {
+    const fan = { k: "pulse", p: 10, i: "10:1", r: 3, x: {} } as WireRow<"pulse">;
+    const hub = start(stateOf({ rows: [fan] }));
+    const short = screen(hub, {
+      operation: "shortQueue",
+      build(rows) {
+        const { through, rows: people } = rows.resident("pulse", { pages: [10] });
+        return people.some((one) => one.r > through) ? null : { sum: people.length };
+      },
+    }, {});
+    await settle();
+    expect(short.sum).toEqual(["absent"]);
+    hub.frame("c:1.w:1", "c:3.w:1", fan);
+    expect(short.sum).toEqual(["absent", 1]);
+  });
+
+  it("a complete page supersedes earlier keys, including late arrivals, but not a newer frame or a previous portion", async () => {
+    const fan = (i: string, r: number) => ({ k: "pulse", p: 10, i, r, x: {} } as WireRow<"pulse">);
+    const hub = start(stateOf({ rows: [fan("10:1", 1), { ...fan("11:1", 1), p: 11 }] }));
+    const short = { kind: "pulse", keys: ["10:2"] } as const;
+    const page = { kind: "pulse", pages: [10] } as const;
+    hub.tab.loader.want([short, page])();
+    await settle();
+    const cursor = "c:5.w:1";
+    hub.rows[1]!.answer(answerOf({ cursor, rows: [fan("10:3", 1)], more: "last" }));
+    await settle();
+    hub.frame("c:1.w:1", "c:6.w:1", fan("10:4", 6));
+    hub.rows[2]!.answer(answerOf({ cursor, sets: [page], rows: [fan("10:5", 3)] }));
+    await settle();
+    hub.rows[0]!.answer(answerOf({ cursor: "c:2.w:1", sets: [short], rows: [fan("10:2", 2)] }));
+    await settle();
+    const people = () => hub.tab.store.source.read("pulse", page)?.map((row) => row.i).sort();
+    expect(people()).toEqual(["10:3", "10:4", "10:5"]);
+    expect(hub.tab.store.source.read("pulse", { keys: ["11:1"] })).toHaveLength(1);
+    hub.frame("c:6.w:1", "c:7.w:1", fan("10:2", 7));
+    expect(people()).toEqual(["10:2", "10:3", "10:4", "10:5"]);
+  });
+
+  it("keeps a compatible tab's rows through a change in the wire cut", async () => {
+    const hub = start();
+    const page = { kind: "pulse", pages: [10] } as const;
+    hub.tab.loader.want([page])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ build: "b", cut: "y", sets: [page] }));
+    await settle();
+    expect([hub.rows.length, hub.tab.store.source.read("pulse", page)]).toEqual([1, []]);
+  });
+
+  it("loses the old rows before stopping for an upgrade if new grants cannot be read", async () => {
+    const hub = start();
+    hub.tab.loader.want([{ kind: "pulse", pages: [10] }])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ build: "b", schema: 2, rights: "r2", viewer: {} as WbRowsAnswer["viewer"] }));
+    await settle();
+    expect([hub.tab.store.size, hub.seen.otherBuilds]).toEqual([0, ["b"]]);
+  });
+
+  it("lets a short queue finish before requesting another background portion", async () => {
+    const hub = start();
+    await settle(200);
+    const shift = { kind: "pulse", keys: ["10:4"] } as const;
+    hub.tab.loader.want([shift])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ more: "tier-next" }));
+    await settle();
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ tier: "1" }, { need: [wbNeedText(shift)] }]);
+    const page = { kind: "pulse", pages: [10] } as const;
+    hub.tab.loader.want([page])();
+    await settle();
+    hub.rows[1]!.answer(answerOf({ sets: [shift] }));
+    await settle();
+    expect(hub.rows).toHaveLength(3);
+    hub.rows[2]!.answer(answerOf({ sets: [page] }));
+    await settle();
+    expect(hub.rows[3]!.args).toEqual({ more: "tier-next" });
+    hub.rows[3]!.answer(answerOf({}));
+    await settle();
+  });
+
+  it("joins repeated opens and keeps the page walk independent of its companions even on revoke", async () => {
+    const hub = start();
+    const page = { kind: "pulse", pages: [10] } as const;
+    const companions = [{ kind: "custom", pages: [10] }, { kind: "presence", keys: ["10"] }] as const;
+    hub.tab.loader.want([page, ...companions])();
+    hub.tab.loader.want([page])();
+    await settle();
+    expect(hub.rows.map(({ args }) => args.need)).toEqual([companions.map(wbNeedText), [wbNeedText(page)]]);
+    hub.rows[1]!.answer(answerOf({ more: "next" }));
+    await settle();
+    expect(hub.rows[2]!.args).toEqual({ more: "next" });
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    hub.rows[0]!.answer(answerOf({ sets: [...companions] }));
+    hub.rows[2]!.answer(answerOf({ sets: [page] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+    expect(hub.tab.store.source.read("presence", companions[1])).toBeNull();
+  });
+
   it("shows no number until all of the period is here, and asks one question for everybody who waits", async () => {
     const hub = start();
     const week = { from: "2026-12-18", to: TODAY };
@@ -848,6 +1040,18 @@ describe("the rows of a visit before", () => {
     await write();
     // Of the visit that read them whole, however many went by.
     expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:7", readAt: NOW + 200 });
+  });
+
+  it("a change of grants reported by since takes the old page away before tier arrives", async () => {
+    const { visit, storage } = await visited();
+    const hub = visit();
+    const today = screen(hub, total, { from: TODAY, to: TODAY });
+    await settle(200);
+    hub.rows[0]!.answer(answerOf({ rights: "other", viewer: packViewer({ ...VIEWER, userId: 2 }), changes: null }));
+    await settle();
+    expect(today.sum.at(-1)).toBe("waiting");
+    expect(await storage.copy()).toBeNull();
+    expect(asked(hub).slice(1)).toEqual([{ tier: "1" }]);
   });
 
   it.each<[string, (question: Opened["rows"][number]) => void]>([

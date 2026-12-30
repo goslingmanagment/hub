@@ -1,6 +1,6 @@
 import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
 import {
-  packViewer, parseWbCursor, parseWbNeed, visible, wbNeedText, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
+  packViewer, parseWbCursor, parseWbNeed, visible, wbNeedText, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -23,6 +23,8 @@ export interface WbLimits {
 }
 
 const PORTION: WbLimits = { rows: 2_000, bytes: 1_000_000 };
+// The desk needs the last fan before it can draw. A whole page incl. readings was up to 3.15 MB in December.
+const PULSE: WbLimits = { ...PORTION, bytes: 4_000_000 };
 /** Whether the reader sees a row is known by its audience alone; the documents are read for the rows they see. */
 const LOOKED_AT_ONCE = 5_000;
 /** So many documents first; then, by what those weighed, as many as the portion still has room for. */
@@ -133,6 +135,7 @@ export function wbRowsState(moment: WbMoment, reader: WbReader, build: string, n
 
 /** What stands in `more`: the parts left, and where the walk began — the stream goes on from there. */
 interface More {
+  pulsePages?: true;
   needs: string[];
   after: string | null;
   epoch: string;
@@ -170,11 +173,14 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     const needs = more === null
       ? reader.only ?? [...(ask.tier === undefined ? [] : tierNeeds(reader.viewer, moment.kinds, now)), ...named]
       : named.filter((need) => allowed?.has(wbNeedText(need)) ?? true);
-    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after: more?.after ?? null });
+    // A continuation can be edited. Check its current contents too. Never promote the tail of a mixed or tier read.
+    const pulsePages = reader.only === null && ask.tier === undefined && (more === null || more.pulsePages === true)
+      && needs.length > 0 && needs.every(wbPulsePageRead);
+    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after: more?.after ?? null }, pulsePages ? PULSE : PORTION);
     return {
       ...wbRowsState(moment, reader, build, now, portion),
       cursor: started,
-      more: rest === null ? null : moreText({ needs: rest.needs.map(wbNeedText), after: rest.after, epoch: moment.epoch, cursor: started }),
+      more: rest === null ? null : moreText({ ...(pulsePages && { pulsePages }), needs: rest.needs.map(wbNeedText), after: rest.after, epoch: moment.epoch, cursor: started }),
     };
   });
 }
@@ -192,9 +198,9 @@ const moreText = (more: More) => Buffer.from(JSON.stringify(more)).toString("bas
 
 function moreOf(text: string): More {
   try {
-    const { needs, after, epoch, cursor } = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as More;
+    const { needs, after, epoch, cursor, pulsePages } = JSON.parse(Buffer.from(text, "base64url").toString("utf8")) as More;
     if (needs.every((need) => typeof need === "string") && (after === null || typeof after === "string") && typeof epoch === "string" && parseWbCursor(cursor) !== null) {
-      return { needs, after, epoch, cursor };
+      return { needs, after, epoch, cursor, ...(pulsePages === true && { pulsePages }) };
     }
   } catch {
     // Said below.

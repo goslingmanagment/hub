@@ -1,5 +1,5 @@
 import type { WbNeed, WbRowSet, WbRowSource, WbWhere } from "./rows.ts";
-import type { WbKindName, WbViewer } from "./types.ts";
+import { parseWbCursor, WB_KIND_LANES, type WbCursor, type WbKindName, type WbViewer } from "./types.ts";
 
 /**
  * An answer of a screen made of rows, the same on both sides: Hub makes an old GET of it, a tab draws from it with no
@@ -24,7 +24,7 @@ export type WbBuilt<Answer> =
  * away, so a builder names nothing beforehand and cannot forget to.
  */
 export function wbBuild<Query, Answer>(
-  builder: WbBuilder<Query, Answer>, set: Pick<WbRowSet, "read">, query: Query, viewer: WbViewer, now: Date,
+  builder: WbBuilder<Query, Answer>, set: Pick<WbRowSet, "read">, query: Query, viewer: WbViewer, now: Date, cursor?: WbCursor,
 ): WbBuilt<Answer> {
   const needs: WbNeed[] = [];
   const kinds = new Set<WbKindName>();
@@ -40,6 +40,13 @@ export function wbBuild<Query, Answer>(
     },
     one(kind, key) {
       return rows.of(kind, { keys: [key] })[0] ?? null;
+    },
+    resident(kind, where) {
+      kinds.add(kind);
+      const all = set.read(kind, where);
+      // Side reads can be ahead of the last frame applied to the directory.
+      const through = cursor ? parseWbCursor(cursor)?.[WB_KIND_LANES[kind]] ?? 0 : 0;
+      return { whole: all !== null, through, rows: all ?? set.read(kind, where, "resident") ?? [] };
     },
     whole(kind, where) {
       return read(kind, where) !== null;
