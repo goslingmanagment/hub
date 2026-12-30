@@ -725,7 +725,7 @@ describe("the connection", () => {
     await settle(9 * SECOND);
     expect(hub.tab.status.stands).toBe(false);
     await settle(SECOND);
-    expect(hub.tab.status.of(new Set())).toEqual({ state: "offline", asOf: NOW + 3 * SECOND });
+    expect(hub.tab.status.of(new Set())).toEqual({ state: "offline", asOf: NOW + 3 * SECOND, inSync: false });
     expect(freshWords(hub.tab.status.of(new Set()))).toBe(word("down", "09:00:23"));
     await settle(5 * SECOND);
     hub.beat();
@@ -795,6 +795,27 @@ describe("the connection", () => {
 });
 
 describe("what is said of the data's age", () => {
+  it("keeps the audit warning while the tab falls behind and catches up with the very same rows", async () => {
+    const hub = start();
+    await settle();
+    hub.beat();
+    const kinds = new Set<WbKindName>(["pulse", "pulsePage"]);
+    const unverified = Array.from(kinds, (kind) => ({ kind, asOf: new Date(NOW - SECOND).toISOString() }));
+    hub.say({ t: "state", health: { ...HEALTHY, unverified } });
+    const status = () => hub.tab.status.of(kinds);
+    const ready = status();
+    expect(ready).toEqual({ state: "checking", asOf: NOW - SECOND, inSync: true });
+    hub.beat({ chat: 9_000, work: 0 });
+    expect(status()).toEqual({ ...ready, inSync: false });
+    hub.beat();
+    expect(status()).toEqual(ready);
+    hub.tab.status.setAnew(true);
+    expect(status().inSync).toBe(false);
+    hub.tab.status.setAnew(false);
+    hub.say({ t: "state", health: { ...HEALTHY, unverified, rebuilding: ["pulse"] } });
+    expect(status().inSync).toBe(false);
+  });
+
   it("is about the kinds on the screen, the worst of it first, and nothing when all is well", async () => {
     const hub = start();
     await settle();

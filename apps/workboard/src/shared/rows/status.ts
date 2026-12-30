@@ -26,12 +26,14 @@ export interface Fresh {
     | "outdated";
   /** Milliseconds; null — nothing to say, or not known. */
   asOf: number | null;
+  /** The tab has caught up with Hub's rows. Hub may still be checking those very rows against their sources. */
+  inSync: boolean;
 }
 
-export const FRESH: Fresh = { state: "ok", asOf: null };
+export const FRESH: Fresh = { state: "ok", asOf: null, inSync: true };
 
 /** «» — nothing to say. */
-export function freshWords({ state, asOf }: Fresh): string {
+export function freshWords({ state, asOf }: Pick<Fresh, "state" | "asOf">): string {
   const at = asOf === null ? "" : ` на ${formatTimeOfDay(asOf)}`;
   switch (state) {
     case "ok": return "";
@@ -70,7 +72,7 @@ export class RowStatus {
     const next = this.look(kinds);
     const key = [...kinds].sort().join(" ");
     const before = this.said.get(key) ?? FRESH;
-    if (before.state === next.state && before.asOf === next.asOf) return before;
+    if (before.state === next.state && before.asOf === next.asOf && before.inSync === next.inSync) return before;
     this.said.set(key, next);
     return next;
   }
@@ -143,17 +145,17 @@ export class RowStatus {
   }
 
   private look(kinds: ReadonlySet<WbKindName>): Fresh {
-    if (this.outdated) return { state: "outdated", asOf: this.link.heardAt };
-    if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt };
-    const wrong = this.health.unverified.filter(({ kind }) => kinds.has(kind)).map(({ asOf }) => Date.parse(asOf));
-    if (wrong.length > 0) return { state: "checking", asOf: Math.min(...wrong) };
-    if (!this.health.ledger.ok && LEDGER_KINDS.some((kind) => kinds.has(kind))) {
-      return { state: "ledger", asOf: this.health.ledger.asOf === null ? null : Date.parse(this.health.ledger.asOf) };
-    }
+    if (this.outdated) return { state: "outdated", asOf: this.link.heardAt, inSync: false };
+    if (this.link.state === "down") return { state: "offline", asOf: this.link.heardAt, inSync: false };
     const lanes = [...new Set([...kinds].map((kind) => WB_KIND_LANES[kind]))];
     const late = this.anew || this.link.state === "catching" || lanes.some((lane) => this.behind[lane] > BEHIND_MS)
       || this.health.rebuilding.some((kind) => kinds.has(kind)) || this.waiting(lanes);
-    return late ? { state: "updating", asOf: null } : FRESH;
+    const wrong = this.health.unverified.filter(({ kind }) => kinds.has(kind)).map(({ asOf }) => Date.parse(asOf));
+    if (wrong.length > 0) return { state: "checking", asOf: Math.min(...wrong), inSync: !late };
+    if (!this.health.ledger.ok && LEDGER_KINDS.some((kind) => kinds.has(kind))) {
+      return { state: "ledger", asOf: this.health.ledger.asOf === null ? null : Date.parse(this.health.ledger.asOf), inSync: !late };
+    }
+    return late ? { state: "updating", asOf: null, inSync: false } : FRESH;
   }
 
   /** Whoever says it looks again: something of the above is another, or the screen is made of other kinds. */
