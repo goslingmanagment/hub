@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { FanPulseHistory, FanPulseList } from "@agency_hub_core/contracts";
-import { FAN_PULSE_QUEUES, type WireRow } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, PULSE_QUEUES, WB_PULSE_NAMED, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
@@ -133,7 +133,25 @@ describe("the rows of «Пульс»", () => {
       expect(ben.reading?.dismissed).toEqual({ at: fans.ago(4).toISOString(), by: "lena by name" });
       for (const login of ["boss", "lena", "anna"] as const) {
         const viewer = await viewerOf(login);
-        for (const kind of ["pulse", "pulsePage", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen(login)[kind]);
+        for (const kind of ["pulse", "presence", "burst"] as const) expect(wirePaths(await bench.rows(viewer, kind)), `${login}: ${kind}`).toEqual(seen(login)[kind]);
+        const pages = await bench.rows(viewer, "pulsePage") as WireRow<"pulsePage">[];
+        const roster = await bench.rows(viewer, "pulse") as WireRow<"pulse">[];
+        const places = new Set<string>();
+        for (const { p, x } of pages) {
+          const ordered = roster.filter((row) => row.p === p && row.x.account !== "legacy").map((row) => row.x)
+            .sort((a, b) => b.grossMills - a.grossMills || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : a.member - b.member));
+          const skipped = new Set(x.skipped.active);
+          for (const queue of WB_PULSE_NAMED) {
+            let rank = 0;
+            const expected = ordered.flatMap((fan) => {
+              do rank++; while (skipped.has(rank));
+              return PULSE_QUEUES[queue](fan, NOW.getTime()) ? [[fan.member, rank]] : [];
+            });
+            expect(x.named?.[queue]).toEqual(expected);
+            places.add("named." + queue + (expected.length ? "[][]" : "[]"));
+          }
+        }
+        expect(wirePaths(pages)).toEqual([...seen(login).pulsePage, ...places].sort());
       }
     } finally {
       await hide(false);

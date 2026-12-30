@@ -1,8 +1,9 @@
 import type { WbBuilder } from "../builder.ts";
 import type { WbPulseFan, WbPulseQueue } from "../kinds/pulse.ts";
-import type { WbPulseCalibration, WbPulsePageDoc, WbPulseStanding } from "../kinds/pulsePage.ts";
-import { PULSE_PAGE_SIZE, pulsePosition, pulseQueueCounts, pulseSlice, type WbPulsePosition } from "../rules/pulse.ts";
-import { pulseBoardOf, pulseEveryoneOf, pulseFansOf, pulsePageOf, pulseStandingOf, type WbPulsePage } from "./fanPulse.ts";
+import type { WbPulseCalibration, WbPulseNamedQueue, WbPulsePageDoc, WbPulseStanding } from "../kinds/pulsePage.ts";
+import { WB_NEED_KEYS_MAX } from "../need.ts";
+import { PULSE_QUEUES, PULSE_PAGE_SIZE, pulsePosition, pulseQueueCounts, pulseSlice, type WbPulsePosition } from "../rules/pulse.ts";
+import { pulseBoardOf, pulseEveryoneOf, pulseFansOf, pulseNamedOf, pulsePageOf, pulseStandingOf, type WbPulsePage } from "./fanPulse.ts";
 
 export interface WbPulseListQuery {
   pageLabel: string;
@@ -57,5 +58,34 @@ export const fanPulseListBuilder: WbBuilder<WbPulseListQuery, WbPulseListAnswer 
       calibration: from === undefined ? studyOf(board, fans) : null,
       next: part.more && last !== undefined ? pulsePosition(last, at) : null,
     };
+  },
+};
+
+/**
+ * What is known of a page before its list is here: the figures, `counts` with them, and the people of `queue`, if they are few
+ * (`WB_PULSE_NAMED`). An empty queue reads nobody. Null — no such page for this reader, or the queue is not named.
+ */
+export const fanPulseAheadBuilder: WbBuilder<{ pageLabel: string; queue?: WbPulseNamedQueue }, WbPulseListAnswer | null> = {
+  operation: "fanPulseAhead",
+  build(rows, { pageLabel, queue }, _viewer, now) {
+    const found = pulseBoardOf(rows, pageLabel);
+    if (found === null) return null;
+    const { page, board } = found;
+    const figures = { page: pulsePageOf(page.x), asOf: now.toISOString(), ...pulseStandingOf(board), counts: board.counts, calibration: board.calibration };
+    if (!queue) return { ...figures, rows: [] };
+    const named = board.named?.[queue];
+    if (!named || named.length > WB_NEED_KEYS_MAX || named.length !== board.counts[queue]) return null;
+    const members = new Set(named.map(([member]) => member));
+    if (members.size !== named.length) return null;
+    // A side read can be newer than the directory. Resident rows may disprove a queue, never certify it.
+    const resident = rows.resident("pulse", { pages: [Number(page.i)] });
+    const through = Math.max(found.revision, resident.through);
+    const belongs = PULSE_QUEUES[queue];
+    const at = now.getTime();
+    if (resident.whole || resident.rows.some(({ x, r }) => r > through || (!members.has(x.member) && belongs(x, at)))) return null;
+    const fans = pulseNamedOf(rows, page, named, at);
+    // Shift was already evaluated at scoring. Time alone cannot add anyone to these three queues on a fixed row.
+    if (fans.length !== named.length || fans.some((fan) => !fan.rank || !belongs(fan, at))) return null;
+    return { ...figures, queue, rows: fans };
   },
 };

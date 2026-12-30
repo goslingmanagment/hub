@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useSearchParams } from "react-router";
 import { ArrowDownUp, ChevronDown, Columns2, Info, RotateCw, Search, X } from "lucide-react";
 import type { FanPulsePages } from "@agency_hub_core/contracts";
-import { useAnswer } from "@/shared/rows/useBuilt";
+import type { Answered } from "@/shared/rows/useBuilt";
 import { freshWords } from "@/shared/rows/status";
 import { clock } from "../../sources/model.js";
 import { whale } from "../model.js";
-import { contactDesk } from "./data.js";
+import type { PageSlice } from "./data.js";
 import { bySection, comparisons, groups, pairs, roster, sections, subject, type Person, type Places, type Section } from "./model.js";
 import { ContactTable, type Open } from "./Table.js";
 import { ContactReader } from "./Reader.js";
@@ -73,7 +73,8 @@ function comparisonOrder(ranks: Map<string, Places>, old: boolean) {
   };
 }
 
-export default function ContactScreen({ pages, user, mask, controls, refresh }: {
+export default function ContactScreen({ data, pages, user, mask, controls, refresh }: {
+  data: Answered<PageSlice[]>;
   pages: FanPulsePages["pages"]; user: number; mask: boolean; controls: ReactNode; refresh: () => void;
 }) {
   const [params, setParams] = useSearchParams();
@@ -95,7 +96,6 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
   const indicator = !mask && Object.hasOwn(indicators, field) ? field : "";
   const filter = (name: keyof typeof values) => params.get(name) === "1";
   const whales = filter("whales"), mine = filter("mine"), unseen = filter("unseen"), changed = filter("changed");
-  const data = useAnswer(contactDesk, { labels: label ? [label] : pages.map((p) => p.pageLabel) });
   const { people, ranks } = useMemo(() => roster(data.data ?? noRows, user, pair), [data.data, user, pair]);
   const entered = useRef(new Map<string, string>());
   const updates = useMemo(() => {
@@ -237,7 +237,7 @@ export default function ContactScreen({ pages, user, mask, controls, refresh }: 
         focus={focus?.id === person.id ? focus.ref : undefined} ranks={comparing ? ranks.get(person.id) : undefined}
         canBack={!!previous} canNext={!!nextRow}
         step={(n) => { const to = n < 0 ? previous : nextRow; if (to) open(to); }} />}
-    </div> : <div className="fp-blank" role="status">{data.isPending ? "Сверяем переписку и данные команды…" : "Не удалось получить доступные диалоги"}
+    </div> : <div className="fp-blank" role="status" aria-busy={data.isPending}>{data.isPending ? "Сверяем переписку и данные команды…" : "Не удалось получить доступные диалоги"}
       {data.isError && <button onClick={() => void data.refetch()}>Повторить</button>}</div>}
   </div>;
 }

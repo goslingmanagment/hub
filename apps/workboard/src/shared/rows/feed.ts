@@ -64,6 +64,8 @@ export interface FeedOptions {
   onLink: (link: Link) => void;
   /** Nobody is signed in any more. The feed has stopped. */
   onSignedOut: () => void;
+  /** This reader is refused. Their session may still be valid, e.g. for the owner outside a preview. */
+  onRefused: () => void;
   random?: () => number;
 }
 
@@ -84,7 +86,7 @@ export function statusOf(error: unknown): number | null {
 /** Hub is there, and gives this reader no stream. */
 const REFUSALS: readonly (number | null)[] = [400, 403, 404];
 
-export function startFeed({ port, page, at, onEvent, onLink, onSignedOut, random = Math.random }: FeedOptions): Feed {
+export function startFeed({ port, page, at, onEvent, onLink, onSignedOut, onRefused, random = Math.random }: FeedOptions): Feed {
   let stopped = false;
   let heardAt = Date.now();
   /** The silence is counted from here: a tab that slept has not been silent to. */
@@ -234,6 +236,7 @@ export function startFeed({ port, page, at, onEvent, onLink, onSignedOut, random
 
   function nextPause(failure: unknown): number {
     failures += 1;
+    if (statusOf(failure) === 403) onRefused();
     // It will not be otherwise in a second, and nobody has to count ten of silence to know that nothing comes.
     if (REFUSALS.includes(statusOf(failure))) {
       failures = PAUSES_MS.length;

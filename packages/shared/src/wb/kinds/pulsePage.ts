@@ -37,9 +37,15 @@ export interface WbPulseStanding {
   fans: number; chats: number; visibleChats: number;
 }
 
+/** The short queues a page is mostly opened for: its figures name who is in them. None of them turns by the clock alone, only with the fan's row. */
+export const WB_PULSE_NAMED = ["shift", "risk", "answer"] as const satisfies readonly WbPulseQueue[];
+export type WbPulseNamedQueue = (typeof WB_PULSE_NAMED)[number];
+
 /** A page's «Пульс» for one reader. The key is the page's id. */
 export interface WbPulsePageDoc extends WbPulseStanding {
   counts: Record<WbPulseQueue, number>;
+  /** Everybody in a short queue, with their place in the standings: numbers alone, the fan is a row of `pulse`. Absent — too many, not counted yet or restored from disk. */
+  named?: { [Queue in WbPulseNamedQueue]?: [member: number, rank: number][] };
   /** The places of the standings held by those who are no fans of the list (the agency's own pages, prizes, nothing paid). */
   skipped: { active: number[]; legacy: number[] };
   /** As of the last Moscow midnight; null — to whoever does not read every page of the model. */

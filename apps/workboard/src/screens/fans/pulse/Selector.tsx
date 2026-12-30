@@ -10,6 +10,7 @@ import { useMe } from "@/shared/useMe";
 import { when } from "../sources/model.js";
 import type { Collection } from "./model.js";
 import { directoryFigures, type Figures } from "./figures.js";
+import { useShiftsAhead } from "./pageData.js";
 import "./selector.css";
 
 function Ranking({ stats, label, close }: { stats: Figures; label: string; close: () => void }) {
@@ -184,6 +185,7 @@ export function PageSelector({ controls, reload, busy, ...directory }: Directory
   useEffect(() => {
     document.title = "Страницы — Реактивация — Workboard";
   }, []);
+  useShiftsAhead(directory.pages, directory.queue);
   return (
     <div className="wb-content fp-content fp-directory">
       <header className="fp-heading">

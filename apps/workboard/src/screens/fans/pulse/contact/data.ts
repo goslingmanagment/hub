@@ -23,7 +23,12 @@ export const contactDesk: WbBuilder<{ labels: string[] }, PageSlice[] | null> = 
   build(rows, { labels }, viewer, now) {
     const pages = rows.of("page").filter((p) => labels.includes(p.x.label));
     if (!pages.length) return null;
-    const orders = rows.of("custom", { pages: pages.map((p) => Number(p.i)) });
+    // Declare every independent read now. Don't build and discard the completed pages on every partial response.
+    const ids = pages.map((p) => Number(p.i));
+    const orders = rows.of("custom", { pages: ids });
+    let ready = rows.whole("presence", { keys: pages.map((p) => p.i) });
+    for (const id of ids) if (!rows.whole("pulse", { pages: [id] })) ready = false;
+    if (!ready) return null;
     const slices: PageSlice[] = [];
     for (const p of pages) {
       const page = Number(p.i);

@@ -270,6 +270,13 @@ export class WorkboardFeed {
     try {
       const { ask } = listener;
       if (listener.revs === null) {
+        // Old tabs stop at an incompatible hello. Check their grants first, allowing the usual complete
+        // directory too: a kind still being rebuilt after a schema change is not a lost grant.
+        if ("t" in start && start.t === "upgrade" && ask.reader.only === null && ask.from.rights !== undefined
+          && ask.from.rights !== wbRightsOf(ask.reader.viewer, moment.kinds.keys())
+          && ask.from.rights !== wbRightsOf(ask.reader.viewer, WB_KINDS.map(({ kind }) => kind))) {
+          for (const what of wbLostBetween(ask.reader.viewer, null)) this.tell(listener, { t: "revoke", what });
+        }
         const from = "t" in start ? moment.revs : start;
         this.tell(listener, {
           t: "hello", epoch: moment.epoch, cursor: wbCursorOf(from), build: this.build, schema: WB_SCHEMA, now: new Date().toISOString(), health: moment.health,

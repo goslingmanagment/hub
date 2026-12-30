@@ -85,7 +85,13 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
   - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before
     it. `pulsePage` — a page's figures, added up of what each fan's row left for it, the calibration as of the last Moscow
-    midnight, the owner's «Контакт с базой» of thirty days with it (`contacts`: absent until every fan's row left its tries). `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
+    midnight, the owner's «Контакт с базой» of thirty days with it (`contacts`: absent until every fan's row left its tries).
+    For short shift, risk and answer queues, `named` gives this reader's members and ranks by the same masks as the count.
+    A fixed row cannot join any of these queues by the clock alone (`shift` already passed `pulseOnShift` at scoring).
+    The tab leaves this directory out of its persistent copy and receives it with the menu. It can show a complete short
+    queue by key while the selected page loads for search, other groups and dialogues. On an empty shift it gives the reader
+    a moment to move on. A completed page settles which earlier keys still belong, up to the cursor its read started from.
+    `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
     OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. A chat's
     history is in no row: `pulseHistory` reads it, the archive by its own ids and the socket's lines on the page they stand on.
@@ -206,6 +212,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     (`revoke`), forgets every row they hold, for a row of several pages or people is named by none of them, and asks for the rows anew.
     Whoever has more keeps the screen, and what they type there, until the new rows are here. A tab that was away compares its
     rights with the first answer's itself (`wbLostBetween`, `packages/shared/src/wb/viewer.ts`, the one rule of what is a loss).
+    When Hub reports changed rights and this check fails, the tab drops its rows before retrying.
   - A tab that kept its rows since a visit before asks for no more than what changed: `rows?since=` is the stream's own reading and
     its own refusals (`changesSince`) as one answer, of every kind but `WB_ASKED_KINDS`, which are left out before they are counted: one
     recomputation of `pulse` is more rows than anybody is told of at once. `changes: null` — ask for everything.

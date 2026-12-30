@@ -1,4 +1,6 @@
-import { WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, type WbCursor, type WbNeed, type WbRowsAnswer, type WbViewer, type WireChange } from "@agency_hub_core/shared";
+import {
+  parseWbCursor, WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, wbPulsePageRead, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
+} from "@agency_hub_core/shared";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
 /**
@@ -22,9 +24,23 @@ export interface RowsQuery {
 }
 
 export type AskRows = (query: RowsQuery) => Promise<WbRowsAnswer>;
+type Portion = WbRowsAnswer & { list?: WbPageRead };
+
+/** So many walks through the lists of «Пульс» side by side: a screen of several pages waits for them all. */
+const LISTS_AT_ONCE = 3;
+/** The requests for these parts. The lists are megabytes: nothing else waits behind one. */
+function walksOf(needs: readonly WbNeed[]): string[][] {
+  const lists = needs.filter(wbPulsePageRead);
+  if (!lists.length) return wbNeedQueries(needs);
+  const lanes = Array.from({ length: LISTS_AT_ONCE }, (_, lane) => lists.filter((_need, i) => i % LISTS_AT_ONCE === lane));
+  return [needs.filter((need) => !wbPulsePageRead(need)), ...lanes].flatMap(wbNeedQueries);
+}
 
 /** The memory was replaced, or something was taken from the reader, after the answer was asked for: it may bring back what is gone. */
 class Outlived extends Error {}
+
+const sameScope = (base: RowsBase, answer: WbRowsAnswer) =>
+  base.epoch === answer.epoch && base.rights === answer.rights && base.schema === answer.schema;
 
 interface Part {
   need: WbNeed;
@@ -41,12 +57,15 @@ export interface LoaderOptions {
   store: RowStore;
   /** An answer of revisions counted anew, or to a reader with other rights than these rows were given for: everything has to be read anew. */
   onOther: () => void;
+  onLoss: () => void;
 }
 
 export class RowLoader {
   private readonly parts = new Map<string, Part>();
   private readonly queue = new Map<string, Part>();
   private flushing = false;
+  /** A background tier may yield its next portion to the parts the open desk is waiting for. */
+  private readonly interactive = new Set<Promise<void>>();
   /** The parts that are on their way without having been asked for: whoever lacks one of them waits for it. */
   private readonly coming = new Set<WbRowSet>();
   /** Which walk through everything it is: a later one ends the one before. */
@@ -145,6 +164,10 @@ export class RowLoader {
           } else {
             this.take(answer, era);
           }
+          while (answer.more && this.interactive.size) {
+            await Promise.allSettled(this.interactive);
+            if (this.walk !== walk || store.era !== era) return false;
+          }
         }
         return true;
       } catch (error) {
@@ -166,37 +189,53 @@ export class RowLoader {
    * here too. `missing` — what they lack of the new rows. An answer that fails fails it all, and nothing is changed. But a
    * reader who has less than the rows here were given for sees none of those a moment longer: the first answer takes their place.
    */
-  async anew(missing: (rows: WbRowSet, viewer: WbViewer) => readonly WbNeed[]): Promise<void> {
+  async anew(missing: (rows: WbRowSet, viewer: WbViewer) => readonly WbNeed[], checkRights: boolean): Promise<void> {
     const { store } = this.options;
     const walk = ++this.walk;
     const rows = new WbRowSet();
+    let era = store.era;
     const first: { base?: RowsBase } = {};
+    if (this.nothing !== null) this.setNothing({ ...this.nothing, asking: true });
     const asked = new Map<string, WbNeed>();
     const take = async (query: RowsQuery) => {
       for await (const answer of this.portions(query)) {
+        if (this.walk !== walk || store.era !== era) throw new Outlived();
         const base = first.base ??= baseOf(answer);
-        if (answer.epoch !== base.epoch) throw new Outlived();
-        rows.load(answer.sets, answer.rows);
-        if (store.base !== null && wbLostBetween(store.base.viewer, base.viewer).length > 0) {
-          store.drop();
+        // Even a continuation runs under today's grants. Never finish a replacement with a different viewer's rows.
+        const lost = this.dropIfLost(answer, era);
+        if (!sameScope(base, answer) || base.cut !== answer.cut) throw new Outlived();
+        rows.load(answer.sets, answer.rows, answer.list);
+        if (lost) {
           store.replace(base, rows);
+          era = store.era;
         }
       }
     };
-    await take({ tier: "1" });
+    try {
+      await take({ tier: "1" });
+    } catch (error) {
+      // Hub reported changed grants but we could not learn whose rows may stay. Do not retain them across retries.
+      if (checkRights && !first.base && store.era === era && store.base) {
+        this.options.onLoss();
+        store.drop();
+      }
+      if (this.walk === walk && store.base === null && !(error instanceof Outlived)) this.setNothing({ error: errorOf(error), asking: false });
+      throw error;
+    }
     const base = first.base!;
     for (let round = 0; round < ROUNDS_MAX; round += 1) {
       const needs = missing(rows, base.viewer).filter((need) => !asked.has(wbNeedText(need)));
       if (needs.length === 0) break;
       for (const need of needs) asked.set(wbNeedText(need), need);
-      for (const need of wbNeedQueries(needs)) await take({ need });
+      for (const need of walksOf(needs)) await take({ need });
     }
-    if (this.walk !== walk) return;
+    if (this.walk !== walk || store.era !== era) throw new Outlived();
     this.clear();
     for (const [text, need] of asked) {
       if (!isWhole(rows, need)) this.parts.set(text, { need, holders: 0, state: "absent", error: null, attempts: 0 });
     }
     this.version += 1;
+    this.nothing = null;
     store.replace(base, rows);
   }
 
@@ -211,24 +250,49 @@ export class RowLoader {
     this.queue.clear();
   }
 
-  private async *portions(first: RowsQuery): AsyncGenerator<WbRowsAnswer> {
+  private async *portions(first: RowsQuery): AsyncGenerator<Portion> {
     let query: RowsQuery | null = first;
+    const seen = new Set<string>();
     while (query !== null) {
       const answer: WbRowsAnswer = await this.options.ask(query);
-      yield answer;
+      // Sets name only finished pages. Remember earlier portions too, without advancing the stream's cursor.
+      for (const row of answer.rows) if (row.k === "pulse" && !("del" in row)) seen.add(row.i);
+      const through = answer.sets.some(wbPulsePageRead) ? parseWbCursor(answer.cursor)?.chat : undefined;
+      yield through === undefined ? answer : { ...answer, list: { kind: "pulse", through, seen } };
       query = answer.more === null ? null : { more: answer.more };
     }
   }
 
-  /** Into the memory as it was when this was asked for. */
-  private take(answer: WbRowsAnswer, era: number): void {
-    const { store, onOther } = this.options;
-    if (store.era !== era) throw new Outlived();
-    if (answer.epoch !== store.base?.epoch || answer.rights !== store.base.rights) {
-      onOther();
-      throw new Outlived();
+  /** The same access check for a replacement, a side read and the reply to a cached copy. */
+  dropIfLost(answer: WbRowsAnswer, era: number): boolean {
+    const { store } = this.options;
+    if (store.era !== era || !store.base || store.base.rights === answer.rights) return false;
+    let viewer: WbViewer | null;
+    try {
+      viewer = baseOf(answer).viewer;
+    } catch {
+      // An incompatible release may have changed the description of the reader too.
+      viewer = null;
     }
-    store.add(answer.sets, answer.rows);
+    if (!wbLostBetween(store.base.viewer, viewer).length) return false;
+    this.options.onLoss();
+    store.drop();
+    return true;
+  }
+
+  /** A side read must still belong to this memory. */
+  current(answer: WbRowsAnswer, era: number): boolean {
+    const { store, onOther } = this.options;
+    if (store.era !== era) return false;
+    if (store.base && sameScope(store.base, answer)) return true;
+    this.dropIfLost(answer, era);
+    onOther();
+    return false;
+  }
+
+  private take(answer: Portion, era: number): void {
+    if (!this.current(answer, era)) throw new Outlived();
+    this.options.store.add(answer.sets, answer.rows, answer.list);
   }
 
   private forget(part: Part): void {
@@ -255,7 +319,12 @@ export class RowLoader {
         if (isWhole(this.options.store.source, part.need)) this.parts.delete(text);
         else parts.push(part);
       }
-      if (parts.length > 0) void this.fetch(parts);
+      if (!parts.length) return;
+      const run = this.fetch(parts);
+      if (parts.some(({ need }) => need.kind === "pulse")) {
+        this.interactive.add(run);
+        void run.finally(() => this.interactive.delete(run));
+      }
     });
   }
 
@@ -263,7 +332,7 @@ export class RowLoader {
     const { store } = this.options;
     const era = store.era;
     let failure: unknown = null;
-    await Promise.all(wbNeedQueries(parts.map((part) => part.need)).map(async (need) => {
+    await Promise.all(walksOf(parts.map((part) => part.need)).map(async (need) => {
       try {
         for await (const answer of this.portions({ need })) this.take(answer, era);
       } catch (error) {

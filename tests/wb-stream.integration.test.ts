@@ -267,6 +267,14 @@ describe("Workboard's rows on the wire", () => {
     expect(await said({ cursor: "c:999999.w:999999" })).toEqual([{ t: "resync", why: "epoch" }]);
     expect(await said({ rights: "another" })).toEqual([{ t: "resync", why: "rights" }]);
     expect(await said({ schema: 999 })).toMatchObject([{ t: "upgrade", compatible: false }]);
+    expect((await asked("boss", { ...from, schema: 999, rights: "another" })).map((event) => event.t)).toEqual(["revoke", "hello", "upgrade"]);
+    // The old release served every kind. One is temporarily missing from the new one, but the grants are unchanged.
+    await q("update wb_kinds set schema = schema + 1 where kind = 'pulsePage'");
+    try {
+      expect((await asked("boss", { ...from, schema: 999 })).map((event) => event.t)).toEqual(["hello", "upgrade"]);
+    } finally {
+      await q("update wb_kinds set schema = schema - 1 where kind = 'pulsePage'");
+    }
     expect(await said({ build: "another" })).toMatchObject([{ t: "upgrade", compatible: true }]);
     await q("update wb_state set floor_rev = rev where lane = 'work'");
     expect(await said({ cursor: "c:0.w:0" })).toEqual([{ t: "resync", why: "floor" }]);

@@ -1,4 +1,4 @@
-import { FAN_PULSE_QUEUES, SPENDER_TIERS, spenderTierOf, type WbPulseContacts, type WbPulsePageDoc } from "@agency_hub_core/shared";
+import { FAN_PULSE_QUEUES, SPENDER_TIERS, spenderTierOf, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, type WbPulseContacts, type WbPulsePageDoc } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import { pulsePausesBeside, pulsePaymentTests, sumPulseShares, type PulsePause } from "../../services/fan-pulse-calibration.ts";
@@ -8,11 +8,16 @@ import type { WbKind } from "../kind.ts";
 import { forReader, type PulseReaders } from "../pulse-readers.ts";
 import type { PulseTally } from "./pulse.ts";
 
-interface PulsePageStored extends Omit<WbPulsePageDoc, "counts" | "calibration" | "contacts"> {
+const NAMED = WB_PULSE_NAMED.map((queue) => ({ queue, at: FAN_PULSE_QUEUES.indexOf(queue) }));
+const mask = NAMED.reduce((bits, { at }) => bits | (1 << at), 0);
+type Place = [member: number, rank: number];
+type Placed = PulseTally & { member: number };
+
+interface PulsePageStored extends Omit<WbPulsePageDoc, "named" | "counts" | "calibration" | "contacts"> {
   /** How many are in each queue for whoever none of `apart` is about. */
   counts: number[];
   /** The fans whose queues are the reader's own. */
-  apart: PulseReaders<number>[];
+  apart: (PulseReaders<number> & { place?: Place })[];
   calibration: Omit<NonNullable<WbPulsePageDoc["calibration"]>, "paymentTests">;
   /** What the payment tests are made of, a list a fan, with the weeks each was active on another page: it counts for whoever has that page open. */
   pauses: { pauses: PulsePause[]; peerWeeks: PulseTally["peerWeeks"] }[];
@@ -34,8 +39,8 @@ export const pulsePageKind: WbKind<PulsePageStored, { contacts: WbPulseContacts 
   ],
   async compute(db, keys, now) {
     const midnight = midnightOf(now.getTime());
-    const pages = await db.execute<{ id: string; tallies: PulseTally[] }>(sql`
-      select p.id, coalesce(jsonb_agg(r.doc -> 'tally') filter (where r.key is not null), '[]') as tallies
+    const pages = await db.execute<{ id: string; tallies: Placed[] }>(sql`
+      select p.id, coalesce(jsonb_agg((r.doc -> 'tally') || jsonb_build_object('member', split_part(r.key, ':', 2)::bigint)) filter (where r.key is not null), '[]') as tallies
         from pages p left join wb_rows r on r.kind = 'pulse' and r.page_id = p.id and not r.deleted
        where p.status = 'active' and p.deleted_at is null and p.platform in ('fansly', 'onlyfans') and p.id = any(${sql.param([...keys])}::bigint[]) group by p.id`);
     return pages.rows.map(({ id, tallies }) => ({
@@ -50,11 +55,19 @@ export const pulsePageKind: WbKind<PulsePageStored, { contacts: WbPulseContacts 
   },
   forViewer({ doc: { counts, apart, calibration, pauses, ...figures }, ownerDoc, pageId }, viewer): WbPulsePageDoc {
     const all = [...counts];
-    for (const queues of apart) add(all, forReader(queues, pageId!, viewer));
+    const short = NAMED.map(({ queue, at }) => ({ queue, at, people: [] as Place[] }));
+    for (const queues of apart) {
+      const bits = forReader(queues, pageId!, viewer);
+      add(all, bits);
+      if (queues.place) for (const { at, people } of short) if (bits & (1 << at)) people.push(queues.place);
+    }
     const open = viewer.relatedPages.get(pageId!);
     const beside = (weeks: PulseTally["peerWeeks"]) => weeks.reduce((mask, [page, active]) => (open?.has(page) ? mask | active : mask), 0);
     return {
       ...figures,
+      // Only a complete queue of at most one group of keys. An empty array confirms an empty queue.
+      named: Object.fromEntries(short.flatMap(({ queue, at, people }) =>
+        people.length === all[at] && people.length <= WB_NEED_KEYS_MAX ? [[queue, people]] : [])),
       counts: Object.fromEntries(FAN_PULSE_QUEUES.map((queue, i) => [queue, all[i]!])) as WbPulsePageDoc["counts"],
       calibration: { ...calibration, paymentTests: pulsePaymentTests(pauses.map((fan) => pulsePausesBeside(fan.pauses, beside(fan.peerWeeks)))) },
       ...ownerDoc,
@@ -72,9 +85,9 @@ function contactsOf(tallies: readonly Partial<Pick<PulseTally, "contacts">>[], a
   return known.includes(undefined) ? null : { contacts: contactReport(known.flatMap((tries) => (tries == null ? [] : [tries])), at) };
 }
 
-function figuresOf(tallies: readonly PulseTally[], calibratedAt: number): PulsePageStored {
+function figuresOf(tallies: readonly Placed[], calibratedAt: number): PulsePageStored {
   // The order of the list (`pulseMembers`, `pulseFansOf`).
-  const ordered = [...tallies].sort((left, right) => right.gross - left.gross || (left.ref < right.ref ? -1 : 1));
+  const ordered = [...tallies].sort((left, right) => right.gross - left.gross || (left.ref < right.ref ? -1 : left.ref > right.ref ? 1 : left.member - right.member));
   const standing = (legacy: boolean) => ordered.filter((one) => one.legacy === legacy);
   const place = (one: PulseTally) => !one.service && !one.award && one.gross > 0;
   const skipped = (list: PulseTally[]) => list.flatMap((one, i) => (place(one) ? [] : [i + 1]));
@@ -84,7 +97,22 @@ function figuresOf(tallies: readonly PulseTally[], calibratedAt: number): PulseP
 
   const counts = FAN_PULSE_QUEUES.map(() => 0);
   const own = (queues: PulseReaders<number>) => queues.own.length > 0 || queues.beside !== null;
-  for (const { queues } of fans) if (!own(queues)) add(counts, queues.base);
+  const named = ({ base, own }: Pick<PulseReaders<number>, "base" | "own">) => (base & mask) || own.some(({ value }) => value & mask);
+  // Keep the address inside apart, never among the fields spread into the public figures. The reader's
+  // own mask decides both the count and membership. The active standing includes the skipped accounts.
+  const apart: PulsePageStored["apart"] = [];
+  for (const [i, fan] of active.entries()) {
+    if (!place(fan)) continue;
+    const { queues, member } = fan;
+    if (named(queues) || queues.beside?.answers.some(named)) apart.push({ ...queues, place: [member, i + 1] });
+    else if (own(queues)) apart.push(queues);
+    else add(counts, queues.base);
+  }
+  for (const fan of legacy) {
+    if (!place(fan)) continue;
+    if (own(fan.queues)) apart.push(fan.queues);
+    else add(counts, fan.queues.base);
+  }
   const shared = fans.flatMap(({ share, peerWeeks }) => (share === null ? [] : [{ share, peerWeeks }]));
   return {
     total: active.length, loaded: active.length, legacy: legacy.filter(place).length, legacyTotal: legacy.length,
@@ -97,7 +125,7 @@ function figuresOf(tallies: readonly PulseTally[], calibratedAt: number): PulseP
     }),
     fans: fans.length, chats: fans.filter((one) => one.chat).length, visibleChats: fans.filter((one) => one.seen && one.chat).length,
     skipped: { active: skipped(active), legacy: skipped(legacy) },
-    counts, apart: fans.flatMap(({ queues }) => (own(queues) ? [queues] : [])),
+    counts, apart,
     calibration: sumPulseShares(shared.map((one) => one.share), calibratedAt),
     pauses: shared.flatMap(({ share, peerWeeks }) => (share.pauses.length === 0 ? [] : [{ pauses: share.pauses, peerWeeks }])),
   };

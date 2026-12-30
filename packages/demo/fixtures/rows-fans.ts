@@ -1,5 +1,5 @@
 import type { FanPulseRow } from "@agency_hub_core/contracts";
-import { pulsePriority, pulseQueueCounts, type WbPulseLine } from "@agency_hub_core/shared";
+import { PULSE_QUEUES, pulsePriority, pulseQueueCounts, WB_PULSE_NAMED, WB_NEED_KEYS_MAX, type WbPulseLine } from "@agency_hub_core/shared";
 
 import type { DemoRequest } from "../core.ts";
 import { demoContact, fanPulseHandlers } from "./fan-pulse.ts";
@@ -45,9 +45,16 @@ export const fansRows: DemoRows = {
   })),
 
   pulsePage: (request) => boardsOf(request).map(({ id, standing: { asOf: _, ...standing }, list }) => {
-    // What the team's own messages came to is no row's: Hub counts it when it is asked.
-    const { reach: _reach, ...calibration } = list.calibration!;
-    return { i: String(id), p: id, x: { ...standing, counts: pulseQueueCounts(list.rows, request.now.getTime()), skipped: { active: [], legacy: [] }, calibration } };
+    // The full list adds its current stages to the owner's outreach figures.
+    const { reach, ...calibration } = list.calibration!;
+    const contacts = reach && { from: reach.from, eligible: reach.eligible, total: reach.total, team: reach.team };
+    const at = request.now.getTime();
+    const ordered = list.rows.filter((fan) => fan.account !== "legacy").sort((a, b) => b.grossMills - a.grossMills || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : a.member - b.member));
+    const named = Object.fromEntries(WB_PULSE_NAMED.flatMap((queue) => {
+      const people = ordered.flatMap((row, i): [number, number][] => (PULSE_QUEUES[queue](row, at) ? [[row.member, i + 1]] : []));
+      return people.length > WB_NEED_KEYS_MAX ? [] : [[queue, people]];
+    }));
+    return { i: String(id), p: id, x: { ...standing, counts: pulseQueueCounts(list.rows, at), named, skipped: { active: [], legacy: [] }, calibration, contacts } };
   }),
 
   source: (request) => sourcesOf(request).map(({ binding, source, page }) => ({ i: String(binding), p: page, x: source })),
