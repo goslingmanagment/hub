@@ -50,6 +50,9 @@ export class RowsTab {
   private readonly clock: RowClock & { tick: number };
   /** Hub's clock less this machine's. */
   private ahead = 0;
+  /** Order health reports when a read starts or a stream frame arrives. The stream only repeats a report on change. */
+  private healthOrder = 0;
+  private healthSeen = 0;
   private feed: Feed | null = null;
   private stopped = false;
   private renewing = false;
@@ -163,7 +166,7 @@ export class RowsTab {
         this.status.setReached(event.cursor);
         return this.host.onChanges(event.changes);
       case "state":
-        return this.status.setHealth(event.health);
+        return this.hear(event);
       case "beat":
         this.ahead = Date.parse(event.now) - Date.now();
         this.status.setBehind(event.dirtyMs);
@@ -184,8 +187,11 @@ export class RowsTab {
     }
   }
 
-  private hear({ now, health }: Pick<WbRowsState, "now" | "health">): void {
-    this.ahead = Date.parse(now) - Date.now();
+  private hear({ now, health }: { now?: string; health: WbRowsState["health"] }, order = ++this.healthOrder): void {
+    // A slow read can still supply rows without undoing a warning or recovery we heard in the meantime.
+    if (order < this.healthSeen) return;
+    this.healthSeen = order;
+    if (now !== undefined) this.ahead = Date.parse(now) - Date.now();
     this.status.setHealth(health);
   }
 
@@ -193,6 +199,7 @@ export class RowsTab {
 
   private readonly ask: AskRows = async (query) => {
     const { era } = this.store;
+    const order = ++this.healthOrder;
     try {
       const answer = await this.host.ask(query);
       if (this.stopped) throw new Error("Workboard's rows are not read any more");
@@ -202,7 +209,7 @@ export class RowsTab {
         this.outdate(answer.build);
         throw new Error("Workboard's rows are of another build");
       }
-      if (this.store.era === era) this.hear(answer);
+      if (this.store.era === era) this.hear(answer, order);
       return answer;
     } catch (error) {
       const status = statusOf(error);
