@@ -17,6 +17,17 @@ const VIEWER: WbViewer = {
 };
 
 describe("WbRowSet", () => {
+  it("finishes a journal before the first eligible sale without declaring the boundary day whole", () => {
+    const set = new WbRowSet();
+    const before = day("2026-11-02", "2026-10-22");
+    const first = day("2026-11-02");
+    expect(keys(set, before)).toEqual([]);
+    expect(set.missingDays([before, first])).toEqual([first]);
+    set.load([before], []);
+    expect(keys(set, before)).toEqual([]);
+    expect(keys(set, first)).toBeNull();
+  });
+
   it("answers for what is here whole and for nothing else", () => {
     const set = new WbRowSet();
     expect(keys(set)).toBeNull();

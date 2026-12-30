@@ -59,13 +59,30 @@ export function startRows(): WholePage | null {
   }
   const rereader = createRereader(queryClient, { hidden: page.hidden });
   const tab = new RowsTab({
-    ask: (query) => kernel.workboardRows({ query }), port, page, onceDrawn,
+    // A stalled portion must release its hold on eviction. RowLoader retries failed reads.
+    ask: (query) => kernel.workboardRows({ query }, { signal: AbortSignal.timeout(120_000) }),
+    port, page, onceDrawn,
     kept: previewId === null && "caches" in window ? new RowsKeeper(caches, whenIdle) : undefined,
     onChanges: rereader.hear,
     onOtherBuild: setNewBuild,
     onSignedOut() {
       if (previewId === null) goSignIn();
       else void queryClient.invalidateQueries({ queryKey: ME_KEY });
+    },
+  });
+  // A finding can survive losing the right to see its fan. Forget both cached links
+  // and messages on a change of reader, including a revoke while a preview is in flight.
+  let rights: string | undefined;
+  tab.store.watch({
+    kinds: () => new Set(),
+    wake() {
+      const was = rights;
+      rights = tab.store.base?.rights;
+      if (was !== undefined && was !== rights) {
+        for (const key of ["pageFanChatPreview", "pageConversationPreview", "pageFanDetail", "pageFollowers"]) {
+          void queryClient.resetQueries({ queryKey: [key] });
+        }
+      }
     },
   });
   // What changed while the tab was hidden is asked for at once, before the stream's next word.

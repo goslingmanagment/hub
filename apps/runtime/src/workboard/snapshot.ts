@@ -86,9 +86,9 @@ const MENU: WbNeed[] = [...WAITING, ...all("source", "pulsePage")];
 const salesFrom = (window: { from: string }) => before(window.from, 9);
 
 /** What makes the person's own work of a window their journal, in two pieces: the small rows, and the sales with the cards of their reports. */
-const ownJournal = (viewer: WbViewer, window: { from: string; to: string }): [WbNeed[], WbNeed[]] => [
-  [MONEY_RULE, ...all("ledgerPay", "guide"), ...byDays([around(window)], ["shift"], own(viewer)), ...byDays([around(window)], ["ledgerReport"])],
-  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"]), ...byDays([around(window)], ["reportCard"], own(viewer))],
+const ownJournal = (viewer: WbViewer, window: { from: string; to: string }, reports = window): [WbNeed[], WbNeed[]] => [
+  [MONEY_RULE, ...all("ledgerPay", "guide"), ...byDays([around(window)], ["shift"], own(viewer)), ...byDays([around(reports)], ["ledgerReport"])],
+  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"]), ...byDays([around(reports)], ["reportCard"], own(viewer))],
 ];
 
 /** What the teams' shifts of a window came to in money. */
@@ -157,7 +157,8 @@ const ownDay = ({ viewer, search }: Shown) => opensOwnDay({ role: viewer.role, l
 function personalToday({ viewer, search, now }: Shown): WbNeed[] {
   const days = ownDayPeriod(search);
   const [window, compared] = [since(now, 2 * days - 1), since(now, 3 * days - 1)];
-  const [light, heavy] = ownJournal(viewer, window);
+  // Only the weekly card reads reports. Keep the two weeks it uses to resolve an empty week.
+  const [light, heavy] = ownJournal(viewer, window, since(now, 13));
   return [
     ...ownWork(viewer, now, window), ...WAITING, ...all("team"), ...(leads(viewer) ? byDays([since(now, 3)], ["work"]) : []),
     ...light, ...all("pot"), ...handedOver(viewer, now), ...heavy,
@@ -221,7 +222,7 @@ const SCREENS: readonly Screen[] = [
   {
     at: /^\/(?:today)?$/, limits: WEEKS,
     needs: (at) => (ownDay(at) ? personalToday(at) : teamToday(at)),
-    rest: (at) => (ownDay(at) ? teamNumbers(since(at.now, 2 * ownDayPeriod(at.search) - 1)) : belowTeamToday(at)),
+    rest: (at) => (ownDay(at) ? teamNumbers(since(at.now, ownDayPeriod(at.search) - 1)) : belowTeamToday(at)),
   },
   {
     at: /^\/shifts(?:\/mine)?$/, limits: WEEKS,

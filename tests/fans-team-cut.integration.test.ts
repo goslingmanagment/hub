@@ -103,6 +103,7 @@ function reads(page: string, ref: string): Record<string, string> {
     fanPulseList: `/api/v1/fan-pulse/${page}`,
     fanPulsePreviews: `/api/v1/fan-pulse/${page}/previews?members=1,2`,
     fanPulseHistory: `/api/v1/fan-pulse/${page}/members/1`,
+    pageFanChatPreview: `/api/v1/pages/${page}/fans/${ref}/chat-preview`,
     pageConversationPreview: `/api/v1/pages/${page}/conversations/${ref}/preview`,
     spenderDetail: `/api/v2/spenders/fansly/${ref}?scope=page&pageLabel=${page}&period=lifetime`,
     spenderSeries: `/api/v2/spenders/fansly/${ref}/series?scope=page&pageLabel=${page}&period=30d`,
@@ -116,7 +117,7 @@ describe("fans: a chatter reads the fans of their teams' pages only (package M)"
       const response = await get(url);
       expect(response.statusCode, `${key} ${url}: ${response.body}`).toBe(403);
     }
-    for (const key of ["pageSubscribers", "pageFanCard", "pageFanDetail", "pageFanTransactions", "pageFanWorkedWith"]) {
+    for (const key of ["pageSubscribers", "pageFanCard", "pageFanDetail", "pageFanChatPreview", "pageFanTransactions", "pageFanWorkedWith"]) {
       const response = await get(reads("alfa-2", FAN_A)[key]!);
       expect(response.statusCode, `${key}: ${response.body}`).toBe(200);
     }

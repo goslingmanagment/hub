@@ -803,10 +803,9 @@ export async function getPageSubscribersReport(
 
 export async function getPageFollowersReport(
   app: AppContext,
-  pageLabel: string,
+  page: Awaited<ReturnType<typeof getPageSummary>>,
   input: FollowerListQuery,
 ): Promise<FollowerListResponse> {
-  const page = await getPageSummary(app, pageLabel);
   const rows = await listFollowersForPage(app.db, {
     pageId: page.id,
     limit: input.limit,

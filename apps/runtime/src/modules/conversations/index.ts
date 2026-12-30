@@ -2,7 +2,7 @@ import { routeSchemas } from "@agency_hub_core/contracts";
 import { searchArchiveMessages } from "@agency_hub_core/db";
 
 import { pageScopeFor } from "../../api/request-auth.ts";
-import { getPageConversationPreviewReport } from "../../services/conversations.ts";
+import { getPageConversationPreviewReport, getPageFanChatPreview } from "../../services/conversations.ts";
 import {
   getPageConversationProfile,
   getPageFanProfile,
@@ -67,6 +67,14 @@ export function registerConversationsRoutes(server: ApiServer, ctx: ApiModuleCon
       request.params.pageLabel,
       request.params.conversationId,
     );
+  });
+
+  server.get("/api/v1/pages/:pageLabel/fans/:platformUserId/chat-preview", {
+    schema: routeSchemas.pageFanChatPreview,
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const principal = await asFanReader(appContext, await requirePrincipal(request));
+    return getPageFanChatPreview(appContext, principal, request.params, request.query);
   });
 
   server.get("/api/v1/pages/:pageLabel/conversations/:platformConversationId/preview", {

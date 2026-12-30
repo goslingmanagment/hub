@@ -6952,6 +6952,20 @@ const baseRouteSchemas = {
       404: errorResponseSchema,
     },
   },
+  pageFanChatPreview: {
+    auth: { kind: "any-session", scope: "page" },
+    tags: ["conversations"],
+    summary: "The newest visible chat of a fan on this page and its recent messages",
+    params: pageFanParamsSchema,
+    querystring: pageConversationPreviewQuerySchema,
+    response: {
+      200: z.object({ conversationRef: z.string().nullable(), messages: z.array(pageConversationPreviewMessageSchema) }),
+      400: errorResponseSchema,
+      401: errorResponseSchema,
+      403: errorResponseSchema,
+      404: errorResponseSchema,
+    },
+  },
   pageConversationPreview: {
     auth: { kind: "any-session", scope: "page" },
     tags: ["conversations"],

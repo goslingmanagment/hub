@@ -41,11 +41,13 @@ export interface WbRowsState {
 }
 
 export interface WbRowsAnswer extends WbRowsState {
-  /** There is more of what was asked: the same address with this alone. `cursor` stays the first portion's. */
+  /** There is more of what was asked: ask with `more` and, on a tier walk, any `held` hints. `cursor` stays the first portion's. */
   more: string | null;
+  /** A continuation can come from a newer snapshot. This is its actual cursor, never a stream acknowledgement. */
+  readAt?: WbCursor;
   /**
    * Of an answer to `since` alone, which has no rows and no parts: what changed after that place up to `cursor`, of every kind but
-   * `WB_ASKED_KINDS`. Null — the rows are to be asked for anew.
+   * `WB_ASKED_KINDS`. `workOnly` excludes the chat lane too. Null — the rows are to be asked for anew.
    */
   changes?: WireChange[] | null;
 }

@@ -21,7 +21,7 @@ const reads: ReadonlySet<string> = new Set([
   "teamShiftSales", "teamShiftReports", "teamShiftReview", "teamShiftReviewSummary", "teamShiftReviewChat", "reviewNotes", "teamWinBackApproaches", "teamWinBackResults",
   "fanPages", "fanPulsePages", "fanPulseList", "fanPulsePreviews", "fanPulseHistory", "fanSources", "fanSourceList", "fanSourceHistory",
   "pageFanCard", "pageFanDetail", "pageFanProfile", "pageFanProfileVersion", "pageFanProfileVersions",
-  "pageFanTransactions", "pageFanWorkedWith", "crossPageFanDetail", "crossPageFanTransactions", "pageConversationPreview",
+  "pageFanTransactions", "pageFanWorkedWith", "crossPageFanDetail", "crossPageFanTransactions", "pageConversationPreview", "pageFanChatPreview",
   "pageDeletedFans", "pageFollowers", "pageSubscribers", "pageSpenderAutoListDetail", "pageSpenderAutoLists",
   "spenders", "spenderDetail", "spenderSeries",
 ] satisfies KernelOperationKey[]);

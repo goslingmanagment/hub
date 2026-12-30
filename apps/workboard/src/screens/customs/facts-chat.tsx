@@ -4,9 +4,10 @@ import { Link } from "react-router";
 import type { CustomBoardOrder } from "@agency_hub_core/contracts";
 import { normalizeDmMessageText } from "@agency_hub_core/shared";
 import { cx, Skeleton } from "@agency_hub_core/ui";
+import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { buildMessagesUrl } from "@agency_hub_core/ui/platformUrls";
 import { formatDateTime, formatUsdFromCents } from "@agency_hub_core/look/format";
-import { usePageConversationPreview, usePageFanDetail } from "@/shared/fanReads";
+import { usePageConversationPreview, usePageFanChatPreview, usePageFanDetail } from "@/shared/fanReads";
 import { Collapse } from "./facts-motion";
 import { tint } from "./facts-steps";
 import { initialsOf } from "./facts-words";
@@ -15,22 +16,30 @@ type Fan = NonNullable<CustomBoardOrder["fan"]>;
 
 /**
  * Only mounted for an expanded row, never in the extension's frame. The quote and recent messages have different dates.
- * `chat` — the number of his chat, when what is expanded says it (an order does); without it his card is asked, except on
- * OnlyFans: a chat there has its fan's number.
+ * An order can name the chat. A finding asks for the latest chat and messages together, except on OnlyFans
+ * where the fan id already identifies the conversation.
  */
 export function FanChatLink({ fan, page, chat: said, preview = false, after }: {
   fan: Fan; page: string; chat?: string | null | undefined; preview?: boolean; after?: string | null | undefined;
 }) {
   const { platform, fanRef } = fan;
   const asked = said === undefined && platform !== "onlyfans";
-  const detail = usePageFanDetail(page, asked ? fanRef : "");
-  const id = asked ? detail.data?.conversationRef ?? null : said ?? (platform === "onlyfans" ? fanRef : null);
-  const chat = usePageConversationPreview(page, preview ? id : null, { limit: 6 });
-  const messages = chat.data?.messages.filter((message) => !after || Date.parse(message.createdAt) > Date.parse(after));
+  const byFan = preview && asked;
+  const recent = usePageFanChatPreview(page, byFan ? fanRef : null);
+  // If messages fail, keep the direct link obtainable from the card. Do not retry denied reads.
+  const status = recent.isError ? hubErrorStatus(recent.error) : null;
+  const linkOnly = byFan && recent.isError && (status === null || status >= 500);
+  const detail = usePageFanDetail(page, asked && (!preview || linkOnly) ? fanRef : "");
+  const lookup = byFan && !linkOnly ? recent : detail;
+  const found = lookup.isError ? null : lookup.data?.conversationRef ?? null;
+  const id = asked ? found : said ?? (platform === "onlyfans" ? fanRef : null);
+  const byId = usePageConversationPreview(page, preview && !byFan ? id : null, { limit: 6 });
+  const chat = byFan ? recent : byId;
+  const messages = chat.isError ? undefined : chat.data?.messages.filter((message) => !after || Date.parse(message.createdAt) > Date.parse(after));
   const url = platform === "fansly" || platform === "onlyfans" ? buildMessagesUrl(platform, id) : null;
   const card = `/fans/${encodeURIComponent(page)}/${encodeURIComponent(platform)}/${encodeURIComponent(fanRef)}`;
-  const resolving = detail.isLoading;
-  const showPreview = Boolean(!resolving && preview && id && !(after && messages?.length === 0));
+  const resolving = lookup.isLoading;
+  const showPreview = Boolean(preview && status !== 404 && (chat.isError || (!resolving && id && !(after && messages?.length === 0))));
   if (!preview && resolving) return <Skeleton width={112} height={18} />;
   return (
     <>

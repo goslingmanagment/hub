@@ -1,5 +1,5 @@
 import {
-  parseWbCursor, WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, wbPulsePageRead, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
+  parseWbCursor, WB_KIND_LANES, WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
 } from "@agency_hub_core/shared";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
@@ -15,25 +15,36 @@ const ROUNDS_MAX = 8;
 
 export interface RowsQuery {
   tier?: "1";
+  held?: string[];
   need?: string[];
   more?: string;
   /** What changed after it, of the rows of a visit before; with what else they are of. */
   since?: WbCursor;
+  workOnly?: "1";
   epoch?: string;
   rights?: string;
 }
 
 export type AskRows = (query: RowsQuery) => Promise<WbRowsAnswer>;
-type Portion = WbRowsAnswer & { list?: WbPageRead };
+type Portion = WbRowsAnswer & { list?: WbPageRead; updates?: readonly WireChange[] };
+type Replacement = { base?: RowsBase };
+
+const joined = ({ rows, updates }: Portion) => updates?.length ? [...rows, ...updates] : rows;
 
 /** So many walks through the lists of «Пульс» side by side: a screen of several pages waits for them all. */
 const LISTS_AT_ONCE = 3;
 /** The requests for these parts. The lists are megabytes: nothing else waits behind one. */
 function walksOf(needs: readonly WbNeed[]): string[][] {
   const lists = needs.filter(wbPulsePageRead);
-  if (!lists.length) return wbNeedQueries(needs);
+  // An empty week may need a card outside the period. Do not make the figures wait behind
+  // that unbounded report read, or collapse the entire period back to small portions.
+  const rest = needs.filter((need) => !wbPulsePageRead(need));
+  const batches = rest.some((need) => need.kind === "sale" && wbPeriodRead(need))
+    ? [rest.filter(wbPeriodRead), rest.filter((need) => !wbPeriodRead(need))]
+    : [rest];
+  if (!lists.length) return batches.flatMap(wbNeedQueries);
   const lanes = Array.from({ length: LISTS_AT_ONCE }, (_, lane) => lists.filter((_need, i) => i % LISTS_AT_ONCE === lane));
-  return [needs.filter((need) => !wbPulsePageRead(need)), ...lanes].flatMap(wbNeedQueries);
+  return [...batches, ...lanes].flatMap(wbNeedQueries);
 }
 
 /** The memory was replaced, or something was taken from the reader, after the answer was asked for: it may bring back what is gone. */
@@ -66,6 +77,8 @@ export class RowLoader {
   private flushing = false;
   /** A background tier may yield its next portion to the parts the open desk is waiting for. */
   private readonly interactive = new Set<Promise<void>>();
+  private readonly periods = new Set<Promise<void>>();
+  private readonly catchingUp = new WeakMap<RowsBase, { work: number; reply: Promise<WbRowsAnswer> }>();
   /** The parts that are on their way without having been asked for: whoever lacks one of them waits for it. */
   private readonly coming = new Set<WbRowSet>();
   /** Which walk through everything it is: a later one ends the one before. */
@@ -111,12 +124,17 @@ export class RowLoader {
     const coming = new WbRowSet();
     coming.load(parts, []);
     this.coming.add(coming);
-    const brought = await rest;
-    this.coming.delete(coming);
-    const taken = brought !== null && store.era === era;
-    if (taken) store.add(brought.sets, brought.rows);
-    this.flushSoon();
-    return taken;
+    const release = store.holdPortions();
+    try {
+      const brought = await rest;
+      const taken = brought !== null && store.era === era;
+      if (taken) store.add(brought.sets, brought.rows);
+      return taken;
+    } finally {
+      this.coming.delete(coming);
+      release();
+      this.flushSoon();
+    }
   }
 
   /** Why these parts are not here; null — they are on their way. */
@@ -153,7 +171,11 @@ export class RowLoader {
     for (;;) {
       try {
         let era = store.era;
-        for await (const answer of this.portions({ tier: "1" })) {
+        if (store.base && this.periods.size) {
+          await this.yieldToPeriod();
+          if (this.walk !== walk || store.era !== era) return false;
+        }
+        for await (const answer of this.portions({ tier: "1" }, { background: true })) {
           if (this.walk !== walk) return false;
           if (store.base === null) {
             const rows = new WbRowSet();
@@ -163,6 +185,16 @@ export class RowLoader {
             era = store.era;
           } else {
             this.take(answer, era);
+          }
+          // The screen can discover its questions only after the new rows have been rendered.
+          // Yield a task to its effects before asking for another megabyte.
+          if (answer.more && !this.interactive.size && !this.periods.size) {
+            await new Promise<void>((resume) => setTimeout(resume, 0));
+            if (this.walk !== walk || store.era !== era) return false;
+          }
+          if (answer.more && this.periods.size) {
+            await this.yieldToPeriod();
+            if (this.walk !== walk || store.era !== era) return false;
           }
           while (answer.more && this.interactive.size) {
             await Promise.allSettled(this.interactive);
@@ -177,6 +209,19 @@ export class RowLoader {
         throw error;
       }
     }
+  }
+
+  /** Let the foreground read finish and then skip the intervals it brought. A stalled request
+   * must not keep the tab from warming up: after a second the tier may overlap it. */
+  private async yieldToPeriod(): Promise<void> {
+    const given = [...this.periods];
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled(given),
+      new Promise<void>((resume) => { timeout = setTimeout(resume, SECOND); }),
+    ]);
+    clearTimeout(timeout);
+    for (const period of given) this.periods.delete(period);
   }
 
   private setNothing(nothing: NonNullable<RowLoader["nothing"]>): void {
@@ -194,17 +239,17 @@ export class RowLoader {
     const walk = ++this.walk;
     const rows = new WbRowSet();
     let era = store.era;
-    const first: { base?: RowsBase } = {};
+    const first: Replacement = {};
     if (this.nothing !== null) this.setNothing({ ...this.nothing, asking: true });
     const asked = new Map<string, WbNeed>();
     const take = async (query: RowsQuery) => {
-      for await (const answer of this.portions(query)) {
+      for await (const answer of this.portions(query, { replacement: first })) {
         if (this.walk !== walk || store.era !== era) throw new Outlived();
         const base = first.base ??= baseOf(answer);
         // Even a continuation runs under today's grants. Never finish a replacement with a different viewer's rows.
         const lost = this.dropIfLost(answer, era);
         if (!sameScope(base, answer) || base.cut !== answer.cut) throw new Outlived();
-        rows.load(answer.sets, answer.rows, answer.list);
+        rows.load(answer.sets, joined(answer), answer.list);
         if (lost) {
           store.replace(base, rows);
           era = store.era;
@@ -227,7 +272,7 @@ export class RowLoader {
       const needs = missing(rows, base.viewer).filter((need) => !asked.has(wbNeedText(need)));
       if (needs.length === 0) break;
       for (const need of needs) asked.set(wbNeedText(need), need);
-      for (const need of walksOf(needs)) await take({ need });
+      for (const need of walksOf(rows.missingDays(needs))) await take({ need });
     }
     if (this.walk !== walk || store.era !== era) throw new Outlived();
     this.clear();
@@ -248,19 +293,98 @@ export class RowLoader {
     for (const part of this.parts.values()) clearTimeout(part.timer);
     this.parts.clear();
     this.queue.clear();
+    this.periods.clear();
+    this.interactive.clear();
   }
 
-  private async *portions(first: RowsQuery): AsyncGenerator<Portion> {
+  /** A bounded hint, recomputed after each foreground read. Not used on renewal: those rows
+   * are a different memory and may belong to a different reader. */
+  private background(query: RowsQuery): RowsQuery {
+    let room = Math.min(1_800, WB_NEEDS_TEXT_MAX - (query.more?.length ?? 0));
+    const held: string[] = [];
+    for (const need of this.options.store.source.heldDays()) {
+      if (!wbPeriodRead(need)) continue;
+      const text = wbNeedText(need);
+      room -= encodeURIComponent(text).length + "held=&".length;
+      if (room < 0 || held.length >= 30) break;
+      held.push(text);
+    }
+    return held.length ? { ...query, held } : query;
+  }
+
+  private async *portions(
+    first: RowsQuery,
+    { background, parts, replacement }: { background?: boolean; parts?: readonly WbNeed[]; replacement?: Replacement },
+  ): AsyncGenerator<Portion> {
     let query: RowsQuery | null = first;
     const seen = new Set<string>();
-    while (query !== null) {
-      const answer: WbRowsAnswer = await this.options.ask(query);
-      // Sets name only finished pages. Remember earlier portions too, without advancing the stream's cursor.
-      for (const row of answer.rows) if (row.k === "pulse" && !("del" in row)) seen.add(row.i);
-      const through = answer.sets.some(wbPulsePageRead) ? parseWbCursor(answer.cursor)?.chat : undefined;
-      yield through === undefined ? answer : { ...answer, list: { kind: "pulse", through, seen } };
-      query = answer.more === null ? null : { more: answer.more };
+    const release = this.options.store.holdPortions(parts);
+    try {
+      while (query !== null) {
+        const { store, ask } = this.options;
+        const { era } = store;
+        const answer: WbRowsAnswer = await ask(background ? this.background(query) : query);
+        const base = replacement ? replacement.base : store.base;
+        const updates = base && store.era === era && sameScope(base, answer)
+          ? await this.updatesTo(base, answer, era, !!replacement)
+          : undefined;
+        // Sets name only finished pages. Remember earlier portions too, without advancing the stream's cursor.
+        for (const row of answer.rows) if (row.k === "pulse" && !("del" in row)) seen.add(row.i);
+        const through = answer.sets.some(wbPulsePageRead) ? parseWbCursor(answer.cursor)?.chat : undefined;
+        yield { ...answer, ...(updates && { updates }), ...(through !== undefined && { list: { kind: "pulse", through, seen } }) };
+        query = answer.more === null ? null : { more: answer.more };
+      }
+    } finally {
+      release();
     }
+  }
+
+  /**
+   * A sales split can change both a resident day and a missing day in one revision.
+   * If HTTP beat the stream, join all work changes before publishing any part of that
+   * revision. During replacement the stream itself waits for us. Never advance its cursor.
+   */
+  private async updatesTo(base: RowsBase, answer: WbRowsAnswer, era: number, replacing: boolean): Promise<WireChange[] | undefined> {
+    if (!answer.sets.some(({ kind }) => WB_KIND_LANES[kind] === "work") &&
+        !answer.rows.some(({ k }) => WB_KIND_LANES[k] === "work")) return;
+    // A row at an unchanged revision can have different fields under a new wire cut.
+    if (base.cut !== answer.cut) {
+      if (!replacing) this.options.onOther();
+      throw new Outlived();
+    }
+    const work = parseWbCursor(answer.readAt ?? answer.cursor)!.work;
+    if (work <= parseWbCursor(base.cursor)!.work) return;
+    const { store } = this.options;
+    const walk = this.walk;
+    let next: WbRowsAnswer;
+    try {
+      next = await this.workChanges(base, work);
+    } catch (error) {
+      // The stream may have delivered the entire update while its HTTP copy was on the way.
+      if (!replacing && walk === this.walk && store.era === era && store.base && parseWbCursor(store.base.cursor)!.work >= work) return;
+      throw error;
+    }
+    if (sameScope(base, next) && next.cut === answer.cut && next.changes && parseWbCursor(next.cursor)!.work >= work) {
+      return next.changes.filter(({ k }) => WB_KIND_LANES[k] === "work");
+    }
+    // Access changed or the gap is too large to close. Rebuild the memory in one step.
+    if (store.era === era) {
+      this.dropIfLost(next, era);
+      if (!replacing) this.options.onOther();
+    }
+    throw new Outlived();
+  }
+
+  /** Simultaneous reads of the same memory can share one catch-up. A new frame replaces the base. */
+  private workChanges(base: RowsBase, work: number): Promise<WbRowsAnswer> {
+    const current = this.catchingUp.get(base);
+    if (current && current.work >= work) return current.reply;
+    const { cursor: since, epoch, rights } = base;
+    const reply = this.options.ask({ since, epoch, rights, workOnly: "1" }).finally(() => {
+      if (this.catchingUp.get(base)?.reply === reply) this.catchingUp.delete(base);
+    });
+    this.catchingUp.set(base, { work, reply });
+    return reply;
   }
 
   /** The same access check for a replacement, a side read and the reply to a cached copy. */
@@ -292,7 +416,7 @@ export class RowLoader {
 
   private take(answer: Portion, era: number): void {
     if (!this.current(answer, era)) throw new Outlived();
-    this.options.store.add(answer.sets, answer.rows, answer.list);
+    this.options.store.add(answer.sets, joined(answer), answer.list);
   }
 
   private forget(part: Part): void {
@@ -324,6 +448,9 @@ export class RowLoader {
       if (parts.some(({ need }) => need.kind === "pulse")) {
         this.interactive.add(run);
         void run.finally(() => this.interactive.delete(run));
+      } else if (parts.some(({ need }) => wbPeriodRead(need) && need.days!.from !== need.days!.to)) {
+        this.periods.add(run);
+        void run.finally(() => this.periods.delete(run));
       }
     });
   }
@@ -332,9 +459,12 @@ export class RowLoader {
     const { store } = this.options;
     const era = store.era;
     let failure: unknown = null;
-    await Promise.all(walksOf(parts.map((part) => part.need)).map(async (need) => {
+    // The days already here count towards the answer too. Hold them even if the screen closes mid-read.
+    const requested = parts.map((part) => part.need);
+    const gaps = store.source.missingDays(requested);
+    await Promise.all(walksOf(gaps).map(async (need) => {
       try {
-        for await (const answer of this.portions({ need })) this.take(answer, era);
+        for await (const answer of this.portions({ need }, { parts: requested })) this.take(answer, era);
       } catch (error) {
         failure ??= error;
       }
@@ -343,14 +473,13 @@ export class RowLoader {
       const text = wbNeedText(part.need);
       // The memory was replaced meanwhile, and with it every question.
       if (this.parts.get(text) !== part) continue;
-      if (isWhole(store.source, part.need)) {
+      // After a screen closes, trimming can evict days of its read. Do not mark those absent for a later visit.
+      if (isWhole(store.source, part.need) || (part.holders === 0 && (failure !== null || part.need.days))) {
         this.parts.delete(text);
       } else if (failure === null) {
         // Asked for and not to be had from the rows: nobody asks again.
         part.state = "absent";
         part.error = null;
-      } else if (part.holders === 0) {
-        this.parts.delete(text);
       } else if (failure instanceof Outlived) {
         if (store.era !== era) this.enqueue(text, part);
         // Everything is being read anew (`onOther`), and brings this too: until then the same answer would come again.

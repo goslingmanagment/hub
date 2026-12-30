@@ -18,8 +18,10 @@ const OF = "x-rows-of";
 /** Then everything is read whole once more: days long past and the word of what is gone would only pile up. */
 const KEPT_MAX_MS = 7 * 86_400_000;
 
+// Older tabs could evict days before a continuation certified them. Never restore such a copy.
+const COPY_VERSION = 2;
 /** The reader, their rights, the revisions, and everything a row's shape and words depend on but its own revision. */
-const keyOf = ({ epoch, schema, cut, rights, viewer }: RowsBase) => JSON.stringify([viewer.userId, rights, epoch, schema, cut, WB_ASKED_KINDS]);
+const keyOf = ({ epoch, schema, cut, rights, viewer }: RowsBase) => JSON.stringify([COPY_VERSION, viewer.userId, rights, epoch, schema, cut, WB_ASKED_KINDS]);
 
 export interface KeptRows {
   cursor: WbCursor;

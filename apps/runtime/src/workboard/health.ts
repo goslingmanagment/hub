@@ -46,11 +46,24 @@ export async function workboardDays(db: Database, now: Date): Promise<{ days: nu
  * the transaction the rows themselves are read in. What it says changes only when something happened, not with the clock.
  */
 export async function wbHealth(
-  db: Database, now: Date, kinds: readonly WbKind[] = WB_KINDS, ruleHashOf: (kind: string) => string = wbRuleHash,
+  db: Database, now: Date, kinds?: readonly WbKind[], ruleHashOf?: (kind: string) => string,
 ): Promise<WbHealth> {
   const states = await readWbKinds(db);
   const lanes = await readWbState(db);
   const ledger = await readWbLedgerHealth(db, now);
+  return healthOf({ states, lanes, ledger, now }, kinds, ruleHashOf);
+}
+
+/** A row read already has these in the very same repeatable-read snapshot. Include unfilled kinds. */
+export function healthOf(
+  { states, lanes, ledger, now }: {
+    states: ReadonlyMap<string, WbKindState>;
+    lanes: Awaited<ReturnType<typeof readWbState>>;
+    ledger: Awaited<ReturnType<typeof readWbLedgerHealth>>;
+    now: Date;
+  },
+  kinds: readonly WbKind[] = WB_KINDS, ruleHashOf: (kind: string) => string = wbRuleHash,
+): WbHealth {
   const doubtful = new Map<WbKindName, Date>();
   const unverified: WbHealth["unverified"] = [];
   const rebuilding: WbKindName[] = [];
