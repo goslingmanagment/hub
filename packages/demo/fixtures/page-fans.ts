@@ -1146,6 +1146,19 @@ export const pageFanHandlers: DemoHandlers = {
     };
   },
 
+  pageFanChatPreview: (request) => {
+    const page = resolvePage(request);
+    if (isReply(page)) return page;
+    const item = findPageFan(page, request.params.platformUserId ?? "");
+    if (!item) return demoError(404, "not_found", "Фан не найден на этой странице");
+    if (!item.dm) return { conversationRef: null, messages: [] };
+    const limit = Math.min(25, Math.max(1, queryNumber(request, "limit", 10)));
+    return {
+      conversationRef: item.dm.conversationId,
+      messages: previewMessages(page, item, request.now, Math.min(limit, Math.max(3, Math.floor(item.dm.storedMessageCount / 2)))),
+    };
+  },
+
   pageConversationPreview: (request) => {
     const page = resolvePage(request);
     if (isReply(page)) return page;

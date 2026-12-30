@@ -11,8 +11,9 @@ const alone: typeof numbers = { ...numbers, build: (rows, query, viewer, now) =>
  * rows; a week of the whole team's weighs more than everything else in it and is a moment behind: until then the numbers
  * stand without the average, as those of a person who has no team.
  */
-export function useOwnNumbers(query: WbAccountShiftNumbersQuery | null): Answered<AccountShiftNumbersResponse> {
-  const read = useAnswer(numbers, query);
-  const own = useBuilt(alone, read.isPending ? query : null);
+export function useOwnNumbers(query: WbAccountShiftNumbersQuery | null, withTeam = true): Answered<AccountShiftNumbersResponse> {
+  // The previous period contributes only personal deltas. Its team average is never shown.
+  const read = useAnswer(withTeam ? numbers : alone, query);
+  const own = useBuilt(alone, withTeam && read.isPending ? query : null);
   return own.state === "here" ? { ...read, data: own.value, error: null, isPending: false, isError: false } : read;
 }

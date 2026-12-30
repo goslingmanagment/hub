@@ -204,7 +204,10 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     and the rows plain, nginx compresses them (brotli, `agency-site/deploy/server-nginx.sh`). `workboard/reader.ts` says
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
-    by `wireOf` alone. A new kind joins with one line in
+    by `wireOf` alone. An explicit period read can take up to 4,000 rows or 4 MB on its first answer. A background
+    `tier` can skip whole date ranges already received by the tab (`held`). This hint neither grants nor certifies
+    any rows. Only the server's completed sets count, for their original users and pages.
+    A new kind joins with one line in
     `workboard/depths.ts` (how much of it a tab holds from the start) or with its name in `WB_ASKED_KINDS`
     (`packages/shared/src/wb/types.ts`: nothing, a row is read by its key), and in `snapshot.ts` when a first screen shows it. A kind made of another's rows is whole no earlier than that one is, so a list
     says «Считаем» and is never a part of itself.
@@ -236,7 +239,7 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     writers, `on` computes all anew.
   - In a tab they are `apps/workboard/src/shared/rows` (`tab.ts` puts it together), in its memory: the page's
     `#wb-snapshot` (a page without one asks at once) and `#wb-rest`, one stream of changes, the rest loaded beside it. For the next
-    opening the tab keeps one copy of that memory in Cache Storage (`keep.ts`; not in the preview, nor in a frame): written when it is whole,
+    opening the tab keeps one versioned copy of that memory in Cache Storage (`keep.ts`; not in the preview, nor in a frame): written when it is whole,
     then every ten minutes and when the tab is left; read only by a page of the same login, rights, epoch, `schema` and `cut`; and joined to
     the page's rows in one step with what changed since, so no screen shows it before Hub's word. A sign-out, a 401, `revoke` and
     `resync` for the rights or the epoch erase it, and a page of anybody else does. Erased, it is gone for every tab: each writes only into
@@ -248,11 +251,18 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     asked for the period with nothing beside it: thirty days open at once and are compared with nothing until the days before
     them are the rule's too. What no row knows (a review, a conversation, the lists
     of «Фаны», «Обучение», settings) is an ordinary query; which change asks for it again is one table, `shared/rows/signals.ts`.
+    For overlapping periods the tab asks for missing days, protecting the whole requested period from eviction
+    through its last portion even if the screen closes. A continuation reports its actual snapshot in `readAt`
+    when it differs from the walk's first cursor. If a read outruns the stream, the tab joins intervening work
+    changes (`since` with `workOnly=1`) before showing the sum. Concurrent reads can share this request.
+    A gap in chat history cannot force this read to restart. Only the stream advances its cursor.
     What is one press away may be asked for before it, one thing at a time and never in a hidden tab (`shared/quietly.ts`: the
     screens' code, the other tabs and periods of «Продажи»).
     A list of «Фаны» is one request: what its rows say and the counts beside them are in the list's own answer, and a filter picks
     before the page of the list is cut (`spenders.ts`, `reporting.ts`), never the browser out of rows it walked. The number of a fan's
-    chat is the server's word too: `conversationRef` of his card and of his order.
+    chat is the server's word too: `conversationRef` of his card and of his order. A finding without that reference
+    asks `pageFanChatPreview` on opening. The newest visible chat and its messages come from one snapshot with the
+    page's fan permissions. No messages or chat reference are added to the finding.
     A button that moves money takes `useMoneyOff()`: ten seconds without a word of Hub
     switch it off. A write's answer reaches its screen once the rows it changed are here (`RowsTab.wrote`, a second at most), so a
     mutation touches no rows; `hideRows` is for the few whose row Hub takes away in a later pass (a held send's matter).

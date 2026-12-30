@@ -1,7 +1,7 @@
-import { readWbKinds, readWbState, type Database, type WbKindState, type WbLaneState } from "@agency_hub_core/db";
+import { readWbKinds, readWbLedgerHealth, readWbState, type Database, type WbKindState, type WbLaneState } from "@agency_hub_core/db";
 import { wbCursorOf, type WbCursor, type WbHealth, type WbKindName, type WbLane } from "@agency_hub_core/shared";
 
-import { wbHealth } from "./health.ts";
+import { healthOf } from "./health.ts";
 import { WB_KINDS } from "./registry.ts";
 
 /** The version of the wire: the sum of the kinds' own. Another one on the other side — it does not read these rows. */
@@ -27,12 +27,13 @@ export async function readWbMoment(tx: Database): Promise<WbMoment> {
     const state = stored.get(kind);
     return state !== undefined && state.schema === schema && state.filledFrom !== null ? [[kind, state] as const] : [];
   }));
+  const now = new Date();
   const revs = { chat: lanes.chat.rev, work: lanes.work.rev };
   return {
     lanes, revs, kinds,
     cursor: wbCursorOf(revs),
     // One counted anew is enough for the cursor to say nothing.
     epoch: `${lanes.chat.epoch}.${lanes.work.epoch}`,
-    health: await wbHealth(tx, new Date()),
+    health: healthOf({ states: stored, lanes, now, ledger: await readWbLedgerHealth(tx, now) }),
   };
 }

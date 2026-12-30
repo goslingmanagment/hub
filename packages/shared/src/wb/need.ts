@@ -15,7 +15,7 @@ export function wbNeedText({ kind, keys, pages, users, days }: WbNeed): string {
   ].join(";");
 }
 
-/** Only a full page of the fan list may travel in large portions. */
+/** Only a full page of the fan list gets its own lane and list watermark. */
 export function wbPulsePageRead({ kind, pages, keys, users, days }: WbNeed): boolean {
   return kind === "pulse" && pages?.length === 1 && !keys && !users && !days;
 }

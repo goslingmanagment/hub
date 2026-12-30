@@ -14,7 +14,7 @@ import { Compare } from "@/shared/ui/Compare";
 import { Mix } from "@/shared/ui/Mix";
 import { fmt, pct, secs } from "@/shared/format";
 import "@/shared/ui/home.css";
-import { useTodayBefore, useTodayNumbers, useTodayShifts } from "./data";
+import { useTodayBefore, useTodayFigures, useTodayNumbers, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences } from "./Preferences";
 import { usePreferences, type HomePreferences } from "./usePreferences";
@@ -27,7 +27,7 @@ function range(daily: Point[]) {
 }
 
 function useFigures(days: Days, quality = true) {
-  const sales = useTodayShifts(days);
+  const sales = useTodayFigures(days);
   const numbers = useTodayNumbers(days, undefined, true, quality);
   const period = useMemo(() => sales.data && asPeriod(sales.data.stats, numbers.data), [sales.data, numbers.data]);
   return { sales, numbers, period };

@@ -65,7 +65,7 @@ export function FollowersPage() {
       <div className="wb-content">
         <div className="fan-toolbar">
           <Segmented label="Фолловеры" value={segment} onChange={(next) => update({ filter: next === "all" ? null : next })} options={SEGMENTS} />
-          <SearchInput value={query} onChange={(value) => update({ query: value || null })} placeholder="Найти фолловера" />
+          <SearchInput value={query} delayMs={160} onChange={(value) => update({ query: value || null })} placeholder="Найти фолловера" />
         </div>
         <ListGate query={list} columns={6}>
           <p className="fan-sub">{countLine}</p>

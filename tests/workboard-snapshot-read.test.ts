@@ -15,11 +15,15 @@ const table = vi.hoisted(() => ({
   ms: 0,
   away: "",
   read: [] as string[],
+  after: [] as (string | null)[],
 }));
 vi.mock("../apps/runtime/src/workboard/moment.ts", async () => {
   const { WB_KINDS } = await import("../apps/runtime/src/workboard/registry.ts");
   const kinds = new Map(WB_KINDS.map(({ kind, schema }) => [kind, { schema, filledFrom: "2026-01-01" }]));
-  return { WB_SCHEMA: 1, readWbMoment: async () => ({ kinds, cursor: "c:1.w:1", epoch: "1.1", health: {} }) };
+  return { WB_SCHEMA: 1, readWbMoment: async () => ({
+    kinds, cursor: "c:1.w:1", epoch: "1.1", health: {}, revs: { chat: 1, work: 1 },
+    lanes: { chat: { floorRev: 1 }, work: { floorRev: 0 } },
+  }) };
 });
 vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
   ...(await original<typeof Wire>()),
@@ -29,7 +33,15 @@ vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
 }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...(await original<typeof Db>()),
-  readWbKeys: async (_: unknown, { kind, keys }: WbNeed) => (keys ?? Object.keys(table.docs[kind] ?? { 1: 1, 2: 1 })).map((key) => ({ kind, key, audience: { all: true } })),
+  readWbChanges: async (_: unknown, from: { chat: number; work: number }) => {
+    expect(from).toEqual({ chat: 1, work: 0 });
+    return [{ lane: "work", rev: 1, kind: "sale", key: "s", gone: null, audience: { all: true } }];
+  },
+  readWbKeys: async (_: unknown, { kind, keys }: WbNeed, after: string | null) => {
+    table.after.push(after);
+    return (keys ?? Object.keys(table.docs[kind] ?? { 1: 1, 2: 1 })).filter((key) => after === null || key > after)
+      .map((key) => ({ kind, key, audience: { all: true } }));
+  },
   readWbRows: async (_: unknown, [{ kind, keys }]: [Required<WbNeed>]) => {
     table.read.push(kind);
     vi.setSystemTime(Date.now() + table.ms);
@@ -56,7 +68,7 @@ const unheard: unknown[] = [];
 const hear = (reason: unknown) => { unheard.push(reason); };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T09:00:00Z") });
-  Object.assign(table, { bytes: {}, docs: {}, ms: 0, away: "", read: [] });
+  Object.assign(table, { bytes: {}, docs: {}, ms: 0, away: "", read: [], after: [] });
   unheard.length = 0;
   process.on("unhandledRejection", hear);
 });
@@ -126,6 +138,52 @@ describe("the rows of a page in two pieces", () => {
     expect(await restOf("?mode=compare")).toEqual([]);
     table.docs.pulsePage![8] = index(60);
     expect(await restOf("")).toEqual([]);
+  });
+
+  it("can close the sales gap after chat history expired, without ignoring rights or narrowing rules", async () => {
+    const ask = (query: Parameters<typeof readRowsAnswer>[2], only: WbNeed[] | null = null) =>
+      readRowsAnswer(app, { viewer, only }, query, "b", new Date());
+    const { epoch, rights } = await ask({ need: "sale;keys=s" });
+    const lostChat = { since: "c:0.w:0", epoch, rights };
+    expect((await ask(lostChat)).changes).toBeNull();
+    const sales = { ...lostChat, workOnly: "1" } as const;
+    expect((await ask(sales)).changes).toMatchObject([{ k: "sale", i: "s" }]);
+    expect((await ask({ ...sales, rights: "other" })).changes).toBeNull();
+    expect((await ask({ ...sales, epoch: "old" })).changes).toBeNull();
+    expect(() => ask(sales, [])).toThrow();
+  });
+
+  it("returns a period of sales together, still bounding mixed, narrow and continued reads", async () => {
+    table.bytes = { sale: 800_000, custom: 800_000 };
+    const ask = (query: Parameters<typeof readRowsAnswer>[2], only: WbNeed[] | null = null) =>
+      readRowsAnswer(app, { viewer, only }, query, "b", new Date());
+    const month: WbNeed = { kind: "sale", days: { from: "2026-11-25", to: "2026-12-24" } };
+    const need = [wbNeedText(month)];
+    const all = await ask({ need });
+    expect([all.rows.length, all.sets, all.more]).toEqual([2, [month], null]);
+    table.bytes.work = 1_800_000;
+    const heavy = await ask({ need: [wbNeedText({ ...month, kind: "work" }), ...need] });
+    expect(heavy.rows).toHaveLength(2);
+    expect((await ask({ more: heavy.more! })).more).not.toBeNull();
+    expect((await ask({ need }, [month])).more).not.toBeNull();
+    const mixed = await ask({ need: ["custom;keys=9", ...need] });
+    expect(mixed.rows).toHaveLength(1);
+    expect((await ask({ more: mixed.more! })).more).not.toBeNull();
+  });
+
+  it("never certifies a skipped interval or uses its cursor for the next kind", async () => {
+    const days = { from: "2026-11-25", to: "2026-12-24" };
+    const sale: WbNeed = { kind: "sale", days };
+    const work: WbNeed = { kind: "work", days };
+    const needs = [sale, work].map(wbNeedText);
+    const more = Buffer.from(JSON.stringify({ tier: true, needs, after: "1", cursor: "c:1.w:1", epoch: "1.1" })).toString("base64url");
+    const ask = (held: WbNeed, only: WbNeed[] | null = null) =>
+      readRowsAnswer(app, { viewer, only }, { more, held: wbNeedText(held) }, "b", new Date());
+    const skipped = await ask(sale);
+    expect([skipped.sets, skipped.rows.map(({ i }) => i), table.after]).toEqual([[work], ["1", "2"], [null]]);
+    const personal = await ask({ ...sale, users: [1] });
+    expect([personal.sets, personal.rows.map(({ i }) => i)]).toEqual([[sale, work], ["2", "1", "2"]]);
+    expect((await ask(sale, [sale])).sets).toEqual([sale]);
   });
 
   it("enlarges explicit page reads only, never mixed continuations or a narrow reader", async () => {

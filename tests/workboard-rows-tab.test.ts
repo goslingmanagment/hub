@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  fanPulseAheadBuilder, packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
+  fanPulseAheadBuilder, WbRowSet, packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -11,9 +11,10 @@ import type { Built, Reading } from "../apps/workboard/src/shared/rows/answers.t
 import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
 import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
 import { eraseKeptRows, RowsKeeper } from "../apps/workboard/src/shared/rows/keep.ts";
-import type { RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
+import { RowLoader, type RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
 import { createRereader, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
 import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
+import { RowStore, baseOf } from "../apps/workboard/src/shared/rows/store.ts";
 import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
 import { setRowsTab, useAnswer, useAnswerOrAsk, useSummary } from "../apps/workboard/src/shared/rows/useBuilt.ts";
 import { QueryClient, QueryClientProvider, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -160,6 +161,88 @@ describe("the stream into the rows", () => {
     expect(hub.tab.store.base?.cursor).toBe("c:2.w:2");
   });
 
+  it("shares a work catch-up between two sales windows at the same revision", async () => {
+    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("b", 4)] }));
+    const first = "2026-12-01", second = "2026-12-02";
+    const earlier = screen(hub, total, { from: first, to: first });
+    await settle();
+    const later = screen(hub, total, { from: second, to: TODAY });
+    await settle();
+    const cursor = "c:8.w:2";
+    const rows = [sale("a", 3, first, 2), sale("b", 7, TODAY, 2)];
+    hub.rows[0]!.answer(answerOf({ cursor, sets: [days(first)], rows: rows.slice(0, 1) }));
+    hub.rows[1]!.answer(answerOf({ cursor, sets: [days(second, "2026-12-23")] }));
+    await settle();
+    expect(hub.rows.slice(2).map((read) => read.args)).toEqual([{ since: "c:1.w:1", epoch: "e", rights: "r", workOnly: "1" }]);
+    hub.rows[2]!.answer(answerOf({ cursor, changes: rows }));
+    await settle();
+    expect([earlier.sum, later.sum]).toEqual([["waiting", 3], ["waiting", 7]]);
+    expect(hub.tab.store.base?.cursor).toBe("c:1.w:1");
+  });
+
+  it.each(["cut", "history", "stream"])("does not mix two days when a newer read races a change of %s", async (how) => {
+    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("b", 4)] }));
+    const first = "2026-12-01", month = screen(hub, total, { from: first, to: TODAY });
+    const cursor = "c:1.w:2", cut = how === "cut" ? "y" : "x";
+    const rows = [sale("a", 3, first, 2), sale("b", 7, TODAY, 2)];
+    await settle();
+    hub.rows[0]!.answer(answerOf({ cut, cursor, sets: [days(first, "2026-12-23")], rows: rows.slice(0, 1) }));
+    await settle();
+    if (how === "stream") {
+      hub.frame("c:1.w:1", cursor, ...rows);
+      hub.rows[1]!.fail(new Error("offline"));
+    } else {
+      if (how === "history") {
+        hub.rows[1]!.answer(answerOf({ cursor, changes: null }));
+        await settle();
+      }
+      expect(hub.rows.at(-1)!.args).toEqual({ tier: "1" });
+      hub.rows.at(-1)!.answer(answerOf({ cut, cursor, rows, sets: [days(first, TODAY)] }));
+    }
+    await settle();
+    expect(month.sum).toEqual(["waiting", 10]);
+  });
+
+  it("does not let a delayed frame put a moved sale back after its new day was evicted", () => {
+    const first = "2026-12-01";
+    const store = new RowStore(() => first, 1);
+    store.replace(baseOf(stateOf()), new WbRowSet());
+    const month = days(first, TODAY);
+    const moved = sale("a", 3, "2026-11-30", 3);
+    const recent = sale("b", 7, TODAY, 3);
+    const release = store.holdPortions([month]);
+    store.add([month], [recent, moved]);
+    release();
+    expect(store.size).toBe(1);
+    const known = () => store.source.read("sale", month)?.map((row) => row.i);
+    expect(known()).toEqual(["b"]);
+    store.apply({ prev: "c:1.w:1", cursor: "c:1.w:2", changes: [sale("a", 3, first, 2)] });
+    expect(known()).toEqual(["b"]);
+    store.apply({ prev: "c:1.w:2", cursor: "c:1.w:3", changes: [moved, recent] });
+    expect(known()).toEqual(["b"]);
+  });
+
+  it.each(["stream", "side"])("does not revive an evicted sale moved out of the window by a newer %s read", async (via) => {
+    const pending = line<RowsQuery, WbRowsAnswer>();
+    const first = "2026-12-01", earlier = "2026-11-30";
+    const store = new RowStore(() => first, 1);
+    store.replace(baseOf(stateOf()), new WbRowSet());
+    const loader = new RowLoader({ ask: pending.ask, store, onOther: vi.fn(), onLoss: vi.fn() });
+    const month = days(first, TODAY);
+    const leave = loader.want([month]);
+    await settle();
+    const moved = sale("a", 5, earlier, 2);
+    if (via === "stream") store.apply({ prev: "c:1.w:1", cursor: "c:1.w:2", changes: [moved] });
+    else store.add([days(earlier)], [moved]);
+    store.add([days(TODAY)], [sale("b", 7)]);
+    expect(store.size).toBe(1);
+    pending.asked[0]!.answer(answerOf({ sets: [month], rows: [sale("a", 5, first), sale("b", 7)] }));
+    await settle();
+    expect(store.source.read("sale", month)?.map((row) => row.i)).toEqual(["b"]);
+    leave();
+    loader.stop();
+  });
+
   it("does not touch a frame whose neighbour was lost: everything is asked for anew, and the old numbers stay until it is here", async () => {
     const hub = start();
     const today = screen(hub, total, { from: TODAY, to: TODAY });
@@ -189,8 +272,13 @@ describe("the stream into the rows", () => {
     await settle();
     // The rows of today alone are here: nothing on the screen has moved, and the rest is asked for.
     expect([today.sum, month.sum]).toEqual([[5], [8]]);
-    expect(hub.rows[1]!.args).toEqual({ need: [`sale;days=2026-12-01..${TODAY}`] });
-    hub.rows[1]!.answer(answerOf({ cursor: "c:9.w:10", epoch: "e2", sets: [days("2026-12-01", TODAY)], rows: [sale("old", 4, "2026-12-01"), sale("a", 6)] }));
+    expect(hub.rows[1]!.args).toEqual({ need: ["sale;days=2026-12-01..2026-12-23"] });
+    hub.rows[1]!.answer(answerOf({ cursor: "c:9.w:10", epoch: "e2", sets: [days("2026-12-01", "2026-12-23")], rows: [sale("old", 4, "2026-12-01")] }));
+    await settle();
+    // The second read is a revision ahead of the first. The stream waits for the replacement.
+    expect([today.sum, month.sum]).toEqual([[5], [8]]);
+    expect(hub.rows[2]!.args).toEqual({ since: "c:9.w:9", epoch: "e2", rights: "r", workOnly: "1" });
+    hub.rows[2]!.answer(answerOf({ cursor: "c:9.w:10", epoch: "e2", changes: [sale("old", 4, "2026-12-01")] }));
     await settle();
     expect([today.sum, month.sum]).toEqual([[5, 6], [8, 10]]);
     // From the first of the answers: what changed between the two is told again.
@@ -454,6 +542,98 @@ describe("what is loaded beside the stream", () => {
     expect([hub.tab.store.size, hub.seen.otherBuilds]).toEqual([0, ["b"]]);
   });
 
+  it.each(["first", "continuation", "deletion"])("joins a newer %s to the resident sales before showing a sum", async (how) => {
+    const hub = start(stateOf({ sets: [days(TODAY)], rows: [sale("b", 4)] }));
+    const first = "2026-12-01";
+    const month = screen(hub, total, { from: first, to: TODAY });
+    await settle();
+    const asked = days(first, "2026-12-23");
+    expect(hub.rows[0]!.args.need).toEqual([wbNeedText(asked)]);
+    const cursor = "c:1.w:2";
+    const newer = sale("a", how === "deletion" ? 10 : 3, first, 2);
+    const changes = [newer, how === "deletion" ? gone("b", 2) : sale("b", 7, TODAY, 2)];
+    if (how === "continuation") {
+      hub.rows[0]!.answer(answerOf({ more: "last", rows: [sale("a", 6, first)] }));
+      await settle();
+      hub.rows[1]!.answer(answerOf({ readAt: cursor, sets: [asked] }));
+    } else hub.rows[0]!.answer(answerOf({ cursor, sets: [asked], rows: [newer] }));
+    await settle();
+    expect(month.sum).toEqual(["waiting"]);
+    expect(hub.rows.at(-1)!.args.since).toBe("c:1.w:1");
+    hub.rows.at(-1)!.answer(answerOf({ cursor, changes }));
+    await settle();
+    expect(month.sum).toEqual(["waiting", 10]);
+    expect(hub.tab.store.base?.cursor).toBe("c:1.w:1");
+    hub.frame("c:1.w:1", cursor, ...changes);
+    await settle();
+    expect(month.sum).toEqual(["waiting", 10]);
+  });
+
+  it.each(["portion", "stream", "replacement", "resident"])("keeps a sale across a pending read (%s)", async (source) => {
+    const pending = line<RowsQuery, WbRowsAnswer>();
+    let looking = true;
+    const store = new RowStore(() => looking ? "" : "9999-12-31", 1);
+    store.replace(baseOf(stateOf()), new WbRowSet());
+    const loader = new RowLoader({ ask: pending.ask, store, onOther: vi.fn(), onLoss: vi.fn() });
+    const first = "2026-12-01", month = days(first, TODAY);
+    const changed = source === "replacement";
+    const needed = source === "resident" ? days("2026-12-02", TODAY) : month;
+    if (source === "resident") store.add([days(first)], [sale("a", 5, first)]);
+    const reader = changed ? { rights: "new", viewer: packViewer({ ...VIEWER, role: "chatter", owner: false, pages: new Set([10]) }) } : {};
+    const renewing = changed ? loader.anew(() => [], true) : null;
+    const close = changed ? undefined : loader.want([month]);
+    await settle();
+    if (source === "resident") expect(pending.asked[0]!.args.need).toEqual([wbNeedText(needed)]);
+    if (source === "portion" || changed) {
+      pending.asked[0]!.answer(answerOf({ ...reader, more: "rest", rows: [sale("a", 5, first)] }));
+      await settle();
+    }
+    // Leave the screen. A newer sale can arrive before the first answer, or we might only have half the month.
+    close?.();
+    looking = false;
+    if (source === "stream") store.apply({ prev: "c:1.w:1", cursor: "c:1.w:2", changes: [sale("a", 6, first, 2)] });
+    store.add([days(TODAY)], [sale("b", 7)]);
+    expect(store.source.read("sale", month)).toBeNull();
+
+    looking = true;
+    const leave = changed ? undefined : loader.want([month]);
+    const old = source === "stream" ? [sale("a", 5, first)] : [];
+    pending.asked.at(-1)!.answer(answerOf({ ...reader, sets: [needed], rows: [...old, sale("b", 7)] }));
+    await settle();
+    await renewing;
+    const got = store.source.read("sale", month);
+    expect(got?.reduce((sum, row) => sum + Number(row.x), 0)).toBe(source === "stream" ? 13 : 12);
+    leave?.();
+    looking = false;
+    store.add([], []);
+    expect(store.source.read("sale", month)).toBeNull();
+    expect(store.source.read("sale", days(TODAY))).toHaveLength(1);
+    loader.stop();
+  });
+
+  it("asks once for three overlapping sales windows and resumes the background walk with only finished days", async () => {
+    const hub = start(null);
+    const month = screen(hub, total, { from: "2026-11-25", to: TODAY });
+    const recent = screen(hub, total, { from: "2026-12-17", to: TODAY });
+    const before = screen(hub, total, { from: "2026-12-10", to: "2026-12-18" });
+    hub.rows[0]!.answer(answerOf({ more: "tier-next", sets: [days(TODAY)], rows: [sale("a", 1)] }));
+    await settle(1);
+    const missing = days("2026-11-25", "2026-12-23");
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ tier: "1" }, { need: [wbNeedText(missing)] }]);
+    hub.rows[1]!.answer(answerOf({ more: "older", rows: [sale("b", 3, "2026-12-17")] }));
+    await settle();
+    expect(hub.rows[2]!.args).toEqual({ more: "older" });
+    expect(hub.rows).toHaveLength(3);
+    hub.frame("c:1.w:1", "c:1.w:2", sale("a", 2, TODAY, 2));
+    hub.rows[2]!.answer(answerOf({ sets: [missing], rows: [sale("c", 7, "2026-11-26")] }));
+    await settle();
+    expect(hub.rows[3]!.args).toEqual({ more: "tier-next", held: [wbNeedText(missing)] });
+    expect([month.sum, recent.sum, before.sum].map((sums) => [...new Set(sums)])).toEqual([
+      ["waiting", 12], ["waiting", 5], ["waiting", 3],
+    ]);
+    hub.rows[3]!.answer(answerOf());
+  });
+
   it("lets a short queue finish before requesting another background portion", async () => {
     const hub = start();
     await settle(200);
@@ -496,18 +676,21 @@ describe("what is loaded beside the stream", () => {
   });
 
   it("shows no number until all of the period is here, and asks one question for everybody who waits", async () => {
-    const hub = start();
+    const hub = start(stateOf({
+      sets: [days(TODAY), days("2026-12-21"), { ...days("2026-12-18", TODAY), pages: [11] }, { ...days("2026-12-18", TODAY), users: [2] }],
+      rows: [sale("a", 5), sale("b", 7, "2026-12-21")],
+    }));
     const week = { from: "2026-12-18", to: TODAY };
     const [one, other] = [screen(hub, total, week), screen(hub, total, week)];
     const day = screen(hub, total, { from: "2026-12-20", to: "2026-12-20" });
     await settle();
-    expect(hub.rows.map(({ args }) => args)).toEqual([{ need: [`sale;days=2026-12-18..${TODAY}`, "sale;days=2026-12-20..2026-12-20"] }]);
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ need: ["sale;days=2026-12-18..2026-12-20", "sale;days=2026-12-22..2026-12-23"] }]);
     // The first portion: a part of the week.
-    hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-20")], rows: [sale("x", 2, "2026-12-20"), sale("y", 1, "2026-12-19")], more: "rest" }));
+    hub.rows[0]!.answer(answerOf({ sets: [days("2026-12-18", "2026-12-20")], rows: [sale("x", 2, "2026-12-20"), sale("y", 1, "2026-12-22")], more: "rest" }));
     await settle();
     expect(hub.rows[1]!.args).toEqual({ more: "rest" });
     expect([one.sum, other.sum, day.sum]).toEqual([["waiting"], ["waiting"], ["waiting", 2]]);
-    hub.rows[1]!.answer(answerOf({ sets: [days("2026-12-18", TODAY)], rows: [sale("z", 4, "2026-12-18")] }));
+    hub.rows[1]!.answer(answerOf({ sets: [days("2026-12-22", "2026-12-23")], rows: [sale("z", 4, "2026-12-23")] }));
     await settle();
     expect([one.sum, other.sum]).toEqual([["waiting", 19], ["waiting", 19]]);
   });
@@ -1020,7 +1203,7 @@ describe("the page's own rows", () => {
     await settle();
     expect(three.sum).toEqual(["waiting", 12]);
     expect([lost.sum, other.sum]).toEqual([["waiting"], ["waiting"]]);
-    expect(hub.rows.slice(1).map(({ args }) => args)).toEqual(expect.arrayContaining([{ need: [wbNeedText(days("2026-12-01"))] }, { tier: "1" }]));
+    expect(hub.rows.slice(1).map(({ args }) => args)).toEqual(expect.arrayContaining([{ need: [wbNeedText(days("2026-12-01"))] }, { tier: "1", held: [wbNeedText(days("2026-12-22", "2026-12-23"))] }]));
     expect(hub.rows).toHaveLength(3);
   });
 });
@@ -1133,7 +1316,10 @@ describe("the rows of a visit before", () => {
     expect(asked(hub)).toHaveLength(1);
     answer(hub.rows[0]!);
     await settle();
-    expect(asked(hub).slice(1)).toEqual(expect.arrayContaining([{ need: [wbNeedText(MONTH)] }, { tier: "1" }]));
+    expect(asked(hub).slice(1)).toEqual([{ need: [wbNeedText(days("2026-11-24", "2026-12-23"))] }]);
+    // The failed cache read has no authority over the tier, nor does the stalled period.
+    await settle(SECOND);
+    expect(asked(hub).at(-1)).toEqual({ tier: "1" });
     expect(month.sum).toEqual(["waiting"]);
   });
 

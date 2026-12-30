@@ -1,5 +1,5 @@
 import {
-  unpackViewer, WB_ASKED_KINDS, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbPageRead, type WbRowsState, type WbViewer, type WireChange, type WireRow,
+  parseWbCursor, unpackViewer, WB_ASKED_KINDS, WB_KIND_LANES, WbRowSet, type WbCursor, type WbKindName, type WbNeed, type WbPageRead, type WbRowsState, type WbViewer, type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
 /**
@@ -57,7 +57,7 @@ export class RowStore {
     return this.at;
   }
 
-  get source(): Pick<WbRowSet, "read"> {
+  get source(): Pick<WbRowSet, "read" | "missingDays" | "heldDays"> {
     return this.rows;
   }
 
@@ -77,10 +77,38 @@ export class RowStore {
     return "ok";
   }
 
+  // Protect the requested days even if the screen closes. A later portion can certify the
+  // first one, and an older reply must not outlive a streamed revision. Unknown tier ranges
+  // hold everything. drop() still deletes all data, including during a grant change.
+  private readonly pending = new Set<{ parts: readonly WbNeed[] | undefined }>();
+
+  holdPortions(parts?: readonly WbNeed[]): () => void {
+    const read = { parts };
+    this.pending.add(read);
+    return () => {
+      this.pending.delete(read);
+      this.wake(this.trim());
+    };
+  }
+
+  private trim(): ReadonlySet<WbKindName> {
+    const seen = !this.pending.size && this.at ? parseWbCursor(this.at.cursor) : null;
+    return this.rows.trim(this.max, (kind) => {
+      let from = this.inUseFrom(kind);
+      for (const { parts } of this.pending) {
+        if (!parts) return "";
+        for (const part of parts) {
+          if (part.kind === kind && (part.days?.from ?? "") < from) from = part.days?.from ?? "";
+        }
+      }
+      return from;
+    }, (kind) => seen?.[WB_KIND_LANES[kind]] ?? 0);
+  }
+
   /** Parts loaded on the side: `rows` are everything there is of `parts`. The stream's place stays where it was. */
   add(parts: readonly WbNeed[], rows: readonly WireChange[], list?: WbPageRead): void {
     const changed = this.rows.load(parts, rows, list);
-    this.wake(new Set([...changed, ...this.rows.trim(this.max, this.inUseFrom)]));
+    this.wake(new Set([...changed, ...this.trim()]));
   }
 
   /** Everything anew, in one step: nobody sees the memory empty between the two. */

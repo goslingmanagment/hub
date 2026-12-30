@@ -1,10 +1,12 @@
 import type {
+  KernelOperationResponse,
   PageConversationPreviewParams,
   PageConversationPreviewQuery,
   PageConversationPreviewResponse,
 } from "@agency_hub_core/contracts";
 import {
   PAGE_DM_MESSAGE_HISTORY_LIMIT,
+  findFanChatOnPage,
   findPageSummaryByLabel,
   getPageConversationPreview,
   getPageDmSyncCoverage,
@@ -12,9 +14,11 @@ import {
   chatUnavailabilityCause,
   readChatPartnerPublicChecks,
   readOpenChatUnavailability,
+  type Database,
   type ChatUnavailabilityCause,
   type ChatUnavailabilityEpisode,
   type PageConversationMessageProvenance,
+  type PageConversationPreviewMessageRow,
 } from "@agency_hub_core/db";
 import { normalizeDmMessageText, platformHasLiveOverlay, type Platform } from "@agency_hub_core/shared";
 
@@ -158,6 +162,23 @@ async function resolveAccessiblePage(
   return page;
 }
 
+/** The page's archive or message table, with the same live overlay on both reads. */
+function readPreview(
+  db: Database,
+  page: { id: number; platform: Platform },
+  platformConversationId: string,
+  limit: number,
+  store: Awaited<ReturnType<typeof readDmReaderStore>>,
+) {
+  return getPageConversationPreview(db, {
+    platformAccountId: page.id,
+    platformConversationId,
+    limit: Math.min(limit, PAGE_DM_MESSAGE_HISTORY_LIMIT),
+    liveOverlay: platformHasLiveOverlay(page.platform),
+    store,
+  });
+}
+
 export async function getPageConversationPreviewReport(
   app: AppContext,
   principal: AuthPrincipal,
@@ -167,18 +188,9 @@ export async function getPageConversationPreviewReport(
   // Any role of the team (the fans screens, products package M), on a page of their teams (fan-reads.ts).
   requireTeamReader(principal);
   const page = await resolveAccessiblePage(app, principal, params.pageLabel);
-  const liveOverlay = platformHasLiveOverlay(page.platform);
-  // The store the page's readers read (step 4, S4-08): message_archive on a
-  // page the Fansly Sync Engine runs live, page_dm_messages elsewhere.
   const store = await readDmReaderStore(app.db, page.id);
   const [preview, messageSyncUx, chatAccess] = await Promise.all([
-    getPageConversationPreview(app.db, {
-      platformAccountId: page.id,
-      platformConversationId: params.platformConversationId,
-      limit: Math.min(query.limit, PAGE_DM_MESSAGE_HISTORY_LIMIT),
-      liveOverlay,
-      store,
-    }),
+    readPreview(app.db, page, params.platformConversationId, query.limit, store),
     resolveConversationHistorySyncUx(app, page.id),
     readChatAccessEpisode(app, page.id, params.platformConversationId),
   ]);
@@ -212,14 +224,41 @@ export async function getPageConversationPreviewReport(
       ...serializeChatAccess(chatAccess),
     },
     messageSyncUx,
-    messages: preview.messages.map((message) => ({
-      platformMessageId: message.platformMessageId,
-      senderPlatformUserId: message.senderPlatformUserId,
-      senderRole: message.senderRole,
-      createdAt: message.createdAt.toISOString(),
-      content: normalizeDmMessageText(message.content),
-      totalTipAmountCents: message.totalTipAmountCents,
-      ...serializeProvenance(message.provenance),
-    })),
+    messages: preview.messages.map(previewMessage),
   };
+}
+
+function previewMessage(message: PageConversationPreviewMessageRow) {
+  return {
+    platformMessageId: message.platformMessageId,
+    senderPlatformUserId: message.senderPlatformUserId,
+    senderRole: message.senderRole,
+    createdAt: message.createdAt.toISOString(),
+    content: normalizeDmMessageText(message.content),
+    totalTipAmountCents: message.totalTipAmountCents,
+    ...serializeProvenance(message.provenance),
+  };
+}
+
+/** Findings need the chat and its messages, without spending a round trip on the fan card
+ * or computing page-wide sync progress. Use the same grants, ordering, store and live overlay. */
+export async function getPageFanChatPreview(
+  app: AppContext,
+  principal: AuthPrincipal,
+  params: { pageLabel: string; platformUserId: string },
+  query: PageConversationPreviewQuery,
+): Promise<KernelOperationResponse<"pageFanChatPreview">> {
+  requireTeamReader(principal);
+  const page = await resolveAccessiblePage(app, principal, params.pageLabel);
+  // The chosen thread and its messages must name the same fan at the same instant, even
+  // if another chat becomes the newest one, disappears or changes hands during the read.
+  return app.db.transaction(async (tx) => {
+    const chat = await findFanChatOnPage(tx, { pageId: page.id, platform: page.platform, platformUserId: params.platformUserId });
+    if (!chat) throw new NotFoundError("Fan not found on page");
+    if (chat.conversationRef === null) return { conversationRef: null, messages: [] };
+
+    const preview = await readPreview(tx, page, chat.conversationRef, query.limit, await readDmReaderStore(tx, page.id));
+    if (preview?.fan?.id !== chat.fanId) throw new NotFoundError("Conversation preview was not found");
+    return { conversationRef: chat.conversationRef, messages: preview.messages.map(previewMessage) };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

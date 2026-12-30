@@ -507,6 +507,7 @@ export const leanRoutes = {
   pageConversationProfile: { hasInput: true, statuses: [200, 401, 403, 404] },
   pageDeletedFans: { hasInput: true, statuses: [200, 401, 403, 404] },
   pageFanCard: { hasInput: true, statuses: [200, 401, 403, 404] },
+  pageFanChatPreview: { hasInput: true, statuses: [200, 400, 401, 403, 404] },
   pageFanDetail: { hasInput: true, statuses: [200, 401, 403, 404] },
   pageFanProfile: { hasInput: true, statuses: [200, 401, 403, 404] },
   pageFanProfileVersion: { hasInput: true, statuses: [200, 401, 403, 404] },

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import {
   millsFromInteger,
@@ -618,31 +618,26 @@ export async function listFollowersForPage(
     sql`${fans.deletedDetectedAt} is null`,
   ];
 
-  if (input.query) {
-    const pattern = buildContainsSearchPattern(input.query);
-    if (pattern) {
-      clauses.push(or(
-        ilikeEscaped(fans.platformUserId, pattern),
-        pageAliasMatchSql({
-          fanId: fans.id,
-          platformAccountId: pageFollows.platformAccountId,
-          pattern,
-        }),
-        pageAliasHistoryMatchSql({
-          fanId: fans.id,
-          platformAccountId: pageFollows.platformAccountId,
-          pattern,
-        }),
-        ilikeEscaped(sql`coalesce(${fans.username}, '')`, pattern),
-        ilikeEscaped(sql`coalesce(${fans.displayName}, '')`, pattern),
-        sql`exists (
-          select 1
-          from ${fanUsernameAliases} fua
-          where fua.fan_id = ${fans.id}
-            and fua.username ilike ${pattern} escape '\\'
-        )`,
-      )!);
-    }
+  const search = input.query?.trim();
+  if (search) {
+    // All six matches are literal substrings. Fold both sides in the same DB locale as ILIKE.
+    const contains = (field: SQLWrapper) => sql`strpos(lower(${field}), lower(${search})) > 0`;
+    clauses.push(or(
+      contains(fans.platformUserId),
+      contains(fanPages.pageAlias),
+      contains(fans.username),
+      contains(fans.displayName),
+      // A constant page allows hashing just this page's history for a broad search.
+      // EXISTS keeps indexed lookups available when filters leave just a handful of fans.
+      sql`exists (
+        select 1 from ${fanPageAliases} fpa
+        where fpa.fan_id = ${fans.id} and fpa.platform_account_id = ${input.pageId} and ${contains(sql`fpa.alias`)}
+      )`,
+      sql`exists (
+        select 1 from ${fanUsernameAliases} fua
+        where fua.fan_id = ${fans.id} and ${contains(sql`fua.username`)}
+      )`,
+    )!);
   }
 
   if (input.followedWithinHours != null) {
@@ -680,7 +675,11 @@ export async function listFollowersForPage(
       on ${fanPages.platformAccountId} = ${pageFollows.platformAccountId}
      and ${fanPages.fanId} = ${pageFollows.fanId}
     where ${sql.join(clauses, sql` and `)}`;
+  // A substring search must inspect all matches for the exact count. Share just the sort
+  // keys in one snapshot. The unsearched list keeps its index-backed top N and independent count.
+  const matches = sql`select ${pageFollows.id} as follow_id, ${pageFollows.followedAt} as followed_at ${matching}`;
   const listed = db.execute<{
+    total?: number;
     platformUserId: string;
     pageAlias: string | null;
     username: string | null;
@@ -703,14 +702,15 @@ export async function listFollowersForPage(
     externalPresenceAt: Date | null;
     externalPresenceObservedAt: Date | null;
   }>(sql`
-    with listed as materialized (
-      select ${pageFollows.id} as follow_id
-      ${matching}
-      order by ${pageFollows.followedAt} desc, ${pageFollows.id} desc
+    with ${search ? sql`matched as materialized (${matches}),` : sql``}
+    listed as materialized (
+      ${search ? sql`select follow_id from matched` : matches}
+      order by followed_at desc, follow_id desc
       limit ${input.limit}
       offset ${input.offset}
     )
-    select ${fans.platformUserId} as "platformUserId",
+    select ${search ? sql`counted.total,` : sql``}
+           ${fans.platformUserId} as "platformUserId",
            ${fanPages.pageAlias} as "pageAlias",
            ${fans.username} as "username",
            ${fans.displayName} as "displayName",
@@ -758,8 +758,15 @@ export async function listFollowersForPage(
       order by c.last_message_at desc nulls last, c.id desc
       limit 1
     ) dm on true
+    ${search ? sql`right join (select count(*)::int as total from matched) counted on true` : sql``}
     order by ${pageFollows.followedAt} desc, ${pageFollows.id} desc
   `);
+  if (search) {
+    // The count survives even a past-the-end offset. Discard its null-extended row.
+    const { rows } = await listed;
+    const items = rows.filter((row) => row.platformUserId !== null).map(({ total: _total, ...item }) => item);
+    return { total: rows[0]!.total!, items };
+  }
   const [items, counted] = await Promise.all([
     listed,
     db.execute<{ total: number }>(sql`select count(*)::int as "total" ${matching}`),

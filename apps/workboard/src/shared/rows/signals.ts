@@ -69,6 +69,7 @@ export const SIGNALS: readonly Signal[] = [
   { read: ["reversal-deductions"], of: ["sales", "matters", "ledgerPay"], every: MINUTE },
   { read: ["customOrders"], of: ["customs"] },
   { read: ["customOrder"], of: ["customs"] },
+  { read: ["pageFanChatPreview"], of: ["finding"] },
   // «Реактивация»
   { read: ["fanSourceHistory"], of: ["sourceFan"], same: (row, [, binding, fan]) => row === `${binding}:${fan}` },
 ];

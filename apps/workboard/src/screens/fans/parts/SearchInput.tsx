@@ -5,10 +5,11 @@ interface SearchInputProps {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  delayMs?: number;
 }
 
-/** The kit's field, telling the list 300 ms after the last letter. */
-export function SearchInput({ value, onChange, placeholder }: SearchInputProps) {
+/** A single character is a broad search. Give the next letter time to arrive. */
+export function SearchInput({ value, onChange, placeholder, delayMs = 300 }: SearchInputProps) {
   const [local, setLocal] = useState(value);
 
   // Parents pass `onChange` inline: a parent drawn anew must not start the wait over.
@@ -30,9 +31,9 @@ export function SearchInput({ value, onChange, placeholder }: SearchInputProps) 
   // Debounce local -> parent
   useEffect(() => {
     if (local === value) return undefined;
-    const timer = setTimeout(() => tell(local), 300);
+    const timer = setTimeout(() => tell(local), local.trim().length < 2 ? 300 : delayMs);
     return () => clearTimeout(timer);
-  }, [local, value]);
+  }, [local, value, delayMs]);
 
   // An emptied field and Enter wait for nothing.
   const type = (next: string) => {

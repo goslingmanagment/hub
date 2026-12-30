@@ -38,6 +38,7 @@ const FAN_READS: readonly KernelOperationKey[] = [
   "crossPageFanDetail",
   "crossPageFanTransactions",
   "pageConversationPreview",
+  "pageFanChatPreview",
   "fanPages",
 ];
 export const FAN_READ_OPERATIONS: ReadonlySet<string> = new Set<string>(FAN_READS);

@@ -14,6 +14,17 @@ export function usePageFanDetail(pageLabel: string, platformUserId: string) {
   return useQuery(pageFanDetailQuery(pageLabel, platformUserId));
 }
 
+/** Only a finding already opened in the site asks for messages. */
+export function usePageFanChatPreview(pageLabel: string, platformUserId: string | null) {
+  return useQuery({
+    queryKey: ["pageFanChatPreview", pageLabel, platformUserId],
+    queryFn: ({ signal }) => kernel.pageFanChatPreview({
+      params: { pageLabel, platformUserId: platformUserId! }, query: { limit: 6 },
+    }, { signal }),
+    enabled: !!platformUserId,
+  });
+}
+
 export function usePageConversationPreview(
   pageLabel: string,
   platformConversationId: string | null,

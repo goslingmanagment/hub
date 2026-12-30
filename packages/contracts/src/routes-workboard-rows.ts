@@ -56,13 +56,17 @@ export const workboardRowsQuerySchema = z.object({
   tier: z.literal("1").optional(),
   /** Parts by name (`wbNeedText`). */
   need: z.union([needText, z.array(needText).max(40)]).optional(),
-  /** The rest of an answer, by its own word (`more`); nothing else is asked with it but the scope. */
+  /** Complete date intervals the tab already holds. A hint only for tier and its continuations. */
+  held: z.union([needText, z.array(needText).max(40)]).optional(),
+  /** The rest of an answer, by its own word (`more`). */
   more: z.string().max(8_000).optional(),
   /**
-   * What changed after this cursor, of the rows a tab holds from the start, and nothing else: for one that kept them between two
-   * visits. `epoch` and `rights` are of those rows. Never with `scope=narrow`.
+   * What changed after this cursor, of the rows a tab holds from the start: for a previous visit or to join
+   * a newer period read to a tab still waiting for its stream. `epoch` and `rights` are of those rows. Never with `scope=narrow`.
    */
   since: cursorSchema.optional(),
+  /** With since, only catch up the work lane. This cannot advance the tab's stream or confirm chat rows. */
+  workOnly: z.literal("1").optional(),
   epoch: z.string().max(100).optional(),
   rights: z.string().max(64).optional(),
   ...scopeQuery,
@@ -83,6 +87,7 @@ export const workboardRowsResponseSchema = z.object({
   absent: z.array(partSchema),
   health: healthSchema,
   more: z.string().nullable(),
+  readAt: cursorSchema.optional(),
   changes: z.array(z.union([goneSchema, rowSchema])).nullable().optional(),
 }) as unknown as z.ZodType<WbRowsAnswer>;
 
@@ -134,7 +139,7 @@ export const workboardRowRouteSchemas = {
   workboardRows: {
     auth: { kind: "any" }, tags: ["client"],
     summary: "Workboard's rows the reader has, by parts, with the cursor the stream goes on from",
-    description: `Portions of at most 2 000 rows or 1 MB: \`more\` asks for the next one. With \`since\` — what changed after it (\`changes\`). ${WHO}`,
+    description: `Usually up to 2,000 rows or 1 MB. A full Pulse page can take 4 MB, the first answer for an analytics period 4,000 rows or 4 MB. A single larger row travels alone. \`more\` asks for the next one. With \`since\` — what changed after it (\`changes\`). ${WHO}`,
     querystring: workboardRowsQuerySchema,
     response: { 200: workboardRowsResponseSchema, ...errors },
   },

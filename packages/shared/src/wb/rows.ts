@@ -9,6 +9,13 @@ export interface WbWhere {
   days?: { from: string; to: string };
 }
 
+const PERIOD_KINDS = new Set<WbKindName>(["work", "sale", "shift", "shiftQuality", "reportCard", "ledgerReport"]);
+
+/** Date intervals the background walk and an explicit analytics read can share. */
+export function wbPeriodRead({ kind, days, keys }: WbNeed): boolean {
+  return !!days && !keys && PERIOD_KINDS.has(kind);
+}
+
 export interface WbNeed extends WbWhere {
   kind: WbKindName;
 }
@@ -34,6 +41,8 @@ interface Kept {
   rows: Map<string, WireRow>;
   /** Keys of rows that are gone, with the revision they went at: a late answer must not bring them back. */
   gone: Map<string, number>;
+  /** Keep only the revision of an evicted row until neither a late answer nor the stream can undo a move. */
+  evicted?: Map<string, number>;
   byDay: Map<string, Set<string>>;
   byPage: Map<number, Set<string>>;
   /** An earlier read must not add a missing key after the complete page arrived. */
@@ -80,7 +89,8 @@ export class WbRowSet {
     for (const change of [...changes].sort((left, right) => Number("del" in right) - Number("del" in left))) {
       const kept = this.kept(change.k);
       const known = kept.rows.get(change.i);
-      if (change.r < Math.max(known?.r ?? 0, kept.gone.get(change.i) ?? 0)) continue;
+      if (change.r < Math.max(known?.r ?? 0, kept.gone.get(change.i) ?? 0, kept.evicted?.get(change.i) ?? 0)) continue;
+      kept.evicted?.delete(change.i);
       if ("del" in change) {
         kept.gone.set(change.i, change.r);
         if (known === undefined) continue;
@@ -146,8 +156,14 @@ export class WbRowSet {
   /**
    * Down to `max` rows: the oldest days go, each of them whole, and with them the word that they are here. Of a kind the days
    * from `keepFrom` on stay («» — all of them), and so does a row of no day. The kinds that lost something.
+   * A removed row is neither gone nor known by key. Only forget its revision through what all readers have seen.
    */
-  trim(max: number, keepFrom: (kind: WbKindName) => string): Set<WbKindName> {
+  trim(max: number, keepFrom: (kind: WbKindName) => string, forgetThrough: (kind: WbKindName) => number = () => Infinity): Set<WbKindName> {
+    for (const [kind, { evicted }] of this.kinds) {
+      if (!evicted?.size) continue;
+      const through = forgetThrough(kind);
+      if (through > 0) for (const [key, rev] of evicted) if (rev <= through) evicted.delete(key);
+    }
     const lost = new Set<WbKindName>();
     let over = this.size - max;
     if (over <= 0) return lost;
@@ -166,8 +182,11 @@ export class WbRowSet {
       const from = keepFrom(kind) < before ? keepFrom(kind) : before;
       const old = [...kept.byDay].flatMap(([day, keys]) => (day < from ? [...keys] : []));
       if (old.length === 0) continue;
+      const through = forgetThrough(kind);
       for (const key of old) {
-        this.forget(kept, kept.rows.get(key)!);
+        const row = kept.rows.get(key)!;
+        if (row.r > through) (kept.evicted ??= new Map()).set(key, row.r);
+        this.forget(kept, row);
         kept.asked.delete(key);
       }
       kept.whole = kept.whole.flatMap((part) => {
@@ -178,6 +197,47 @@ export class WbRowSet {
       lost.add(kind);
     }
     return lost;
+  }
+
+  /**
+   * Ask for the missing days of a batch. Only completed sets can stand in for days, never individual rows.
+   * Keep the original questions in the loader: only read() of the whole question releases a waiting sum.
+   */
+  missingDays(needs: readonly WbNeed[]): WbNeed[] {
+    const planned: WbNeed[] = [];
+    // A broad part can stand in for the same days of one login, never the reverse. Plan it first,
+    // even if the personal component rendered first. Keep other kinds in their original order.
+    const dated = needs.filter((part) => part.days && !part.keys);
+    const done = new Set<WbKindName>();
+    for (const original of needs) {
+      if (!original.days || original.keys) {
+        planned.push(original);
+        continue;
+      }
+      const { kind } = original;
+      if (done.has(kind)) continue;
+      done.add(kind);
+      const whole = this.kinds.get(kind)?.whole ?? [];
+      const parts: WbNeed[] = [];
+      for (const need of dated.filter((part) => part.kind === kind).sort(widerFirst)) {
+        const gaps = uncovered([...whole, ...parts], need);
+        // Long trails of single days must not fan out into dozens of SQL reads and long URLs.
+        for (const gap of gaps.length > 3 ? [need] : gaps) {
+          const last = parts.at(-1);
+          if (last && sameScope(last, gap) && last.days!.to < gap.days!.from && nextDay(last.days!.to) === gap.days!.from) {
+            last.days = { from: last.days!.from, to: gap.days!.to };
+          } else parts.push({ ...gap });
+        }
+      }
+      planned.push(...parts);
+    }
+    return planned;
+  }
+
+  /** For the next background portion. Never count an in-flight interval, or keys, as a complete day. */
+  heldDays(): WbNeed[] {
+    return [...this.kinds].flatMap(([kind, kept]) =>
+      kept.whole.flatMap((part) => part.days && part.days.from !== part.days.to ? [{ kind, ...part }] : []));
   }
 
   /** The rows of the part; null — the part is not here whole. */
@@ -228,21 +288,52 @@ function matches(row: WireRow, where: WbWhere): boolean {
     && (where.days === undefined || (row.d !== undefined && row.d >= where.days.from && row.d <= where.days.to));
 }
 
-/** Whether what is asked lies whole inside the parts: each of one part's conditions is no narrower, and the days may be of several. */
+function sameScope(a: WbWhere, b: WbWhere): boolean {
+  const same = (x?: readonly number[], y?: readonly number[]) =>
+    x === y || (!!x && !!y && x.every((id) => y.includes(id)) && y.every((id) => x.includes(id)));
+  return same(a.pages, b.pages) && same(a.users, b.users);
+}
+
+function widerFirst(a: WbWhere, b: WbWhere): number {
+  const width = (ids?: readonly number[]) => ids ? new Set(ids).size : Infinity;
+  return width(b.pages) - width(a.pages) || width(b.users) - width(a.users)
+    || a.days!.from.localeCompare(b.days!.from) || b.days!.to.localeCompare(a.days!.to);
+}
+
+/** Whether completed date intervals of the same kind cover a background piece. */
+export function wbDaysCovered(whole: readonly WbNeed[], need: WbNeed): boolean {
+  return !!need.days && !need.keys && covered(whole.filter((part) => part.kind === need.kind && part.days && !part.keys), need);
+}
+
 function covered(whole: readonly WbWhere[], asked: WbWhere): boolean {
+  return uncovered(whole, asked).length === 0;
+}
+
+/** Whole parts may cover successive days, but each must include all the requested pages and users. */
+function uncovered<T extends WbWhere>(whole: readonly WbWhere[], asked: T): T[] {
   const among = (part: readonly number[] | undefined, want: readonly number[] | undefined) =>
     part === undefined || (want !== undefined && want.every((id) => part.includes(id)));
-  const wide = whole.filter((part) => among(part.pages, asked.pages) && among(part.users, asked.users));
-  if (wide.some((part) => part.days === undefined)) return true;
-  if (asked.days === undefined) return false;
-  let from = asked.days.from;
-  for (const { days } of wide.sort((left, right) => (left.days!.from < right.days!.from ? -1 : 1))) {
-    if (days!.from > from) return false;
-    if (days!.to >= asked.days.to) return true;
-    if (days!.to >= from) from = nextDay(days!.to);
+  const intervals = [];
+  for (const part of whole) {
+    if (!among(part.pages, asked.pages) || !among(part.users, asked.users)) continue;
+    if (!part.days) return [];
+    if (!asked.days || part.days.to < asked.days.from || part.days.from > asked.days.to) continue;
+    if (part.days.from <= asked.days.from && part.days.to >= asked.days.to) return [];
+    intervals.push(part.days);
   }
-  return false;
+  if (!asked.days || !intervals.length) return [asked];
+  const gaps: T[] = [];
+  let from = asked.days.from;
+  for (const days of intervals.sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0)) {
+    if (days.to < from) continue;
+    if (days.from > from) gaps.push({ ...asked, days: { from, to: previousDay(days.from) } });
+    if (days.to >= asked.days.to) return gaps;
+    from = nextDay(days.to);
+  }
+  gaps.push({ ...asked, days: { from, to: asked.days.to } });
+  return gaps;
 }
 
 const LAST_DAY = "9999-12-31";
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const previousDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);

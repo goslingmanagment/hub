@@ -1249,6 +1249,29 @@ function newestPurchaseOf(db: Database, fanId: SQLWrapper, pageIds: number[]) {
     .limit(1);
 }
 
+/** Resolve a finding in one read. Keep a member with no visible conversation distinct from
+ * a missing or deleted fan. The same choice among several chats as readFanChatAndPurchase. */
+export async function findFanChatOnPage(db: Database, input: { pageId: number; platform: Platform; platformUserId: string }) {
+  const [row] = await db.select({
+    fanId: fans.id,
+    conversationRef: pageDmConversations.platformConversationId,
+  }).from(fans)
+    .innerJoin(fanPages, and(eq(fanPages.fanId, fans.id), eq(fanPages.platformAccountId, input.pageId)))
+    .leftJoin(pageDmConversations, and(
+      eq(pageDmConversations.fanId, fans.id),
+      eq(pageDmConversations.platformAccountId, input.pageId),
+      eq(pageDmConversations.isVisible, true),
+    ))
+    .where(and(
+      eq(fans.platform, input.platform),
+      eq(fans.platformUserId, input.platformUserId),
+      sql`${fans.deletedDetectedAt} is null`,
+    ))
+    .orderBy(...newestChatFirst)
+    .limit(1);
+  return row ?? null;
+}
+
 /** One fan's newest visible chat with the page and his newest purchase there, as his row of the payers' list says them. */
 export async function readFanChatAndPurchase(db: Database, input: { pageId: number; fanId: number }) {
   const [[chat], [purchase]] = await Promise.all([

@@ -178,7 +178,7 @@ export function registerAudienceRoutes(server: ApiServer, ctx: ApiModuleContext)
     if (!canAccessPage(principal, page.id)) {
       throw new ForbiddenError("Page access denied");
     }
-    return getPageFollowersReport(appContext, request.params.pageLabel, request.query);
+    return getPageFollowersReport(appContext, page, request.query);
   });
 
   server.get("/api/v1/pages/:pageLabel/deleted-fans", {
