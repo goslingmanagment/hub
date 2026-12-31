@@ -255,7 +255,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     through its last portion even if the screen closes. A continuation reports its actual snapshot in `readAt`
     when it differs from the walk's first cursor. If a read outruns the stream, the tab joins intervening work
     changes (`since` with `workOnly=1`) before showing the sum. Concurrent reads can share this request.
-    A gap in chat history cannot force this read to restart. Only the stream advances its cursor.
+    Unlike a saved copy, a live tab may hold details loaded by key. This read includes all visible work
+    changes, so an order and its open details change together. A gap in chat history cannot force this read
+    to restart. Only the stream advances its cursor.
     What is one press away may be asked for before it, one thing at a time and never in a hidden tab (`shared/quietly.ts`: the
     screens' code, the other tabs and periods of «Продажи»).
     A list of «Фаны» is one request: what its rows say and the counts beside them are in the list's own answer, and a filter picks

@@ -1,6 +1,6 @@
 import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
 import {
-  packViewer, parseWbCursor, parseWbNeed, visible, wbCursorOf, wbDaysCovered, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
+  packViewer, parseWbCursor, parseWbNeed, visible, wbDaysCovered, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -152,7 +152,7 @@ export interface WbRowsAsk {
   held?: string | readonly string[] | undefined;
   need?: string | readonly string[] | undefined;
   more?: string | undefined;
-  /** The place the rows kept from a visit before are of; with it their `epoch` and `rights`. */
+  /** The cursor of a saved copy or of a live tab catching up with a newer work read. */
   since?: string | undefined;
   workOnly?: "1" | undefined;
   epoch?: string | undefined;
@@ -165,10 +165,9 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     if (reader.only !== null) throw new BadRequestError("What changed since is told of all the rows, not of the ones beside a chat");
     return inWbSnapshot(app.db, async (tx) => {
       const moment = await readWbMoment(tx);
-      // A period can outrun the stream. Chat changes must not exhaust the history or byte budget of this read.
-      const place = ask.workOnly === "1" ? parseWbCursor(since) : null;
-      const cursor = place ? wbCursorOf({ work: place.work, chat: moment.revs.chat }) : since;
-      const changes = await changesSince(tx, { reader, from: { cursor, epoch, rights } }, moment, PORTION.bytes);
+      const changes = await changesSince(tx, {
+        reader, from: { cursor: since, epoch, rights }, workOnly: ask.workOnly === "1",
+      }, moment, PORTION.bytes);
       return { ...wbRowsState(moment, reader, build, now, emptyPortion()), more: null, changes };
     });
   }

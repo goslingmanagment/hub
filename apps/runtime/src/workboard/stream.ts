@@ -408,26 +408,32 @@ export async function listenOnce(
 
 const resync = (why: WbResyncWhy): WbEvent => ({ t: "resync", why });
 
+type Since = Pick<WbListenerAsk, "from" | "reader"> & { workOnly?: boolean };
+
 /**
- * The same as one answer, for whoever comes back with the rows of a visit before (`rows?since=`): what changed after `from.cursor`
- * of the kinds a tab keeps. Null — those rows are not to be gone on from, or there is more than `max` letters of it.
+ * A saved copy never includes details loaded by key. A live tab can have one open already:
+ * its work changes must include the order's new chat alongside its new fan, just like the stream.
+ * Null means the cursor cannot be resumed or the changes do not fit.
  */
 export async function changesSince(
-  tx: Database, ask: Pick<WbListenerAsk, "from" | "reader">, moment: WbMoment, max: number,
+  tx: Database, ask: Since, moment: WbMoment, max: number,
 ): Promise<WireChange[] | null> {
   const start = startOf(ask, moment, "");
   if ("t" in start) return null;
-  const rows = (await changesAfter(tx, [start], moment.revs, WB_ASKED_KINDS)).get(wbCursorOf(start));
+  const without = ask.workOnly ? [] : WB_ASKED_KINDS;
+  const rows = (await changesAfter(tx, [start], moment.revs, without)).get(wbCursorOf(start));
   // Nobody has written anything since.
   if (rows === undefined) return [];
   return rows === null ? null : toldOf(rows, ask.reader, moment.kinds, max);
 }
 
 /** Where a reader who came goes on from; an event — what they hold is not to be gone on from. */
-function startOf({ from, reader }: Pick<WbListenerAsk, "from" | "reader">, moment: WbMoment, build: string): WbRevs | WbEvent {
+function startOf({ from, reader, workOnly }: Since, moment: WbMoment, build: string): WbRevs | WbEvent {
   if (from.schema !== undefined && from.schema !== WB_SCHEMA) return { t: "upgrade", build, compatible: false };
   if (from.cursor === undefined) return moment.revs;
   const revs = parseWbCursor(from.cursor);
+  // A work read never consumes chat changes. An expired chat history cannot force its renewal.
+  if (workOnly && revs) revs.chat = moment.revs.chat;
   if (revs === null || from.epoch !== moment.epoch || LANES.some((lane) => revs[lane] > moment.revs[lane])) return resync("epoch");
   if (from.rights !== undefined && from.rights !== wbRightsOf(reader.viewer, moment.kinds.keys())) return resync("rights");
   if (LANES.some((lane) => revs[lane] < moment.lanes[lane].floorRev)) return resync("floor");
