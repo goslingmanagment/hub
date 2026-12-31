@@ -33,9 +33,10 @@ vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
 }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...(await original<typeof Db>()),
-  readWbChanges: async (_: unknown, from: { chat: number; work: number }) => {
+  readWbChanges: async (_: unknown, from: { chat: number; work: number }, _max: number, without: readonly string[]) => {
     expect(from).toEqual({ chat: 1, work: 0 });
-    return [{ lane: "work", rev: 1, kind: "sale", key: "s", gone: null, audience: { all: true } }];
+    return ["sale", "custom", "customDetail", "report"].filter((kind) => !without.includes(kind))
+      .map((kind) => ({ lane: "work", rev: 1, kind, key: "s", gone: null, audience: { all: true } }));
   },
   readWbKeys: async (_: unknown, { kind, keys }: WbNeed, after: string | null) => {
     table.after.push(after);
@@ -147,7 +148,9 @@ describe("the rows of a page in two pieces", () => {
     const lostChat = { since: "c:0.w:0", epoch, rights };
     expect((await ask(lostChat)).changes).toBeNull();
     const sales = { ...lostChat, workOnly: "1" } as const;
-    expect((await ask(sales)).changes).toMatchObject([{ k: "sale", i: "s" }]);
+    // A live tab can have a custom order open. A new fan and the link to their chat must arrive together.
+    expect((await ask(sales)).changes?.map((row) => row.k)).toEqual(["sale", "custom", "customDetail", "report"]);
+    expect((await ask({ ...lostChat, since: "c:1.w:0" })).changes?.map((row) => row.k)).toEqual(["sale", "custom"]);
     expect((await ask({ ...sales, rights: "other" })).changes).toBeNull();
     expect((await ask({ ...sales, epoch: "old" })).changes).toBeNull();
     expect(() => ask(sales, [])).toThrow();
