@@ -15,7 +15,7 @@ import { sanitizeError, type Platform, type SanitizeErrorOptions } from "@agency
 
 import type { AppContext } from "../bootstrap.ts";
 import { notificationLanguage, said, type NotificationLanguage } from "./notification-ru.ts";
-import { ofapiAuthStatusNeedsAction } from "./ofapi-lifecycle-contract.ts";
+import { OFAPI_SUBSCRIPTION_PAST_DUE, ofapiAuthStatusNeedsAction } from "./ofapi-lifecycle-contract.ts";
 
 const STREAM_FAILURE_THRESHOLD = 3;
 const INCIDENT_ERROR_OPTIONS = {
@@ -467,7 +467,9 @@ function openTitleForIncident(
     case "ofapi_auth":
       return "🚨 OFAPI account auth needs attention";
     case "ofapi_low_credit":
-      return "🚨 OFAPI credit balance low";
+      return input.subKey === OFAPI_SUBSCRIPTION_PAST_DUE
+        ? "🚨 OnlyFans API subscription past due — check open invoices in Billing"
+        : "🚨 OFAPI credit balance low";
     case "ofapi_binding_conflict":
       return "🚨 OFAPI account claimed by two pages";
     case "publishing_stopped":
@@ -612,7 +614,9 @@ function resolveDetailForIncident(
     case "ofapi_auth":
       return "OFAPI account auth recovered";
     case "ofapi_low_credit":
-      return "OFAPI credit balance recovered";
+      return input.subKey === OFAPI_SUBSCRIPTION_PAST_DUE
+        ? "OnlyFans API accepted a page request again"
+        : "OFAPI credit balance recovered";
     case "ofapi_burn_rate":
       return "OFAPI credit burn rate back to normal";
     case "db_disk_usage":

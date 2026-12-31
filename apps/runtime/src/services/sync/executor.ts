@@ -31,6 +31,7 @@ import type { AppContext } from "../../bootstrap.ts";
 import { assertLegacyExecutorPage, legacyExecutorPlatforms } from "../../sync/onlyfans/boundary.ts";
 import { executeOfapiCaptureJobChunk } from "../ofapi-capture-jobs.ts";
 import { OfapiApiError, ofapiAccountNotFound } from "../ofapi.ts";
+import { OFAPI_SUBSCRIPTION_PAST_DUE } from "../ofapi-lifecycle-contract.ts";
 import {
   notifyOfapiGlobalIncident,
   notifySyncChunkFailureIncident,
@@ -192,21 +193,13 @@ async function resolveSyncPageWakeupTarget(
 }
 
 /**
- * OFAPI `402 Payment Required` is the credit pool running dry —
- * an account-wide operations state, not a network blip. The stream keeps its
- * ordinary bounded retry (OFAPI does not charge a 402-rejected request, so the
- * probe is free and the lane heals itself after a top-up) but under its own
- * retry class so the monitor names the cause. The owner hears about it ONCE:
- * the executor opens the SAME global latch the credit-ledger monitor uses
- * (`ofapi_low_credit:global`, deliberately no subKey — two latches for one
- * pool would mean two Telegram messages and a monitor that cannot close the
- * executor's), suppresses the per-stream threshold alert for this class, and
- * resolves the latch only from a chunk that actually got an OFAPI response —
- * a partial yielded by the credit floor or the daily budget BEFORE any request
- * proves nothing about the pool and must not read as recovery.
+ * The balance monitor owns the credit latch. It cannot clear a past-due invoice:
+ * the vendor still reports a positive balance when every page request fails.
+ * Each condition gets one global incident across all pages and ordinary backoff.
  */
 export const OFAPI_INSUFFICIENT_CREDITS_RETRY_CLASS = "ofapi_insufficient_credits";
 export const OFAPI_INSUFFICIENT_CREDITS_INCIDENT = { kind: "ofapi_low_credit" } as const;
+const SUBSCRIPTION_INCIDENT = { kind: "ofapi_low_credit", subKey: OFAPI_SUBSCRIPTION_PAST_DUE } as const;
 
 /**
  * Review #136: a collection-policy refusal is the owner's own cap or switch,
@@ -235,7 +228,9 @@ function classifyOfapiApiError(
     return { mode: "retry", retryClass: "transient_network" };
   }
   if (status === 402) {
-    return { mode: "retry", retryClass: OFAPI_INSUFFICIENT_CREDITS_RETRY_CLASS };
+    const retryClass = failure.error.code === OFAPI_SUBSCRIPTION_PAST_DUE
+      ? OFAPI_SUBSCRIPTION_PAST_DUE : OFAPI_INSUFFICIENT_CREDITS_RETRY_CLASS;
+    return { mode: "retry", retryClass };
   }
   if (status === 429) {
     return { mode: "retry", retryClass: "rate_limit" };
@@ -265,12 +260,19 @@ function classifyOfapiApiError(
   return { mode: "retry", retryClass: "transient_network" };
 }
 
-async function resolveOfapiCreditsIncidentIfRecovered(
+async function resolveOfapiBillingIncidents(
   app: Pick<AppContext, "config" | "db" | "logger">,
-  taskLease: { retryKind: string | null },
+  taskLease: { retryKind: string | null; stream: string },
   budget: Pick<SyncChunkBudget, "totalRequests">,
   recoveredAt: Date,
+  providerRecoveredAt: Date | null,
 ) {
+  // A transient error or a no-request yield can replace the retry kind. A real
+  // successful page response still proves access, at the time of that response.
+  if (providerRecoveredAt && (taskLease.stream === "subscribers" || taskLease.stream === "fan_identities" ||
+      taskLease.stream === "dm_conversations")) {
+    await resolveOfapiGlobalIncident(app, { ...SUBSCRIPTION_INCIDENT, recoveredAt: providerRecoveredAt });
+  }
   if (taskLease.retryKind !== OFAPI_INSUFFICIENT_CREDITS_RETRY_CLASS) {
     return;
   }
@@ -553,6 +555,21 @@ export async function executeNextSyncPageChunk(
     const workClass = resolveCurrentWorkClass(taskLease);
     const progressAt = hasMeaningfulProgress(result) ? new Date() : taskLease.progressedAt;
 
+    const resolveRecovery = async (recoveredAt: Date) => {
+      const providerRecoveredAt = resolveProviderRecoveredAt(telemetry);
+      await resolveSyncChunkRecoveryIncidents(app, {
+        platformAccountId,
+        pageLabel: pageContext.page.label,
+        platform: pageContext.platform,
+        recoveredAt,
+        providerRecoveredAt,
+        stream: taskLease.stream,
+      });
+      if (pageContext.platform === "onlyfans") {
+        await resolveOfapiBillingIncidents(app, taskLease, budget, recoveredAt, providerRecoveredAt);
+      }
+    };
+
     if (result.satisfied) {
       const skipped = Boolean(result.gatedSkip);
       const held = !skipped && Boolean(result.qualityHold);
@@ -617,15 +634,7 @@ export async function executeNextSyncPageChunk(
           },
           ...result.stats,
         });
-        await resolveSyncChunkRecoveryIncidents(app, {
-          platformAccountId,
-          pageLabel: pageContext.page.label,
-          platform: pageContext.platform,
-          recoveredAt,
-          providerRecoveredAt: resolveProviderRecoveredAt(telemetry),
-          stream: taskLease.stream,
-        });
-        await resolveOfapiCreditsIncidentIfRecovered(app, taskLease, budget, recoveredAt);
+        await resolveRecovery(recoveredAt);
       }
 
       // Shared tail on purpose: this "success" is the CHUNK SCHEDULER's
@@ -672,15 +681,7 @@ export async function executeNextSyncPageChunk(
       },
       ...result.stats,
     });
-    await resolveSyncChunkRecoveryIncidents(app, {
-      platformAccountId,
-      pageLabel: pageContext.page.label,
-      platform: pageContext.platform,
-      recoveredAt,
-      providerRecoveredAt: resolveProviderRecoveredAt(telemetry),
-      stream: taskLease.stream,
-    });
-    await resolveOfapiCreditsIncidentIfRecovered(app, taskLease, budget, recoveredAt);
+    await resolveRecovery(recoveredAt);
     // A newer request OR another stream on this page may already be runnable.
     // Immediate page work wins over this stream's delayed yield; otherwise a
     // deferred retry stays only in page_sync_states for the planner to wake.
@@ -783,6 +784,12 @@ export async function executeNextSyncPageChunk(
     if (error instanceof OfapiCollectionPolicyError) {
       // The owner's own collection cap or switch, already visible in the
       // console: not an outage, so no per-stream incident (review #136).
+    } else if (classified.retryClass === OFAPI_SUBSCRIPTION_PAST_DUE) {
+      await notifyOfapiGlobalIncident(app, {
+        ...SUBSCRIPTION_INCIDENT,
+        errorSummary: failure.summary,
+        occurredAt: failedAt,
+      });
     } else if (classified.retryClass === OFAPI_INSUFFICIENT_CREDITS_RETRY_CLASS) {
       // One pool, one alarm: the per-stream threshold alert is skipped so the
       // owner does not get "stream failed 3x" per OFAPI stream on top of it.

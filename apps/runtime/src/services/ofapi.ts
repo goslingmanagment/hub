@@ -93,14 +93,23 @@ export class OfapiApiError extends Error {
   }
 }
 
-/** A missing account is a typed provider diagnosis, never a generic 404. */
-export function ofapiAccountNotFound(status: number | null, body: string | null): boolean {
-  if (status !== 404 || !body) return false;
+/** Only trust a structured provider code. Never use free text or an invoice URL as a diagnosis. */
+function ofapiErrorCode(body: string | null): unknown {
+  if (!body) return null;
   try {
     const parsed = asRecord(JSON.parse(body));
     const error = asRecord(parsed?.error);
-    return (error?.code ?? parsed?.code ?? parsed?.error) === "account_not_found";
-  } catch { return false; }
+    return error?.code ?? parsed?.code ?? parsed?.error;
+  } catch { return null; }
+}
+
+/** A missing account is a typed provider diagnosis, never a generic 404. */
+export function ofapiAccountNotFound(status: number | null, body: string | null): boolean {
+  return status === 404 && ofapiErrorCode(body) === "account_not_found";
+}
+
+export function ofapiSubscriptionPastDue(error: OfapiApiError): boolean {
+  return error.status === 402 && ofapiErrorCode(error.body) === "ENDPOINT_SUBSCRIPTION_PAST_DUE";
 }
 
 export interface OfapiWebhookRegistrationInput {

@@ -1369,6 +1369,65 @@ describe("sync executor", () => {
         return outcome;
       };
 
+    it("separates past-due invoices from credit balance and keeps retries automatic", async () => {
+      const ctx = app();
+      dbMocks.acquirePageSyncLease.mockResolvedValueOnce({ ...creditsLease, consecutiveFailures: 200 });
+      handlerMocks.executeStreamChunk.mockRejectedValue(new OfapiApiError(
+        "GET /chats returned 402", 402,
+        JSON.stringify({ error: "ENDPOINT_SUBSCRIPTION_PAST_DUE", description: "private invoice address" }),
+      ));
+
+      await executeNextSyncPageChunk(ctx, 55);
+
+      expect(dbMocks.retryPageSync).toHaveBeenCalledWith({}, expect.objectContaining({
+        retryKind: "ofapi_subscription_past_due",
+        errorCode: "ofapi_subscription_past_due",
+        errorSummary: expect.stringMatching(/402.*subscription.*past due/i),
+      }));
+      expect(notificationMocks.notifyOfapiGlobalIncident).toHaveBeenCalledWith(ctx, expect.objectContaining({
+        kind: "ofapi_low_credit", subKey: "ofapi_subscription_past_due",
+        errorSummary: expect.stringMatching(/invoice/i),
+      }));
+      expect(JSON.stringify(notificationMocks.notifyOfapiGlobalIncident.mock.calls)).not.toContain("private invoice address");
+      expect(notificationMocks.notifySyncChunkFailureIncident).not.toHaveBeenCalled();
+      expect(dbMocks.blockPageSync).not.toHaveBeenCalled();
+    });
+
+    it.each([null, "not json", '{"message":"ENDPOINT_SUBSCRIPTION_PAST_DUE"}'])(
+      "does not infer an overdue subscription from untyped 402 text (%s)", async (body) => {
+        const ctx = app();
+        dbMocks.acquirePageSyncLease.mockResolvedValueOnce(creditsLease);
+        handlerMocks.executeStreamChunk.mockRejectedValue(new OfapiApiError("GET /chats returned 402", 402, body));
+        await executeNextSyncPageChunk(ctx, 55);
+        expect(dbMocks.retryPageSync).toHaveBeenCalledWith({}, expect.objectContaining({
+          retryKind: "ofapi_insufficient_credits",
+        }));
+      },
+    );
+
+    it.each([null, new Date("2026-03-14T12:04:30Z")])(
+      "requires a successful page response to clear the invoice incident, even after a different retry (%s)",
+      async (receivedAt) => {
+        const ctx = app();
+        dbMocks.acquirePageSyncLease.mockResolvedValueOnce({
+          ...creditsLease, stream: "subscribers",
+          retryKind: receivedAt === null ? "ofapi_subscription_past_due" : "transient_network",
+        });
+        telemetryMocks.lastSuccessfulAttemptAt = receivedAt;
+        handlerMocks.executeStreamChunk.mockImplementation(
+          outcomeAfterOneRequest({ satisfied: false, yieldReason: "request_budget", stats: {} }) as never,
+        );
+        await executeNextSyncPageChunk(ctx, 55);
+        if (receivedAt === null) {
+          expect(notificationMocks.resolveOfapiGlobalIncident).not.toHaveBeenCalled();
+        } else {
+          expect(notificationMocks.resolveOfapiGlobalIncident).toHaveBeenCalledWith(ctx, {
+            kind: "ofapi_low_credit", subKey: "ofapi_subscription_past_due", recoveredAt: receivedAt,
+          });
+        }
+      },
+    );
+
     it("retries a 402 under ofapi_insufficient_credits and opens the monitor's own low-credit latch, once", async () => {
       const ctx = app();
       // Third consecutive failure: the per-stream threshold alert would open here.
