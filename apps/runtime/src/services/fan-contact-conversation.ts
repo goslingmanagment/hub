@@ -114,16 +114,24 @@ function answerTo(question: Line, c: Conversation, gap: boolean): NonNullable<Co
   return { ...pair, match: "unclear", ...(nearby && { reply: after.ref }) };
 }
 
+// The last millisecond at age 90 days still counts. Even a non-personal line can interrupt a return.
+const exchangeEnd = (at: number) => at + 90 * DAY + 1;
+
+/** First line that will leave the exchange window in this chronological conversation. */
+export function nextExchangeExpiry({ all, now }: Conversation): number {
+  const first = all.find((line) => now < exchangeEnd(line.at));
+  return first ? exchangeEnd(first.at) : Infinity;
+}
+
 /** A return is a two-way exchange, not a count of sends. All activity breaks the silence,
  * including mailings and tips without excerpts. A reply to an old quote is not a new start. */
 function exchanges({ all, events, now }: Conversation): ContactExchanges {
-  const cutoff = now - 90 * DAY;
   const counts = new Map<string, { us: number; fan: number }>();
   const result: ContactExchanges = { fanTexts: 0, days: 0, balanced: 0, returns: 0, afterQuestion: 0 };
   let us = false, fan = false, asked = false, last = 0, index = 0;
   let start: { line: Line; afterQuestion: boolean; refs: Set<string> } | undefined;
   for (const l of all) {
-    if (l.at < cutoff) continue;
+    if (exchangeEnd(l.at) <= now) continue;
     while (index < events.length && events[index]![0] < l.at) {
       const [at, kind, , , , pending] = events[index++]!;
       if (at > last && (pending || kind === "bulk" || kind === "fundraiser")) start = undefined;

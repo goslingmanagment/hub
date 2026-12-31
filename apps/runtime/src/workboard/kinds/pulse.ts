@@ -308,18 +308,21 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
   const readable = fan.account === "seen" && fan.hasChat && facts.visible && !facts.unavailable && (!fan.access || fan.access.issue === "permission");
   const dialogue = one.evidence?.extended ?? chat;
   const gap = contactGap(facts, dialogue, now.getTime());
-  const reading = readable && one.evidence && {
-    signal: contactSignals({
+  let reading: PulseStored["reading"];
+  let checkBy = midnight + DAY;
+  if (readable && one.evidence) {
+    const contact = contactSignals({
       fragments: [...one.evidence.older, ...dialogue?.fragments ?? []].sort((a, b) => a[1] - b[1]),
       events: dialogue?.events ?? [], task: one.task, complete: !gap, ...(gap && { gapReason: gap }),
       assignment: dialogue?.assignment ?? null, lookback: one.evidence.lookback, openedAt: facts.delivery?.openedAt ?? null,
       custom: facts.delivery?.open ?? facts.custom, completedAt: facts.delivery?.completedAt ?? null,
       dismissed: facts.dismissed,
       instructions: facts.instructions, ...(facts.uncertainAt && { uncertain: new Date(facts.uncertainAt).toISOString() }),
-    }, now.getTime()),
-    entries: one.evidence.entries,
-    branches: one.evidence.branches,
-  };
+    }, now.getTime());
+    reading = { signal: contact.signal, entries: one.evidence.entries, branches: one.evidence.branches };
+    // This reading lives outside fanAnswersAt, so cap the probe at its own next change.
+    checkBy = Math.min(checkBy, contact.checkBy);
+  }
   return {
     key: `${page}:${member.member}`, pageId: page, userId: null, day: null,
     doc: {
@@ -335,7 +338,7 @@ export function fanRowOf(page: number, one: FanReading, around: FanSurroundings,
     },
     ownerDoc: null,
     audience: { chatPages: [page] },
-    dueAt: probeDue((moment) => fanAnswersAt(one, around, moment.getTime()), now, midnight + DAY - now.getTime(), [
+    dueAt: probeDue((moment) => fanAnswersAt(one, around, moment.getTime()), now, checkBy - now.getTime(), [
       ...variants.map((v) => v.nextCheck ? Date.parse(v.nextCheck) : null),
       ...contacts.map((at) => at ? Date.parse(at) + DAY : null),
       facts.queue?.leaseUntil, facts.queue?.timing?.deferred, facts.queue?.timing?.end,

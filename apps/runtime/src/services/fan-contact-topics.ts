@@ -43,8 +43,18 @@ const notActivity = /\b(?:well done on|trying to make|(?:i|we) (?:want|wanted|wo
 const sportMatch = /\b(?:game|match) (?:of )?(?:football|soccer|tennis|golf|baseball|basketball)|\b(?:football|soccer|tennis|golf|baseball|basketball|hockey) (?:game|match)\b/iu;
 const exam = /\b(?:i(?:'ve got| have| have got| had| take| finished| passed| am taking) (?:an? |the |my )?(?:\w{1,15} )?exams?|my (?:final )?exams? (?:is|are|was|starts?))\b|у меня (?:завтра |сегодня )?экзамен/iu;
 
-type Picked = { line: Line; source: ContactSource; score: number; subject?: RegExp | undefined };
-function scoreClause(l: Line, words: string, context: Line | undefined, age: number, depth: number, sensitivePet: boolean): Picked | undefined {
+// Remember the next age boundary while scoring. Only the displayed choices need a timer.
+type Age = { at: number; now: number; next: number };
+function before(age: Age, until: number) {
+  if (age.now >= until) return false;
+  age.next = Math.min(age.next, until);
+  return true;
+}
+const olderThan = (age: Age, days: number) => !before(age, age.at + days * DAY + 1);
+const youngerThan = (age: Age, days: number) => before(age, age.at + days * DAY);
+
+type Picked = { age: Age; line: Line; source: ContactSource; score: number; subject?: RegExp | undefined };
+function scoreClause(l: Line, words: string, context: Line | undefined, age: Age, depth: number, sensitivePet: boolean): Picked | undefined {
   if (words.length < 6 || notActivity.test(l.words) || notOwn.test(words) || /[?？]/u.test(words)) return;
   const named = title.test(words);
   const city = place.test(words);
@@ -57,7 +67,7 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
   let best: Picked | undefined;
   const take = (kind: ContactTopic, score: number, linked = false, subject?: RegExp) => {
     if (best && best.score >= score) return;
-    best = { line: l, source: { ref: l.ref, kind, since: depth - 1, ...(linked && context && { context: context.ref }) }, score, subject };
+    best = { age, line: l, source: { ref: l.ref, kind, since: depth - 1, ...(linked && context && { context: context.ref }) }, score, subject };
   };
   // Thinking about an activity, or a reply about an unnamed object, is weak
   // evidence. A concrete activity elsewhere in the message can still win.
@@ -66,10 +76,10 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
   if (/\bi(?:'m| am) (?:actually |really |a |an |big |huge |avid |casual |lifelong ){0,5}gamer\b/iu.test(words)) take("games", 9);
   if (city && !/\b(?:hotel|heaven|love|trouble|bed|meet|together)\b/iu.test(words)) take("travel", 7);
   if (/\b(?:my|our) (?:housemate|friend|partner|brother|sister|mother|father|dad|mom|neighbour|colleague|manager|barista)'?s? (?:partner |dog |cat )?(?:is|was|has|works?|likes?|loves?|plays?|wants?|got a new|starts?|started)\b/iu.test(words)) return;
-  if (age > 7 && /\b(?:this morning|last night|today)\b/iu.test(words) && /\bwatching\b/iu.test(words) && !detail && /\b(?:football|soccer|tennis|golf|baseball|basketball|hockey)\b/iu.test(words)) return;
-  if (age > 2 && /\b(?:sounds? like (?:breakfast|lunch|dinner)|for (?:breakfast|lunch|dinner) tonight)\b/iu.test(words)) return;
-  if (age > 2 && /\b(?:in (?:a few |a couple of |\d+ )?(?:hours?|minutes?)|this afternoon|late tonight|on my way to|this am)\b|через (?:час|пару часов)/iu.test(words) && !detail) return;
-  if (age <= 16 && exam.test(words)) take("work", 8);
+  if (olderThan(age, 7) && /\b(?:this morning|last night|today)\b/iu.test(words) && /\bwatching\b/iu.test(words) && !detail && /\b(?:football|soccer|tennis|golf|baseball|basketball|hockey)\b/iu.test(words)) return;
+  if (olderThan(age, 2) && /\b(?:sounds? like (?:breakfast|lunch|dinner)|for (?:breakfast|lunch|dinner) tonight)\b/iu.test(words)) return;
+  if (olderThan(age, 2) && /\b(?:in (?:a few |a couple of |\d+ )?(?:hours?|minutes?)|this afternoon|late tonight|on my way to|this am)\b|через (?:час|пару часов)/iu.test(words) && !detail) return;
+  if (!olderThan(age, 16) && exam.test(words)) take("work", 8);
   if (/\b(?:for a living|by trade|by profession)\b/iu.test(words) && /\bi (?:make|build|repair|paint|drive|teach|write|sell|design)\b/iu.test(words)) take("work", 12);
   if (named && verb && !/\b(?:football|soccer|tennis|golf|baseball|basketball|hockey)\b|листаю|профил|аккаунт|в ленте|рекомендаци|scrolling|profile|feed\b/iu.test(l.words)) take(/playing|играю/iu.test(words) ? "games" : /listening|слушаю/iu.test(words) ? "music" : "books", 11);
   for (const [kind, pattern] of subjects) {
@@ -81,12 +91,12 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
     const profession = kind === "work" && job && term.index - job.index < 50 && term.index >= job.index;
     if (!possession && !active && !profession && !(linked && !short.test(words))) continue;
     if (kind === "pet" && (sensitivePet || animal.test(l.words) || !possession && !linked)) continue;
-    if (kind === "sport" && age > 90 && !detail && /\b(?:ran|went|walked|drove|headed) to the gym\b/iu.test(words)) continue;
+    if (kind === "sport" && olderThan(age, 90) && !detail && /\b(?:ran|went|walked|drove|headed) to the gym\b/iu.test(words)) continue;
     if (kind === "work" && !profession && linked && !/\b(?:job|career|industry|employed|work|business|company|study|university)\b|работ|учусь/iu.test(words) && !replyTo) continue;
-    if (kind === "work" && (!profession && !linked || age > 28 && oneOff.test(words) && !detail)) continue;
+    if (kind === "work" && (!profession && !linked || olderThan(age, 28) && oneOff.test(words) && !detail)) continue;
     if (kind === "travel" && /\b(?:hotel|meet|together|your place|dream (?:holiday|trip))\b/iu.test(l.words)) continue;
     if (kind === "food" && !linked && !detail && !/\b(?:cook|cooking|bake|recipe|homemade|made|make|ingredients)\b|рецепт|готовлю (?:с|д)/iu.test(words)) continue;
-    if (kind === "friends" && age > 30 || age > 75 && ["travel", "work", "food"].includes(kind) && !detail && !profession) continue;
+    if (kind === "friends" && olderThan(age, 30) || olderThan(age, 75) && ["travel", "work", "food"].includes(kind) && !detail && !profession) continue;
     if (kind === "project" && /\b(?:previous|remember|used to|in school|years ago|old)\b/iu.test(words)) continue;
     if (kind === "language" && !/\b(?:speak|learn\w*|teach|know how to|i know|understand|write|talk)\b|изучаю|учу|говорю/iu.test(words)) continue;
     if (kind === "books" && /\b(?:under the desk|our (?:video|film)|that film of|read (?:my|our|it|this|that)|book (?:a|the|my) )\b/iu.test(words)) continue;
@@ -100,8 +110,8 @@ function scoreClause(l: Line, words: string, context: Line | undefined, age: num
   if (!best && replyTo && !short.test(words) && words.length > 14 && words.split(" ").length >= 3 && !/\b(?:what|some|why|because|how|more|much|any)\b/iu.test(words)) {
     take(replyTo, 5, true);
   }
-  if (!best || age > 28 && oneOff.test(words) && !detail && !named) return;
-  best.score += (age < 14 ? 2 : age < 56 ? 1 : age >= 90 ? -1 : 0) + (depth <= 12 ? 2 : depth < 28 ? 1 : depth > 110 ? -1 : 0);
+  if (!best || olderThan(age, 28) && oneOff.test(words) && !detail && !named) return;
+  best.score += (youngerThan(age, 14) ? 2 : youngerThan(age, 56) ? 1 : !youngerThan(age, 90) ? -1 : 0) + (depth <= 12 ? 2 : depth < 28 ? 1 : depth > 110 ? -1 : 0);
   best.score += (words.length >= 24 && words.length < 200 ? 1 : 0) - (l.words.length > 230 ? 1 : 0);
   return best.score >= 6 ? best : undefined;
 }
@@ -129,7 +139,7 @@ function continuation(c: Conversation, pick: Picked) {
   if (response) source.response = response.ref;
 }
 
-export function readTopics(c: Conversation, result: ContactSignal) {
+export function readTopics(c: Conversation, result: ContactSignal): number {
   const { lines, now } = c;
   const choices: Picked[] = [];
   const unsafe = new Set(result.nuances.map((s) => s.ref));
@@ -138,8 +148,8 @@ export function readTopics(c: Conversation, result: ContactSignal) {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i]!;
     if (l.side !== "fan") continue;
-    const age = (now - l.at) / DAY;
-    if (age > 175 || ++depth > 360) break;
+    const age = { at: l.at, now, next: Infinity };
+    if (olderThan(age, 175) || ++depth > 360) break;
     if (l.priced || unsafe.has(l.ref) || l.words.length < 8 || excluded.test(l.words) || delicate(l.words) ||
       patterns.withdrawn.test(l.words) || patterns.permission.test(l.words) || patterns.budget.test(l.words)) continue;
     const prev = lines[i - 1];
@@ -161,7 +171,7 @@ export function readTopics(c: Conversation, result: ContactSignal) {
     if (choice) choices.push(choice);
   }
   const top = choices.sort((a, b) => b.score - a.score)[0];
-  if (!top) return;
+  if (!top) return Infinity;
   continuation(c, top);
   result.topic = top.source;
   const second = choices.find((p) => p.source.kind !== top.source.kind && p.score >= 8);
@@ -169,4 +179,5 @@ export function readTopics(c: Conversation, result: ContactSignal) {
     continuation(c, second);
     result.related = [second.source];
   }
+  return Math.min(top.age.next, second?.age.next ?? Infinity);
 }
