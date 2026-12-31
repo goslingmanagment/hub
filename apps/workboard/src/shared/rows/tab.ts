@@ -114,8 +114,10 @@ export class RowsTab {
     this.nextMinute();
     if (first === null) return void this.fill();
     const { era } = this.store;
-    // Thousands of rows at once: the first drawing goes before them. Another era: whoever began it reads everything.
-    this.host.onceDrawn(() => void Promise.all([brought, this.goOn()]).then(() => (this.wholeSince === null && this.store.era === era ? this.fill() : undefined)));
+    // Look up a warm copy now so an early period switch can wait for its changes.
+    // Only the background walk needs the extra head start for the screen's code.
+    const restored = this.goOn();
+    this.host.onceDrawn(() => void Promise.all([brought, restored]).then(() => (this.wholeSince === null && this.store.era === era ? this.fill() : undefined)));
   }
 
   stop(): void {
@@ -230,7 +232,7 @@ export class RowsTab {
     // Something was taken from the reader before that.
     if (base === null) return;
     const kept = await this.host.kept?.take(base) ?? null;
-    if (kept === null || this.store.era !== era) return;
+    if (kept === null || this.stopped || this.store.era !== era) return;
     const { sets, rows, cursor: since, readAt } = kept;
     const { epoch, rights, build } = base;
     const brought = this.ask({ since, epoch, rights }).then(

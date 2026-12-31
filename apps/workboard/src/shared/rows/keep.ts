@@ -44,6 +44,8 @@ export class RowsKeeper {
     private readonly storage: Pick<CacheStorage, "open" | "delete">,
     /** Calls back once nobody needs the machine; at once when the tab may not live that long. */
     private readonly idle: (then: () => void) => void,
+    /** Opening storage can overlap startup. Decoding thousands of rows waits for the screen. */
+    private readonly painted?: Promise<void>,
   ) {}
 
   /** The place of these rows, and the copy in it; another reader's is erased. */
@@ -55,8 +57,11 @@ export class RowsKeeper {
 
   async take(base: RowsBase): Promise<KeptRows | null> {
     try {
-      const kept = await (await this.open(base))?.json() as KeptRows | undefined;
-      return kept === undefined || Date.now() - kept.readAt > KEPT_MAX_MS ? null : kept;
+      const copy = await this.open(base);
+      if (!copy) return null;
+      await this.painted;
+      const kept = await copy.json() as KeptRows;
+      return Date.now() - kept.readAt > KEPT_MAX_MS ? null : kept;
     } catch {
       return null;
     }

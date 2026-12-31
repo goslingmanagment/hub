@@ -33,9 +33,6 @@ const page: FeedPage = {
   onHidden: (gone) => listen(document, "visibilitychange", () => { if (page.hidden()) gone(); }),
 };
 
-/** The screen's own code goes first: two hundred milliseconds after the first drawing the network is likely free. */
-const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(then, 200)));
-
 /** Nobody needs the machine: Safari does not say when, a second is long enough. A tab that is left does not wait. */
 const whenIdle = (then: () => void) => {
   if (page.hidden()) then();
@@ -58,11 +55,14 @@ export function startRows(): WholePage | null {
     return null;
   }
   const rereader = createRereader(queryClient, { hidden: page.hidden });
+  const painted = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const tab = new RowsTab({
     // A stalled portion must release its hold on eviction. RowLoader retries failed reads.
     ask: (query) => kernel.workboardRows({ query }, { signal: AbortSignal.timeout(120_000) }),
-    port, page, onceDrawn,
-    kept: previewId === null && "caches" in window ? new RowsKeeper(caches, whenIdle) : undefined,
+    port, page,
+    // Keep the large background read behind the screen's own code even on a cache miss.
+    onceDrawn: (then) => void painted.then(() => setTimeout(then, 200)),
+    kept: previewId === null && "caches" in window ? new RowsKeeper(caches, whenIdle, painted) : undefined,
     onChanges: rereader.hear,
     onOtherBuild: setNewBuild,
     onSignedOut() {

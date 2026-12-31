@@ -634,6 +634,28 @@ describe("what is loaded beside the stream", () => {
     hub.rows[3]!.answer(answerOf());
   });
 
+  it.each(["ready", "stalled"])("gives a switch from week to month the remainder of the same second (%s)", async (month) => {
+    const hub = start();
+    await settle(200);
+    const week = days("2026-12-17", "2026-12-23");
+    const past = days("2026-12-01", "2026-12-16");
+    hub.tab.loader.want([week])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ more: "tier-next" }));
+    await settle(450);
+    hub.tab.loader.want([past])();
+    await settle(150);
+    hub.rows[1]!.answer(answerOf({ sets: [week] }));
+    await settle(399);
+    expect(hub.rows.map(({ args }) => args)).toEqual([{ tier: "1" }, { need: [wbNeedText(week)] }, { need: [wbNeedText(past)] }]);
+    if (month === "ready") hub.rows[2]!.answer(answerOf({ sets: [past] }));
+    await settle(month === "ready" ? 0 : 1);
+    expect(hub.rows[3]!.args).toEqual({ more: "tier-next", held: month === "ready" ? [wbNeedText(week), wbNeedText(past)] : [wbNeedText(week)] });
+    hub.rows[3]!.answer(answerOf());
+    if (month === "stalled") hub.rows[2]!.answer(answerOf({ sets: [past] }));
+    await settle();
+  });
+
   it("lets a short queue finish before requesting another background portion", async () => {
     const hub = start();
     await settle(200);
@@ -1237,8 +1259,8 @@ describe("the rows of a visit before", () => {
         for (const then of idle.splice(0)) then();
         await settle();
       },
-      visit(change: Partial<WbRowsState> = {}, page: Partial<WbRowsState> | null = PAGE) {
-        const hub = open(page === null ? null : stateOf({ ...page, ...change }), undefined, new RowsKeeper(storage, (then) => { idle.push(then); }));
+      visit(change: Partial<WbRowsState> = {}, page: Partial<WbRowsState> | null = PAGE, painted?: Promise<void>) {
+        const hub = open(page === null ? null : stateOf({ ...page, ...change }), undefined, new RowsKeeper(storage, (then) => { idle.push(then); }, painted));
         opened.push(hub);
         return hub;
       },
@@ -1289,6 +1311,23 @@ describe("the rows of a visit before", () => {
     await write();
     // Of the visit that read them whole, however many went by.
     expect(await storage.copy()).toMatchObject({ cursor: "c:1.w:7", readAt: NOW + 200 });
+  });
+
+  it("waits for the saved month on an early switch but never shows it before Hub confirms the changes", async () => {
+    const { visit } = await visited();
+    const painted = new Promise<void>((done) => { setTimeout(done, 40); });
+    const hub = visit({}, PAGE, painted);
+    await settle(39);
+    expect(hub.rows).toHaveLength(0);
+    await settle(61);
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    await settle(200);
+    expect(asked(hub)).toEqual([{ since: "c:1.w:1", epoch: "e", rights: "r" }]);
+    expect(month.sum).toEqual(["waiting"]);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:2", changes: [gone("b", 2)] }));
+    await settle();
+    expect(month.sum).toEqual(["waiting", 6]);
+    expect(hub.rows).toHaveLength(1);
   });
 
   it("a change of grants reported by since takes the old page away before tier arrives", async () => {
