@@ -32,7 +32,7 @@ export const accountShiftJournalBuilder: WbBuilder<WbAccountShiftJournalQuery, W
     const window = ownShiftsWindow({ days: query.days, until: query.until, now: now.getTime() });
     const posted = (days: { reportsFrom: string; reportsTo: string }) =>
       accountReportsBuilder.build(rows, { from: days.reportsFrom, to: days.reportsTo }, viewer, now);
-    const stats = ownStatsFromRows(rows, query, viewer, now);
+    const stats = ownStatsFromRows(rows, query, viewer, now, "journal");
     const [reports, reportsBefore] = [posted(window), query.alone ? undefined : posted(window.previous)];
     if (stats === null || reports === null || reportsBefore === null) return null;
     // A person with no shift in the rows at all has no report either.

@@ -217,7 +217,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     ranges increments `READ_SCHEMA` in `workboard/moment.ts`, separate from stored row schemas.
     Migration 0557 stores and indexes days and holders on the sale row. A personal tab requests its own journal
     before the team's receipts. A single-period chart still reads the preceding work
-    for streaks. It counts only the sales and credits of the period shown. On the server, `extraReportSales` also
+    for streaks. It counts only the sales and credits of the period shown. The journal keeps both periods' receipts
+    even when the previous totals are unavailable. On the server, `extraReportSales` also
     reads purchases outside the usual interval from current hand-ins and delivered decisions, then resolves the homes.
     A delayed credit of a sale at the change of rule may need the old shift's settlement. The tab leaves it to Hub.
     A gap longer than the rule's waiting period splits a live computation into separate spans, each with its own shifts.

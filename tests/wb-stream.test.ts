@@ -233,6 +233,15 @@ describe("the parts", () => {
     expect(stats("2026-12-27")).toMatchObject({ ok: true, value: { previous: { salesNetMills: 12345 } } });
     const team = wbBuild(teamShiftSalesBuilder, set, { days: 7, until: "2026-12-27" }, one, now);
     expect(team).toMatchObject({ ok: true, value: { chatters: [{ previous: { salesNetMills: 12345 } }] } });
+    // The full journal lists receipts from both periods even while the comparison totals are unavailable.
+    set.load([{ kind: "ledgerPay" }, { kind: "reportCard" }], [
+      { k: "ledgerPay", i: "mirrored", r: 1, x: { mirrored: { from: "2026-09-01", to: "2027-01-03" } } },
+      { k: "reportCard", i: "s", u: 2, d: "2026-12-27", r: 1, x: { userIds: [2, 3], enabledSince: null } },
+    ] as WireRow[]);
+    const journal = wbBuild(accountShiftJournalBuilder, set, { days: 7, until: "2026-12-27", alone: true }, one, now);
+    expect(journal).toMatchObject({ ok: true, value: { stats: {
+      previous: null, totals: { salesNetMills: 0 }, withoutShift: [{ date: day, netMills: 12345 }],
+    } } });
     // The grid still lists a person who only worked the previous week, even without the comparison figures.
     const grid = wbBuild(teamShiftSalesBuilder, set, { days: 7, until: "2026-12-28", alone: true }, one, now);
     expect(grid).toMatchObject({ ok: true, value: { chatters: [{ userId: 2, shifts: 0, previous: null }] } });

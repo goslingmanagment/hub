@@ -15,7 +15,10 @@ const DAY_MS = 86_400_000;
  * Null — the rows do not know: the screens do not count by the rule, or a piece of the window or of the one before is of
  * the days before it. Pure.
  */
-export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date): OwnStats | null {
+export function ownStatsFromRows(
+  rows: WbRowSource, query: { days: number; until?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date,
+  view: "chart" | "journal" = "chart",
+): OwnStats | null {
   const { from, to, previousFrom } = statsWindow({ ...query, now });
   // Streaks include the preceding period even when no comparison is shown. Keep shifts at both edges whole.
   const read = { from: previousFrom.getTime() - WORK_LONGEST_MS, to: Math.min(now.getTime(), to.getTime() + DAY_MS) };
@@ -28,9 +31,12 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
     .sort((a, b) => a.work.startedAt - b.work.startedAt || logins.indexOf(a.userId) - logins.indexOf(b.userId));
   if (!works.every(({ work }) => (query.alone && work.endedAt <= from.getTime()) || ruledWork(rule, work))) return null;
 
-  // Credits are indexed by report date too. A single period has no need of the preceding period's sales.
-  const sales = creditedSales(rows, rule, (query.alone ? from : previousFrom).getTime() - DAY_MS, read.to, now, viewer.ownLogins);
-  if (needsOldSettlement(rule, sales, query.alone ? +from : +previousFrom)) return null;
+  // A chart of one period uses only its own receipts. The journal lists both periods' shares
+  // outside shifts even when their comparison totals are unavailable.
+  const currentOnly = query.alone && view === "chart";
+  const first = +(currentOnly ? from : previousFrom);
+  const sales = creditedSales(rows, rule, first - DAY_MS, read.to, now, viewer.ownLogins);
+  if (needsOldSettlement(rule, sales, first)) return null;
   const { credits, withoutShift } = ownCreditsOf({ rule, userId: viewer.userId, userIds: viewer.ownLogins, works, sales, logins: known.logins });
   const wrote = writtenOf(rows, { from: from.getTime(), to: to.getTime() }, logins);
   const own = pagesOfOwn(rows, { ...read, sales }, viewer, wrote);
@@ -40,7 +46,7 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
     userId: viewer.userId, username: known.logins.usernameOf(viewer.userId), days: query.days, until: query.until, now, rule,
     activitySince: firsts.length === 0 ? null : new Date(Math.min(...firsts.map((first) => first.getTime()))),
     works: works.map(({ userId, work }) => ({ userId, work, sales: credits.get(work) ?? [] })),
-    withoutShift: query.alone ? withoutShift.filter(({ day }) => day >= moscowDayOfMs(from.getTime())) : withoutShift,
+    withoutShift: currentOnly ? withoutShift.filter(({ day }) => day >= moscowDayOfMs(from.getTime())) : withoutShift,
     // Two people count one sale by the old rule alone.
     together: new Map(),
     detailPageIds: viewer.assignedPages,
