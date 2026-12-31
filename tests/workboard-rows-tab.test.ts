@@ -656,6 +656,114 @@ describe("what is loaded beside the stream", () => {
     await settle();
   });
 
+  it.each(["ready", "stalled"])("shows complete sales before team history and only skips finished background days (%s)", async (history) => {
+    const hub = start();
+    await settle(200);
+    const month = { from: "2026-12-01", to: TODAY };
+    const sales = days(month.from, "2026-12-23");
+    const team: WbNeed = { kind: "shiftQuality", days: month };
+    const chart = screen(hub, total, month);
+    const close = hub.tab.loader.want([team]);
+    await settle();
+    expect(hub.rows.map(({ args }) => args)).toEqual([
+      { tier: "1" }, { need: [wbNeedText(sales)] }, { need: [wbNeedText(team)] },
+    ]);
+    hub.rows[0]!.answer(answerOf({ more: "tier-next" }));
+    hub.rows[1]!.answer(answerOf({ sets: [sales], rows: [sale("older", 3, month.from)] }));
+    await settle(1_200);
+    expect(chart.sum.at(-1)).toBe(15);
+    expect(hub.tab.store.source.read("shiftQuality", team)).toBeNull();
+    expect(hub.rows).toHaveLength(3);
+    if (history === "ready") hub.rows[2]!.answer(answerOf({ sets: [team] }));
+    await settle(history === "ready" ? 0 : 800);
+    expect(hub.rows[3]!.args).toEqual({ more: "tier-next", held: [wbNeedText(sales), ...(history === "ready" ? [wbNeedText(team)] : [])] });
+    hub.rows[3]!.answer(answerOf());
+    if (history === "stalled") hub.rows[2]!.answer(answerOf({ sets: [team] }));
+    await settle();
+    expect(hub.tab.store.source.read("shiftQuality", team)).toEqual([]);
+    close();
+  });
+
+  it("retries only the missing comparison when team history fails after the chart arrived", async () => {
+    const hub = start();
+    const month = { from: "2026-12-01", to: TODAY };
+    const team: WbNeed = { kind: "shiftQuality", days: month };
+    const close = hub.tab.loader.want([team]);
+    const chart = screen(hub, total, month);
+    await settle();
+    hub.rows[0]!.answer(answerOf({ sets: [days(month.from, "2026-12-23")], rows: [sale("older", 3, month.from)] }));
+    hub.rows[1]!.fail(refusal(503));
+    await settle();
+    expect(hub.tab.loader.stateOf([team])).toMatchObject({ asking: false });
+    hub.tab.loader.retry();
+    await settle();
+    expect(hub.rows[2]!.args).toEqual({ need: [wbNeedText(team)] });
+    hub.rows[2]!.answer(answerOf({ sets: [team] }));
+    await settle();
+    expect(hub.tab.loader.stateOf([team])).toBeNull();
+    expect([...new Set(chart.sum)]).toEqual(["waiting", 15]);
+    close();
+  });
+
+  it.each(["fortnight", "personal"])("keeps a smaller quality read with its sales (%s)", async (scope) => {
+    const hub = start();
+    const from = scope === "fortnight" ? "2026-12-11" : "2026-12-01";
+    const sales = days(from, "2026-12-23");
+    const quality: WbNeed = { kind: "shiftQuality", days: { from, to: TODAY }, ...(scope === "personal" && { users: [8] }) };
+    const close = hub.tab.loader.want([sales, quality]);
+    await settle();
+    expect(hub.rows.map(({ args }) => args.need)).toEqual([[wbNeedText(sales), wbNeedText(quality)]]);
+    hub.rows[0]!.answer(answerOf({ sets: [sales, quality] }));
+    await settle();
+    close();
+  });
+
+  it.each(["ready", "failed", "late", "stopped"])("shares a week in flight without making its sales count early (%s)", async (week) => {
+    const hub = start();
+    const recent = days("2026-12-17", "2026-12-23");
+    const older = days("2026-12-01", "2026-12-16");
+    const monthly = { from: "2026-12-01", to: TODAY };
+    const team: WbNeed = { kind: "shiftQuality", days: monthly };
+    // A personal week is no substitute for the team's numbers on those days.
+    const personal: WbNeed = { ...recent, kind: "shiftQuality", users: [8] };
+    const release = hub.tab.loader.want([recent, personal]);
+    await settle();
+    const chart = screen(hub, total, monthly);
+    const close = hub.tab.loader.want([team]);
+    await settle();
+    expect(hub.rows.map(({ args }) => args.need)).toEqual([[recent, personal], [older], [team]].map((needs) => needs.map(wbNeedText)));
+    const current = answerOf({ sets: [recent, personal], rows: [sale("week", 3, "2026-12-21")] });
+    if (week === "stopped") {
+      chart.close();
+      close();
+      release();
+      hub.tab.stop();
+    }
+    if (week === "ready") hub.rows[0]!.answer(current);
+    if (week === "failed") hub.rows[0]!.fail(refusal(503));
+    hub.rows[1]!.answer(answerOf({ sets: [older], rows: [sale("old", 4, monthly.from)] }));
+    hub.rows[2]!.answer(answerOf({ sets: [team] }));
+    await settle();
+    if (week === "stopped") {
+      expect(hub.rows).toHaveLength(3);
+      hub.rows[0]!.answer(current);
+      await settle();
+      expect(hub.rows).toHaveLength(3);
+      return;
+    }
+    if (week === "ready") expect(hub.rows).toHaveLength(3);
+    else {
+      expect(chart.sum.at(-1)).toBe("waiting");
+      expect(hub.rows[3]!.args).toEqual({ need: [wbNeedText(recent)] });
+      hub.rows[3]!.answer(current);
+      if (week === "late") hub.rows[0]!.answer(current);
+      await settle();
+    }
+    expect([...new Set(chart.sum)]).toEqual(["waiting", 19]);
+    close();
+    release();
+  });
+
   it("lets a short queue finish before requesting another background portion", async () => {
     const hub = start();
     await settle(200);
