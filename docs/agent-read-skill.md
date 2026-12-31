@@ -778,7 +778,8 @@ The path of one post:
    and keeps its `version`. Only the drafts your key wrote, only while draft
    or approved; editing an approved one returns it to draft, to be approved
    again. A newer version on the hub is 409 `publication_version_conflict`:
-   read it again.
+   read it again. A key issued to replace yours is still you: what the old one
+   drafted stays yours to poll, edit and cancel.
 5. **Cancel.** `hub publication-cancel --id <id>`
    (`POST /api/v1/agent/publications/<id>/cancel`): a publication your key
    drafted, while it is a draft or approved — Hub has not handed it to the

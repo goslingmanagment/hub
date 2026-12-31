@@ -454,6 +454,15 @@ export async function findPersonIdOfAgentKey(db: Database, agentKeyId: number): 
   return nullableNumber(result.rows[0]?.person_id);
 }
 
+/** Every key of the agent that holds this one, itself included: a key's replacement is the same agent. */
+export async function listKeyIdsOfSameAgent(db: Database, agentKeyId: number): Promise<number[]> {
+  const result = await db.execute<Row>(sql`
+    select other.agent_key_id
+      from person_agent_keys mine join person_agent_keys other on other.person_id = mine.person_id
+     where mine.agent_key_id = ${agentKeyId}`);
+  return [...new Set([agentKeyId, ...result.rows.map((row) => Number(row.agent_key_id))])];
+}
+
 /**
  * An agent holds one live key at a time. The services (ledger, TaskIndex, ContentOps) learn from Hub only WHOSE a key
  * is (`agentKeyIntrospect` answers the agent) and give it that agent's rights: a second live key of the same agent,

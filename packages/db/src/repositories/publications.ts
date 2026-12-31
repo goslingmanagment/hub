@@ -401,12 +401,12 @@ export interface PublicationChangeKey {
 }
 
 /**
- * The publications one agent key drafted on the given pages, by `updated_at`
- * then id: at or after `since`, after `after`. Every status change, its
+ * The publications one agent drafted on the given pages (with any of its keys:
+ * `listKeyIdsOfSameAgent`), by `updated_at` then id: at or after `since`, after `after`. Every status change, its
  * reason, the platform's post or album and every edit move `updated_at`.
  */
 export async function listPublicationChanges(db: Database, input: {
-  authorAgentKeyId: number;
+  authorAgentKeyIds: readonly number[];
   pageIds: readonly number[];
   since: Date | null;
   after: PublicationChangeKey | null;
@@ -417,7 +417,7 @@ export async function listPublicationChanges(db: Database, input: {
            to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as change_key
       from publications p
       join pages pg on pg.id = p.page_id
-     where p.author_agent_key_id = ${input.authorAgentKeyId}
+     where p.author_agent_key_id = any(${sql.param([...input.authorAgentKeyIds])}::bigint[])
        and p.page_id = any(${sql.param([...input.pageIds])}::bigint[])
        ${input.since ? sql`and p.updated_at >= ${input.since}` : sql``}
        ${input.after ? sql`and (p.updated_at, p.id) > (${input.after.updatedAt}::timestamptz, ${input.after.id})` : sql``}
