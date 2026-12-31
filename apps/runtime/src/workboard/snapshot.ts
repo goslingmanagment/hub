@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
+  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, salesCardLogins, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
   type WbKindName, type WbNeed, type WbRowsState, type WbSnapshotRest, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -116,7 +116,9 @@ const teamJournal = ({ window, compared }: Period): WbNeed[] => [
 /** The period of the address with the one it is compared with. */
 function period({ search, now }: Shown): Period {
   const today = moscowDayOfMs(now.getTime());
-  const { from, to, days } = workboardPeriodOf(search, today);
+  const { to, days } = workboardPeriodOf(search, today);
+  // Like shiftsWindow in the tab, clip a custom range at its last day.
+  const from = before(to, days - 1);
   const window = { from, to: to < today ? to : WB_LAST_DAY };
   return { window, compared: { from: before(from, days), to: window.to } };
 }
@@ -150,6 +152,7 @@ function people(at: Shown): WbNeed[] {
 
 /** The numbers of everybody in the person's teams: their average stands beside the person's own once it is here. */
 const teamNumbers = (window: { from: string; to: string }) => byDays([around(window)], ["work", "shiftQuality"]);
+const comparison = (viewer: WbViewer, window: { from: string; to: string }) => viewer.teamPages.size ? teamNumbers(window) : [];
 
 const ownDay = ({ viewer, search }: Shown) => opensOwnDay({ role: viewer.role, leads: leads(viewer) }, search);
 
@@ -222,12 +225,12 @@ const SCREENS: readonly Screen[] = [
   {
     at: /^\/(?:today)?$/, limits: WEEKS,
     needs: (at) => (ownDay(at) ? personalToday(at) : teamToday(at)),
-    rest: (at) => (ownDay(at) ? teamNumbers(since(at.now, ownDayPeriod(at.search) - 1)) : belowTeamToday(at)),
+    rest: (at) => (ownDay(at) ? comparison(at.viewer, since(at.now, ownDayPeriod(at.search) - 1)) : belowTeamToday(at)),
   },
   {
     at: /^\/shifts(?:\/mine)?$/, limits: WEEKS,
     needs: (at) => (opensOwnShifts(at.viewer) ? mine(at) : shifts(at)),
-    rest: (at) => (opensOwnShifts(at.viewer) ? teamNumbers(period(at).window) : []),
+    rest: (at) => (opensOwnShifts(at.viewer) ? comparison(at.viewer, period(at).window) : []),
   },
   { at: /^\/shifts\/team$/, limits: WEEKS, needs: shifts },
   {
@@ -297,7 +300,9 @@ export function readSnapshotRows(
     const over = inWbSnapshot(app.db, async (tx) => {
       const moment = await readWbMoment(tx);
       const needs = snapshotNeeds(address, reader.viewer, moment.kinds, now);
-      const read = await readPortion(tx, reader, moment, { needs: needs.first, after: null }, { ...(screenOf(address.path)?.limits ?? LIMITS), until: until.first });
+      const read = await readPortion(tx, reader, moment, { needs: needs.first, after: null }, { ...(screenOf(address.path)?.limits ?? LIMITS), until: until.first }, {
+        detailsFor: (rows) => salesCardLogins(address.path, rows),
+      });
       const { rows, sets } = wholeOf(read);
       const first = wbRowsState(moment, reader, build, now, { rows, sets, absent: read.absent });
       const behind = [...screenOf(address.path)?.named?.(rows, address.search) ?? [], ...needs.rest];

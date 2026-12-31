@@ -2,8 +2,8 @@ import { isChatTeamRole } from "../../chat-team.ts";
 import type { WbBuilder } from "../builder.ts";
 import type { WbPersonDoc, WbPersonStart } from "../kinds/person.ts";
 import type { WbRowSource } from "../rows.ts";
-import { qualityOfRow, type PeriodQuality, type ShiftQuality } from "../shift-numbers.ts";
-import { shiftsWithNumbers, teamAverageOf } from "../shift-quality.ts";
+import { shiftQualityOf, type PeriodQuality, type ShiftQuality } from "../shift-numbers.ts";
+import { averageOnPages, shiftsForJournal } from "../shift-quality.ts";
 import type { WbViewer, WireRow } from "../types.ts";
 import { middleOfWork, workFromRows, workKeyOf } from "../work.ts";
 import { ownPerson } from "./accountStart.ts";
@@ -81,7 +81,7 @@ function firstShifts(rows: WbRowSource, viewer: WbViewer, person: WbPersonDoc, w
   const first = workFromRows(rows, asked)
     .filter(({ work }) => work.kind === "shift" && middleOfWork(work) >= window.from && middleOfWork(work) < window.to)
     .sort((left, right) => left.work.startedAt - right.work.startedAt).slice(0, FIRST_SHIFTS);
-  const counted = new Map(shiftsWithNumbers(rows, asked).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.row]));
+  const counted = new Map(shiftsForJournal(rows, asked).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.numbers]));
   return first.map(({ userId, work }) => {
     const key = workKeyOf(userId, work.startedAt);
     const numbers = counted.get(key);
@@ -93,7 +93,7 @@ function firstShifts(rows: WbRowSource, viewer: WbViewer, person: WbPersonDoc, w
       pages: [...work.pages.keys()].sort(),
       workedMinutes: work.workedMinutes,
       // One that still goes on moves: it is told when it is over.
-      quality: work.ongoing || numbers === undefined ? null : qualityOfRow(numbers),
+      quality: work.ongoing || numbers === undefined ? null : shiftQualityOf(numbers),
       noted: rows.one("work", key)?.x.review === "noted",
     };
   });
@@ -105,6 +105,6 @@ function normOf(rows: WbRowSource, models: ReadonlySet<string>, now: Date): WbNe
   const team = new Set(rows.of("person").filter((row: WireRow<"person">) => row.x.state !== "left" && isChatTeamRole(row.x.role)
     && row.x.workingPages.some((page) => models.has(page.modelSlug))).flatMap((row) => row.x.logins.map((login) => login.userId)));
   const window = { from: now.getTime() - NEWCOMER_NORM_DAYS * DAY_MS, to: now.getTime() };
-  return teamAverageOf(shiftsWithNumbers(rows, { ...window, now: now.getTime(), pages }).filter(({ userId, work }) =>
-    team.has(userId) && !work.ongoing && middleOfWork(work) >= window.from && middleOfWork(work) < window.to), (one) => one.personId);
+  return averageOnPages(rows, { ...window, now: now.getTime(), pages }, ({ userId, work }) =>
+    team.has(userId) && middleOfWork(work) >= window.from && middleOfWork(work) < window.to);
 }

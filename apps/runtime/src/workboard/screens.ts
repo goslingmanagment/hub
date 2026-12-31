@@ -1,5 +1,5 @@
 import { CHATTER_STATS_MAX_DAYS } from "@agency_hub_core/contracts";
-import { businessDateToUtcStart, diffBusinessDays, isValidBusinessDateString, mondayOf, opensOwnDay, opensOwnShifts, type WbOpener } from "@agency_hub_core/shared";
+import { businessDateToUtcStart, diffBusinessDays, documentAt, isValidBusinessDateString, mondayOf, opensOwnDay, opensOwnShifts, type WbOpener } from "@agency_hub_core/shared";
 
 /**
  * Workboard's addresses as Hub reads them when it sends the page (api/workboard-document.ts): which of them may carry a
@@ -15,6 +15,7 @@ const RANGE_MAX_DAYS = 366;
 /** An address inside Workboard, without its base. */
 export interface WorkboardAddress {
   path: string;
+  previewId?: number;
   search: URLSearchParams;
 }
 
@@ -26,17 +27,18 @@ interface WorkboardOpener extends WbOpener {
 
 /**
  * The address of a page that may carry a snapshot; null — the plain page: the extension's frames (their data comes over
- * the port), the owner's «Глазами чаттера» (it reads as somebody else), the specimens and assets.
- * The same cut as the client's `documentAt` (apps/workboard/src/app/documentPath.ts).
+ * the port), previews without a reader or a screen, the specimens and assets. The tab reads the same address.
  */
 export function workboardAddressOf(url: string): WorkboardAddress | null {
   const [pathname = "", query = ""] = url.split("?", 2);
   if (pathname !== BASE && !pathname.startsWith(`${BASE}/`)) return null;
-  const path = pathname.slice(BASE.length);
+  const { previewId, routerBase } = documentAt(BASE, pathname);
+  const path = pathname.slice(routerBase.length).replace(/\/+$/, "") || "/";
+  if (previewId === 0 || (previewId !== null && path === "/")) return null;
   const section = path.split("/")[1] ?? "";
   if (section === "frame" || section === "assets" || section.startsWith("__")) return null;
   if (/^\/preview(?:\/|$)/i.test(path)) return null;
-  return { path: path.replace(/\/+$/, "") || "/", search: new URLSearchParams(query) };
+  return { path, search: new URLSearchParams(query), ...(previewId === null ? {} : { previewId }) };
 }
 
 /** Who opened it, from the answer of `me`. */

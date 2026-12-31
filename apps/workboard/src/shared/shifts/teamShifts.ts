@@ -28,28 +28,27 @@ import { addDays, daysInRange, moscowDayEnd, moscowDayOf, moscowDayStart, moscow
 import { periodChunks, type ResolvedPeriod } from "@agency_hub_core/ui/period";
 import { shiftWhen, type ShiftWhen } from "./when.js";
 import { LOGINS_ONLY, type PeopleIndex } from "@agency_hub_core/ui/people";
-import { shiftReportNotesBuilder, teamChatterNumbersBuilder, teamShiftSalesBuilder, type WbBuilder, type WbShiftReportNotesQuery, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
+import { shiftReportNotesBuilder, teamJournalNumbersBuilder, teamShiftSalesBuilder, type WbBuilder, type WbJournalNumbers, type WbShiftReportNotesQuery, type WbTeamShiftSalesQuery } from "@agency_hub_core/shared";
 import { loginsByPerson } from "@/shared/sales/byPerson";
 import { kernel } from "@/shared/hub";
 import { numbersWindow } from "@/shared/reads";
 import { useAnswer, useAnswerOrAsk } from "@/shared/rows/useBuilt";
 import { NO_NORMS, normsOfQuality, type TeamNorms } from "@/shared/shiftNorms";
-import { SHIFT_READS_MAX_DAYS, shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
+import { shiftParams, type ShiftsWindow } from "@/shared/shiftsWindow";
 import { perHourMills, shiftPace, qualityOfChatterNumbers, type ShiftQuality } from "@/shared/metrics";
 
 type SalesResponse = KernelOperationResponse<"teamShiftSales">;
 type SalesShift = SalesResponse["shifts"][number];
-type NumbersResponse = KernelOperationResponse<"teamChatterNumbers">;
+type NumbersResponse = WbJournalNumbers;
 type NumbersShift = NumbersResponse["chatters"][number]["shifts"][number];
 
 const salesBuilder: WbBuilder<WbTeamShiftSalesQuery, SalesResponse | null> = teamShiftSalesBuilder;
 const notesBuilder: WbBuilder<WbShiftReportNotesQuery, KernelOperationResponse<"shiftReportNotes"> | null> = shiftReportNotesBuilder;
-const numbersBuilder: WbBuilder<{ from: string; to?: string | undefined }, NumbersResponse> = teamChatterNumbersBuilder;
+const numbersBuilder: WbBuilder<{ from: string; to?: string | undefined }, NumbersResponse> = teamJournalNumbersBuilder;
 /** One question for every screen: each shift with its quality. */
 const withNumbers = (params: Omit<WbTeamShiftSalesQuery, "with">): WbTeamShiftSalesQuery => ({ ...params, with: "numbers" });
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
 
 /** Up to this many days the grid has a column a day; a longer period has a column per 7 days back from its end (D4). */
 const GRID_DAY_COLUMNS_MAX = 8;
@@ -393,16 +392,10 @@ export function useShiftsPeriod({ window, period, page, current }: ShiftsParams)
     queryKey: ["team", "shift-sales", query],
     queryFn: ({ signal }) => kernel.teamShiftSales({ query }, { signal }),
   });
-  // The shifts whose middle falls in [from, to) are kept — the very shifts `teamShiftSales` puts on the window's days —
-  // and a `to` still to come reads what no `to` does: without a page filter the numbers are the ones Команда reads
-  // for the same period. A page's piece of a shift takes the numbers of the whole shift that overlaps it most
-  // (`numbersFor`), whose middle may lie before the first day (a night shift begun the evening before): with a page
-  // filter the numbers start 12 h early. A period longer than Hub reads (Команда has none for it) is clipped to
-  // SHIFT_READS_MAX_DAYS and asks here too; a window that long starts at its first midnight.
-  const shared = page === null ? numbersWindow(period) : null;
-  const lead = window.days < SHIFT_READS_MAX_DAYS ? 12 * HOUR : 0;
-  const from = new Date(Date.parse(moscowDayStart(window.from)) - lead).toISOString();
-  const numbers = useAnswer(numbersBuilder, shared ?? (current ? { from } : { from, to: moscowDayEnd(window.to) }));
+  // A journal looks up shifts by login and start. Include every overlapping night,
+  // even when the report and the middle of that shift fall on different days.
+  const span = numbersWindow(period) ?? { from: moscowDayStart(window.from), ...(current ? {} : { to: moscowDayEnd(window.to) }) };
+  const numbers = useAnswer(numbersBuilder, span);
   return { sales, numbers };
 }
 

@@ -2,7 +2,7 @@ import { PackageCheck } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { Badge, Disclosure, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
 import { formatDateTime, formatTimeOfDay } from "@agency_hub_core/look/format";
-import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPauseText } from "@/shared/shifts/live";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
@@ -14,7 +14,7 @@ import { MyMoneyBlock } from "@/shared/money/MyMoney";
 import { PeriodQualityLine } from "@/shared/shifts/ShiftNumbers";
 import { STEP_TONE, reportStepOf, rowsOf, todayShiftsOf, type MyShiftRow } from "@/shared/shifts/ownShifts";
 import { MyMatters, useMyMatters } from "@/shared/waiting/MyMatters";
-import { WEEK_DAYS, useToday, useTodayNumbers, useTodayShifts } from "./data";
+import { WEEK_DAYS, useHubToday, useToday, useTodayNumbers, useTodayShifts } from "./data";
 import { MyPotsBlock } from "./MyPots";
 import { Balance } from "./Balance";
 import type { Days } from "@/shared/personalMetrics";
@@ -184,7 +184,7 @@ function ShiftNotes() {
 /** The new personal home puts a small working row ahead of the historical charts. */
 export function PersonalWork({ days }: { days: Days }) {
   const shifts = useTodayShifts();
-  const today = moscowToday();
+  const today = useHubToday();
   const { list, matters, personal } = useMyMatters(false);
   const waits = matters.length === 1 ? "one" : matters.length === 0 && personal && !list.isPending && !list.isError ? "none" : "many";
   return (
@@ -290,7 +290,8 @@ export function OwnToday() {
   const works = (rows ?? []).some((row) => row.shift !== null);
   const offShift = (shifts.data?.stats.totals.withoutShiftNetMills ?? 0) > 0;
   const failed = shifts.isError && !shifts.data;
-  const week = { from: addDays(moscowToday(), -(WEEK_DAYS - 1)), to: moscowToday() };
+  const day = useHubToday();
+  const week = { from: addDays(day, -(WEEK_DAYS - 1)), to: day };
   if (!works && !offShift && !failed) return <div className="today-grid"><div className="today-money"><MyPotsBlock window={week} /></div></div>;
   return (
     <div className="today-grid today-grid--own">

@@ -168,7 +168,7 @@ async function pageWithRows(server: ViteDevServer, request: IncomingMessage, pat
   const snapshot = workboardSnapshot({
     params: {}, query: {}, body: null, now: new Date(), role, narrow, scenario: readCookie(request, SCENARIO_COOKIE), rows: readCookie(request, ROWS_COOKIE),
     cookie: (name) => readCookie(request, name),
-  });
+  }, path.replace(/^\/workboard(?=\/)/, ""));
   const html = await server.transformIndexHtml(path, await readFile(join(server.config.root, "index.html"), "utf8"));
   const script = `<script type="application/json" id="${WORKBOARD_SNAPSHOT_ID}">${JSON.stringify(snapshot).replaceAll("<", "\\u003c")}</script>`;
   return html.replace(/<body[^>]*>/, (body) => body + script);

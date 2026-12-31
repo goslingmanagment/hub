@@ -9,7 +9,7 @@ import { ServiceUnavailableError } from "../services/errors.ts";
 import { startPgListener, type PgListener } from "../services/pg-listen.ts";
 import { workboardQueues } from "./health.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment, type WbRevs } from "./moment.ts";
-import { wbRightsOf, type WbReader } from "./reader.ts";
+import { wbCutOf, wbRightsOf, type WbReader } from "./reader.ts";
 import { WB_KINDS } from "./registry.ts";
 import { inWbSnapshot } from "./rows-read.ts";
 import { wireOf } from "./wire.ts";
@@ -54,7 +54,7 @@ export interface WbListenerAsk {
   /** The logins whose sign-ins hold it up. */
   logins: readonly number[];
   reader: WbReader;
-  from: { cursor?: string | undefined; epoch?: string | undefined; rights?: string | undefined; schema?: number | undefined; build?: string | undefined };
+  from: { cursor?: string | undefined; epoch?: string | undefined; rights?: string | undefined; cut?: string | undefined; schema?: number | undefined; build?: string | undefined };
   /** Takes the first word and leaves: not counted. */
   brief: boolean;
   /** Who this is now. `refused` — they may still be signed in, and have no rows. */
@@ -436,6 +436,7 @@ function startOf({ from, reader, workOnly }: Since, moment: WbMoment, build: str
   if (workOnly && revs) revs.chat = moment.revs.chat;
   if (revs === null || from.epoch !== moment.epoch || LANES.some((lane) => revs[lane] > moment.revs[lane])) return resync("epoch");
   if (from.rights !== undefined && from.rights !== wbRightsOf(reader.viewer, moment.kinds.keys())) return resync("rights");
+  if (from.cut !== undefined && from.cut !== wbCutOf(reader)) return resync("kinds");
   if (LANES.some((lane) => revs[lane] < moment.lanes[lane].floorRev)) return resync("floor");
   return revs;
 }
@@ -477,7 +478,7 @@ function toldOf(rows: readonly WbChangedRow[], reader: WbReader, kinds: { has(ki
 }
 
 /** What a changed row is to this reader; null — nothing. */
-export function changeFor(row: WbChangedRow, { viewer, only }: WbReader, kinds: { has(kind: WbKindName): boolean }): WireChange | null {
+export function changeFor(row: WbChangedRow, { viewer, only, journal }: WbReader, kinds: { has(kind: WbKindName): boolean }): WireChange | null {
   const { kind, key } = row.gone ?? row;
   if (!kinds.has(kind)) return null;
   const parts = only?.filter((need) => need.kind === kind && need.keys?.includes(key) !== false);
@@ -486,7 +487,7 @@ export function changeFor(row: WbChangedRow, { viewer, only }: WbReader, kinds: 
   if (row.gone !== null) return visible(row.audience, viewer) && !(row.gone.audience !== null && visible(row.gone.audience, viewer)) ? gone : null;
   if (row.deleted) return visible(row.audience, viewer) ? gone : null;
   // Of the parts they are given it may have left just now.
-  return parts === undefined || parts.some((need) => holds(need, row)) ? wireOf(row, viewer) : visible(row.audience, viewer) ? gone : null;
+  return parts === undefined || parts.some((need) => holds(need, row)) ? wireOf(row, viewer, journal) : visible(row.audience, viewer) ? gone : null;
 }
 
 const holds = ({ pages, users, days }: WbNeed, row: WbChangedRow): boolean =>

@@ -16,7 +16,7 @@ import { part, PartPlace, type Part } from "@/shared/part";
 import type { FeedPage } from "@/shared/rows/feed";
 import { followFramedRows } from "@/shared/rows/framed";
 import { RowsNote } from "@/shared/rows/RowsNote";
-import { tellChanges } from "@/shared/rows/signals";
+import { tellChanges, watchReader } from "@/shared/rows/signals";
 import { rowsTab, setRowsTab } from "@/shared/rows/useBuilt";
 import { acceptPort, HOST_PROTOCOL_VERSION, PORT_WAIT_MS, takeFrameKey } from "../shared/frame/transport.js";
 import { screenCache } from "./cache.js";
@@ -192,14 +192,22 @@ function follow(port: MessagePort, caps: ReadonlySet<string>): Screens<Made> {
     },
     coming({ made }) {
       showFrameClient(made.hub, made.link.transport.copy);
+      // A revoked screen cleared its cache even while folded.
+      void made.client.refetchQueries({ type: "active", predicate: ({ state }) => state.status === "pending" && state.fetchStatus === "idle" });
       rows.opened();
       returned();
     },
     onForget: () => rows.forget(),
   });
+  let unwatch: (() => void) | undefined;
   const rows = followFramedRows({
     page, post: screens.post, schema: schemaOfPage(),
     put(tab) {
+      unwatch?.();
+      unwatch = tab ? watchReader(tab.store, () => {
+        const { now, kept } = screens.state();
+        return kept.map((one) => ({ client: one.made.client, folded: one !== now }));
+      }) : undefined;
       setRowsTab(tab);
       if (tab === null) setFrameTold(false);
     },

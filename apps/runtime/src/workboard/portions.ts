@@ -1,15 +1,14 @@
 import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
 import {
-  packViewer, parseWbCursor, parseWbNeed, visible, wbDaysCovered, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
+  isWbShiftSummary, packViewer, parseWbCursor, parseWbNeed, visible, wbDaysOutside, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError } from "../services/errors.ts";
 import { tierNeeds } from "./depths.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
-import { wbRightsOf, type WbReader } from "./reader.ts";
+import { wbCutOf, wbRightsOf, type WbReader } from "./reader.ts";
 import { filled, inWbSnapshot } from "./rows-read.ts";
-import { wbRuleHash } from "./rule-hashes.ts";
 import { changesSince } from "./stream.ts";
 import { wireOf } from "./wire.ts";
 
@@ -56,10 +55,13 @@ export const wholeOf = ({ rows, sets, whole }: Portion): Pick<Portion, "rows" | 
  * read: whoever cannot wait for the end takes what is whole by then.
  */
 export async function readPortion(
-  tx: Database, { viewer }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION,
-  { before = [], portion = emptyPortion() }: { before?: readonly WireRow[]; portion?: Portion } = {},
+  tx: Database, { viewer, journal }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION,
+  { before = [], portion = emptyPortion(), detailsFor }: { before?: readonly WireRow[]; portion?: Portion; detailsFor?: (rows: readonly WireRow[]) => ReadonlySet<number> } = {},
 ): Promise<Portion> {
-  const given = new Set(before.map((row) => `${row.k}:${row.i}`));
+  // A range and a detail can ask for the same shift in either order. Send the richer answer once.
+  let selected: ReadonlySet<number> | undefined;
+  const detailed = new Set(asked.needs.flatMap((need) => need.kind === "shiftQuality" ? need.keys ?? [] : []));
+  const given = new Set(before.filter((row) => !isWbShiftSummary(row) || !detailed.has(row.i)).map((row) => `${row.k}:${row.i}`));
   let bytes = 0;
   const late = () => limits.until !== undefined && Date.now() > limits.until;
 
@@ -74,7 +76,7 @@ export async function readPortion(
       const stored = new Map((fresh.length ? await readWbRows(tx, [{ kind: need.kind, keys: fresh }]) : []).map((row) => [row.key, row]));
       for (const key of slice) {
         const row = stored.get(key);
-        const wire = row === undefined ? null : wireOf(row, viewer);
+        const wire = row === undefined ? null : wireOf(row, viewer, journal && !detailed.has(key) && (row.userId === null || !selected?.has(row.userId)));
         if (wire !== null) {
           const size = Buffer.byteLength(JSON.stringify(wire));
           if (portion.rows.length > 0 && (portion.rows.length >= limits.rows || bytes + size > limits.bytes)) return { stoppedAfter: last };
@@ -101,6 +103,7 @@ export async function readPortion(
       portion.absent.push(need);
       continue;
     }
+    if (need.kind === "shiftQuality" && detailsFor) selected ??= detailsFor(portion.rows);
     if (need.keys !== undefined) {
       const keys = [...new Set(need.keys)].sort();
       const seen = new Set((await readWbKeys(tx, { ...need, keys }, null, keys.length)).filter((row) => visible(row.audience, viewer)).map((row) => row.key));
@@ -131,7 +134,7 @@ export async function readPortion(
 
 export function wbRowsState(moment: WbMoment, reader: WbReader, build: string, now: Date, portion: Pick<Portion, "rows" | "sets" | "absent">): WbRowsState {
   return {
-    schema: WB_SCHEMA, build, cut: wbRuleHash("wire"), epoch: moment.epoch, cursor: moment.cursor, now: now.toISOString(),
+    schema: WB_SCHEMA, build, cut: wbCutOf(reader), epoch: moment.epoch, cursor: moment.cursor, now: now.toISOString(),
     viewer: packViewer(reader.viewer), rights: wbRightsOf(reader.viewer, moment.kinds.keys()),
     rows: portion.rows, sets: portion.sets, absent: portion.absent, health: moment.health,
   };
@@ -180,7 +183,7 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     // The word in `more` is the reader's to change: beside a chat it names nothing that was not given there.
     const allowed = reader.only === null ? null : new Set(reader.only.map(wbNeedText));
     const requested = more === null
-      ? reader.only ?? [...(ask.tier === undefined ? [] : tierNeeds(reader.viewer, moment.kinds, now)), ...named]
+      ? reader.only ?? [...(ask.tier === undefined ? [] : tierNeeds(reader.viewer, moment.kinds, now, reader.journal)), ...named]
       : named.filter((need) => allowed?.has(wbNeedText(need)) ?? true);
     // A hint can only omit work, never grant it or certify a set. Narrow clients and explicit reads
     // must get their exact questions back. A cursor belongs only to the original first question.
@@ -188,7 +191,9 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     let needs = requested;
     if (tier && ask.held !== undefined) {
       const held = needsOf([ask.held].flat()).filter(wbPeriodRead);
-      needs = requested.filter((need) => !wbDaysCovered(held, need));
+      const gaps = requested.flatMap((need) => wbDaysOutside(held, need));
+      // Do not grow a continuation beyond what the next request can parse.
+      if (gaps.reduce((sum, need) => sum + wbNeedText(need).length, 0) <= WB_NEEDS_TEXT_MAX) needs = gaps;
     }
     const after = needs[0] === requested[0] ? more?.after ?? null : null;
     // A continuation can be edited. Check its current contents too. Never promote the tail of a mixed or tier read.

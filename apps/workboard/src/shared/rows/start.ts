@@ -8,15 +8,15 @@ import { ME_KEY } from "../useMe.js";
 import { takeRest, takeSnapshot } from "./boot.js";
 import type { FeedPage, FeedPort } from "./feed.js";
 import { RowsKeeper } from "./keep.js";
-import { createRereader } from "./signals.js";
+import { createRereader, watchReader } from "./signals.js";
 import { RowsTab } from "./tab.js";
 import { setRowsTab } from "./useBuilt.js";
 
 /** Workboard's rows on Hub's client: started once, before the first drawing (main.tsx). */
 
 const port: FeedPort = {
-  stream: (at, onEvent, signal) => streamWorkboard(streamOptions, { query: { ...at, scope: "all" }, onEvent, signal }).done,
-  poll: async (at, wait, signal) => (await kernel.workboardStream({ query: { ...at, wait } }, { signal })).events,
+  stream: (at, onEvent, signal) => streamWorkboard(streamOptions, { query: { ...at, scope: "all", journal: "1" }, onEvent, signal }).done,
+  poll: async (at, wait, signal) => (await kernel.workboardStream({ query: { ...at, wait, journal: "1" } }, { signal })).events,
 };
 
 const listen = (target: EventTarget, type: string, then: () => void) => {
@@ -49,7 +49,7 @@ export type WholePage = Pick<Extract<WorkboardSnapshot, { rows: unknown }>, "me"
  */
 export function startRows(): WholePage | null {
   if (frameDocument) return null;
-  const snapshot = takeSnapshot();
+  const snapshot = takeSnapshot(document, previewId);
   if (snapshot?.me === null) {
     goSignIn();
     return null;
@@ -58,7 +58,7 @@ export function startRows(): WholePage | null {
   const painted = new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const tab = new RowsTab({
     // A stalled portion must release its hold on eviction. RowLoader retries failed reads.
-    ask: (query) => kernel.workboardRows({ query }, { signal: AbortSignal.timeout(120_000) }),
+    ask: (query) => kernel.workboardRows({ query: { ...query, journal: "1" } }, { signal: AbortSignal.timeout(120_000) }),
     port, page,
     // Keep the large background read behind the screen's own code even on a cache miss.
     onceDrawn: (then) => void painted.then(() => setTimeout(then, 200)),
@@ -70,32 +70,16 @@ export function startRows(): WholePage | null {
       else void queryClient.invalidateQueries({ queryKey: ME_KEY });
     },
   });
-  // A finding can survive losing the right to see its fan. Forget both cached links
-  // and messages on a change of reader, including a revoke while a preview is in flight.
-  let rights: string | undefined;
-  tab.store.watch({
-    kinds: () => new Set(),
-    wake() {
-      const was = rights;
-      rights = tab.store.base?.rights;
-      if (was !== undefined && was !== rights) {
-        for (const key of ["pageFanChatPreview", "pageConversationPreview", "pageFanDetail", "pageFollowers"]) {
-          void queryClient.resetQueries({ queryKey: [key] });
-        }
-      }
-    },
-  });
+  watchReader(tab.store, () => [{ client: queryClient }]);
   // What changed while the tab was hidden is asked for at once, before the stream's next word.
   page.onReturn(() => rereader.hear([]));
   onWritten((cursor, pending) => tab.wrote(cursor, pending));
-  // «Глазами чаттера» has rows of its own: the page's are the owner's.
-  const whole = previewId === null ? snapshot : null;
-  if (whole !== null) {
-    queryClient.setQueryData(ME_KEY, whole.me);
-    queryClient.setQueryData(NAV_KEY, whole.nav);
-    if (whole.home) queryClient.setQueryData(homeKeyOf(whole.home.userId, null), whole.home);
+  if (snapshot !== null) {
+    queryClient.setQueryData(ME_KEY, snapshot.me);
+    queryClient.setQueryData(NAV_KEY, snapshot.nav);
+    if (snapshot.home) queryClient.setQueryData(homeKeyOf(snapshot.home.userId, previewId), snapshot.home);
   }
-  tab.start(whole, takeRest());
+  tab.start(snapshot, takeRest());
   setRowsTab(tab);
-  return whole;
+  return snapshot;
 }

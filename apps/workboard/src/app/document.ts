@@ -1,5 +1,5 @@
 import { WORKBOARD_PATH } from "@agency_hub_core/ui/screens";
-import { documentAt } from "./documentPath.js";
+import { documentAt } from "@agency_hub_core/shared";
 
 export const PRODUCT_BASE = WORKBOARD_PATH.slice(0, -1);
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");

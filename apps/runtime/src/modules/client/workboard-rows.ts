@@ -17,7 +17,7 @@ const NO_ROOM_RETRY_MS = 5_000;
 /** Workboard's rows and their stream (contracts, routes-workboard-rows.ts). */
 export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth, feed }: ApiModuleContext) {
   /** The same sign-in asked again while the stream lasts, as a request of this moment would be. */
-  async function readerNow(request: FastifyRequest, ask: { scope: WbScope }): Promise<WbReader | "refused" | "signed_out"> {
+  async function readerNow(request: FastifyRequest, ask: { scope: WbScope; journal?: "1" | undefined }): Promise<WbReader | "refused" | "signed_out"> {
     const chatter = request.headers[PREVIEW_HEADER];
     try {
       const signedIn = await auth.requirePrincipal({ headers: request.headers, cookies: request.cookies });

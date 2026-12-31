@@ -4,7 +4,7 @@ import { Activity, ArrowRight, RotateCw, TrendingUp, Undo2, type LucideIcon } fr
 import { Coins, MessageSquareText, SlidersHorizontal, Zap } from "@agency_hub_core/ui/icons";
 import { Button, Card, ErrorState, IconButton, Segmented, Skeleton, Spinner, Tooltip } from "@agency_hub_core/ui";
 import { formatDayRange, formatDuration } from "@agency_hub_core/look/format";
-import { addDays, moscowToday } from "@agency_hub_core/look/moscow";
+import { addDays } from "@agency_hub_core/look/moscow";
 import { ruPlural } from "@agency_hub_core/look/plural";
 import { useMe } from "@/shared/useMe";
 import type { AccountShiftNumbersResponse } from "@agency_hub_core/contracts";
@@ -14,7 +14,7 @@ import { Compare } from "@/shared/ui/Compare";
 import { Mix } from "@/shared/ui/Mix";
 import { fmt, pct, secs } from "@/shared/format";
 import "@/shared/ui/home.css";
-import { useTodayBefore, useTodayFigures, useTodayNumbers, useTodayShifts } from "./data";
+import { useDailyNumbers, useHubToday, useTodayBefore, useTodayFigures, useTodayShifts } from "./data";
 import { Achievements, MyDays } from "./MyDays";
 import { GoalCard, Preferences } from "./Preferences";
 import { usePreferences, type HomePreferences } from "./usePreferences";
@@ -26,21 +26,21 @@ function range(daily: Point[]) {
   return daily.length > 0 ? formatDayRange(daily[0]!.date, daily.at(-1)!.date) : "";
 }
 
-function useFigures(days: Days, quality = true) {
+function useFigures(days: Days, quality = true, withTeam = false) {
   const sales = useTodayFigures(days);
-  const numbers = useTodayNumbers(days, undefined, true, quality);
+  const numbers = useDailyNumbers(days, { enabled: quality, withTeam });
   const period = useMemo(() => sales.data && asPeriod(sales.data.stats, numbers.data), [sales.data, numbers.data]);
   return { sales, numbers, period };
 }
 
 /** The days right before those shown. No period and nothing on its way: they cannot be told, and nothing is compared. */
 function useFiguresBefore(days: Days, quality = true) {
-  const until = addDays(moscowToday(), -days);
+  const until = addDays(useHubToday(), -days);
   const sales = useTodayBefore(days, until);
-  const numbers = useTodayNumbers(days, until, true, quality && sales.state !== "absent");
+  const numbers = useDailyNumbers(days, { until, enabled: quality && sales.state !== "absent" });
   const stats = sales.state === "here" ? sales.value.stats : undefined;
   const period = useMemo(() => stats && asPeriod(stats, numbers.data), [stats, numbers.data]);
-  return { coming: sales.state === "waiting", stats, numbers, period };
+  return { coming: sales.state === "waiting", stats, numbers, period, sales };
 }
 
 /** The automatic guide follows Hub's Moscow week. Personal goals keep their rolling seven days. */
@@ -81,8 +81,8 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   const { prefs } = home;
   const metric = keys.find((key) => key === query.get("metric")) ?? prefs.selected[0]!;
   const selected = query.get("dayOfShift") ?? "";
-  const today = moscowToday();
-  const current = useFigures(days);
+  const today = useHubToday();
+  const current = useFigures(days, true, prefs.showQuality);
   const compared = useFiguresBefore(days);
   const stats = current.sales.data?.stats;
   const now = current.period;
@@ -188,7 +188,12 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
   }
   const dates = range(now.daily);
   const prev = before ? range(before.daily) : "";
-  const issue = [current.sales, current.numbers, compared.numbers].find((request) => request.isError);
+  // A failed rows batch has one shared retry. The sales fallback may have a separate HTTP read.
+  const issue = [current.numbers, compared.sales, compared.numbers].find((request) => request.isError);
+  const retry = () => {
+    if (current.sales.isError) void current.sales.refetch();
+    if (issue) void issue.refetch();
+  };
   const summary = (key: Metric) => {
     const group = numbers?.period.numbers;
     if (!group) return null;
@@ -284,8 +289,8 @@ function OwnAnalytics({ id, days }: { id: number; days: Days }) {
           <span>{summary(metric) ?? "Выберите день, чтобы увидеть его смены"}</span>
         )}
       </div>
-      {issue && (
-        <Button size="sm" variant="ghost" className="wb-retry" icon={RotateCw} onClick={() => void issue.refetch()}>
+      {(current.sales.isError || issue) && (
+        <Button size="sm" variant="ghost" className="wb-retry" icon={RotateCw} onClick={retry}>
           Часть данных не обновилась. Повторить
         </Button>
       )}

@@ -17,7 +17,7 @@ export const teamPersonShiftsBuilder: WbBuilder<WbTeamPersonShiftsQuery, PersonS
   build(rows, { userId, ...period }, viewer, now) {
     const rule = rows.one("dayPage", WB_MONEY_RULE_KEY)?.x;
     const login = rule?.is === "rule" ? rule.logins.find((one) => one.userId === userId) : undefined;
-    const window = peopleWindowFromRows(rows, period, viewer, now, [userId]);
+    const window = peopleWindowFromRows(rows, period, viewer, now, { users: [userId] });
     if (window === null || login?.card === undefined || !(seesLogin(rows, viewer, userId) || seenInWindow(window, userId))) return null;
     return personShiftsOf(window, { userId, person: { userId, username: login.username, ...login.card } });
   },

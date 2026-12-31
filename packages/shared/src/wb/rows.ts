@@ -1,5 +1,10 @@
 import type { WbKindName, WireChange, WireRow } from "./types.ts";
 
+/** A journal row answers a range. A read of that shift by key asks for its full visible parts. */
+export function isWbShiftSummary(row: WireRow | undefined): boolean {
+  return row?.k === "shiftQuality" && typeof row.x === "object" && row.x !== null && "journal" in row.x;
+}
+
 /** Which rows of a kind: every condition given has to hold, none given — all of them. */
 export interface WbWhere {
   keys?: readonly string[];
@@ -97,7 +102,8 @@ export class WbRowSet {
         this.forget(kept, known);
       } else {
         if (change.p !== undefined && change.r <= (kept.through?.get(change.p) ?? -1)) continue;
-        if (known !== undefined && known.r === change.r) continue;
+        // At the same revision a keyed answer can only upgrade a journal row, never downgrade it.
+        if (known !== undefined && known.r === change.r && !(isWbShiftSummary(known) && !isWbShiftSummary(change))) continue;
         if (known !== undefined) this.forget(kept, known);
         kept.gone.delete(change.i);
         kept.rows.set(change.i, change);
@@ -249,6 +255,8 @@ export class WbRowSet {
     if (!inspect) {
       if (keys === undefined) {
         if (!covered(kept.whole, part)) return null;
+      } else if (kind === "shiftQuality" && keys.some((key) => isWbShiftSummary(kept.rows.get(key)))) {
+        return null;
       } else if (keys.some((key) => !kept.rows.has(key) && !kept.asked.has(key) && !kept.gone.has(key)) && !covered(kept.whole, part)) {
         return null;
       }
@@ -301,9 +309,12 @@ function widerFirst(a: WbWhere, b: WbWhere): number {
     || a.days!.from.localeCompare(b.days!.from) || b.days!.to.localeCompare(a.days!.to);
 }
 
-/** Whether completed date intervals of the same kind cover a background piece. */
-export function wbDaysCovered(whole: readonly WbNeed[], need: WbNeed): boolean {
-  return !!need.days && !need.keys && covered(whole.filter((part) => part.kind === need.kind && part.days && !part.keys), need);
+/** Missing days of this exact scope. Keep the original question for keys or an unbroken range. */
+export function wbDaysOutside(whole: readonly WbNeed[], need: WbNeed): WbNeed[] {
+  if (!wbPeriodRead(need)) return [need];
+  const gaps = uncovered(whole.filter((part) => part.kind === need.kind && part.days && !part.keys), need);
+  // Like missingDays, cap fragmentation of a request and its continuation.
+  return gaps.length > 3 ? [need] : gaps;
 }
 
 /** A journal ending before the first eligible sale has no sale days, even in a cold tab. */

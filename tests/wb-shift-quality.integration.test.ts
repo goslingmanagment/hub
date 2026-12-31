@@ -30,7 +30,13 @@ let team: WorkFixture;
 type Name = keyof WorkFixture["users"];
 const reader = async (name: Name): Promise<HumanAuthPrincipal> => ({ ...(await principalOfLogin(app, team.users[name]))!, authSessionId: 1 });
 const viewerOf = async (name: Name): Promise<WbViewer> => wbViewerOf(app, await reader(name));
-const rowsOf = async (name: Name) => await bench.rows(await viewerOf(name), "shiftQuality") as WireRow<"shiftQuality">[];
+async function rowsOf(name: Name) {
+  const rows = await bench.rows(await viewerOf(name), "shiftQuality") as WireRow<"shiftQuality">[];
+  return rows.map((row) => {
+    if (!("byPage" in row.x)) throw new Error("The unabridged read requires every visible page");
+    return { ...row, x: row.x };
+  });
+}
 
 describe("the rows of a shift's numbers", () => {
   beforeAll(async () => {

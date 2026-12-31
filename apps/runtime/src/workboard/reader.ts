@@ -6,25 +6,34 @@ import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
 import { ForbiddenError } from "../services/errors.ts";
 import { narrowNeeds } from "./depths.ts";
+import { wbRuleHash } from "./rule-hashes.ts";
 import { wbViewerOf } from "./viewer.ts";
 
 export interface WbReader {
   viewer: WbViewer;
   /** `narrow`: these parts and nothing else. Null — every row the viewer sees. */
   only: readonly WbNeed[] | null;
+  /** A full Workboard tab that can read a colleague's figures without the underlying fan sets. */
+  journal?: boolean;
 }
 
 /**
  * Whoever asks for the rows, by the rights they have at this moment. Refused: a device token that asks for everything (403).
  */
-export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope }: { scope: WbScope }): Promise<WbReader> {
+export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope, journal }: { scope: WbScope; journal?: "1" | undefined }): Promise<WbReader> {
   if (scope === "all") {
     if (principal.authMethod !== "session") throw new ForbiddenError("A device token reads the rows with scope=narrow");
-    return { viewer: await wbViewerOf(app, principal), only: null };
+    return { viewer: await wbViewerOf(app, principal), only: null, journal: journal === "1" };
   }
   const viewer = await wbViewerOf(app, principal);
   // The owner beside a chat is one more person who works there.
   return { viewer: { ...viewer, owner: false, assignedPages: new Set(principal.assignedPageIds) }, only: narrowNeeds(viewer, new Date()) };
+}
+
+/** A stream and the copy it extends must agree on the shape of a row at equal revisions. */
+export function wbCutOf({ journal }: WbReader): string {
+  const wire = wbRuleHash("wire");
+  return journal ? `${wire}:journal` : wire;
 }
 
 /** The print of what a reader sees and of what kinds. Another one — the rows they hold are not the ones they have now. */

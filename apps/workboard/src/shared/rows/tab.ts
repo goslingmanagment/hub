@@ -16,6 +16,8 @@ const MINUTE = 60 * SECOND;
 const AGAIN_MS = [SECOND, 2 * SECOND, 5 * SECOND, 15 * SECOND] as const;
 /** A write's answer waits this long for its rows: Hub has computed them by the time it answers, and they are on their way. */
 const OWN_WRITE_MS = SECOND;
+/** Budget for opening the saved copy and confirming its changes, after the screen can paint. */
+const RESTORE_MS = 1_500;
 /** The copy for the next opening is made again this rarely while the tab is seen, and no sooner than this when it is left. */
 const KEEP_EVERY_MS = 10 * MINUTE;
 const KEEP_GAP_MS = MINUTE;
@@ -129,6 +131,10 @@ export class RowsTab {
     for (const stop of this.stops) stop();
   }
 
+  now(): Date {
+    return this.clock.now();
+  }
+
   /** «Повторить», «Обновить»: no waiting out a pause. */
   retry(): void {
     this.feed?.again();
@@ -153,8 +159,8 @@ export class RowsTab {
   private async where(): Promise<FeedAt> {
     await this.ready;
     // A stopped tab's feed asks nothing more of it.
-    const { cursor, epoch, rights, schema, build } = this.store.base!;
-    return { cursor, epoch, rights, schema, build };
+    const { cursor, epoch, rights, schema, build, cut } = this.store.base!;
+    return { cursor, epoch, rights, schema, build, cut };
   }
 
   private take(event: WbEvent): void {
@@ -230,19 +236,31 @@ export class RowsTab {
   private async goOn(): Promise<void> {
     const { base, era } = this.store;
     // Something was taken from the reader before that.
-    if (base === null) return;
-    const kept = await this.host.kept?.take(base) ?? null;
-    if (kept === null || this.stopped || this.store.era !== era) return;
-    const { sets, rows, cursor: since, readAt } = kept;
-    const { epoch, rights, build } = base;
-    const brought = this.ask({ since, epoch, rights }).then(
-      // Hub of another build may count other kinds among the ones no tab holds, and says nothing of them.
-      (answer) => (!this.loader.current(answer, era) || answer.changes == null || answer.build !== build || answer.cut !== base.cut ? null : { sets, rows: [...rows, ...answer.changes] }),
-      () => null,
-    );
-    if (!await this.loader.expect(sets, brought)) return;
-    this.wholeSince = readAt;
-    this.keptAt = Date.now();
+    if (base === null || !this.host.kept) return;
+    // Storage opens while the code draws. A hidden tab may not get its first frame for minutes.
+    const opening = this.host.kept.take(base);
+    await this.host.kept.painted;
+    // Once we release the waiting screens, a fresh read can certify an empty set
+    // without listing its deleted rows. The old copy must never join it afterwards.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let expired = false;
+    const limit = new Promise<null>((done) => {
+      timer = setTimeout(() => { expired = true; done(null); }, RESTORE_MS);
+    });
+    try {
+      const kept = await Promise.race([opening, limit]);
+      if (kept === null || this.stopped || this.store.era !== era) return;
+      const { sets, rows, cursor: since, readAt } = kept;
+      const { epoch, rights } = base;
+      const brought = this.ask({ since, epoch, rights })
+        .then((answer) => this.stopped ? null : this.loader.resume(answer, era, expired))
+        .then((changes) => changes && { sets, rows: [...rows, ...changes] }, () => null);
+      if (!await this.loader.expect(sets, Promise.race([brought, limit]))) return;
+      this.wholeSince = readAt;
+      this.keptAt = Date.now();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Everything the moves between the screens need. */

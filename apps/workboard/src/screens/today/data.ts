@@ -1,10 +1,11 @@
 import type { AccountShiftJournalResponse, WorkboardTodayResponse } from "@agency_hub_core/contracts";
 import { accountPotsBuilder, ownStatsFromRows, workboardTodayBuilder, type WbAccountShiftJournalQuery, type WbBuilder } from "@agency_hub_core/shared";
+import { useCallback, useSyncExternalStore } from "react";
 import { moscowToday } from "@agency_hub_core/look/moscow";
 import { kernel } from "@/shared/hub";
 import { useOwnNumbers } from "@/shared/ownNumbers";
 import { shiftJournal } from "@/shared/reads";
-import { useAnswer, useAnswerOrAsk, useBuilt } from "@/shared/rows/useBuilt";
+import { useAnswer, useAnswerOrAsk, useBuilt, useRowsTab } from "@/shared/rows/useBuilt";
 
 /**
  * «Сегодня» (products package W) — its reads, each the session person's own, made of the rows of this tab:
@@ -20,6 +21,14 @@ import { useAnswer, useAnswerOrAsk, useBuilt } from "@/shared/rows/useBuilt";
 
 export const WEEK_DAYS = 7;
 
+/** Match the day the rows are counted for, even when the device is ahead at midnight. */
+export function useHubToday() {
+  const tab = useRowsTab();
+  const subscribe = useCallback((wake: () => void) => tab?.store.watch({ kinds: () => new Set(), wake }) ?? (() => {}), [tab]);
+  const today = () => moscowToday(tab?.now());
+  return useSyncExternalStore(subscribe, today, today);
+}
+
 /** The chart, MyDays and records use exactly the journal's stats. Only the week needs report pairing and the guide. */
 type Figures = Pick<AccountShiftJournalResponse, "stats" | "weeklyGuide">;
 const salesOf: WbBuilder<WbAccountShiftJournalQuery, Figures | null> = {
@@ -32,8 +41,9 @@ const salesOf: WbBuilder<WbAccountShiftJournalQuery, Figures | null> = {
 
 /** The days up to now. Nothing here is compared by the answer itself, so they are asked for alone. */
 function useJournal<Answer extends Figures>(builder: WbBuilder<WbAccountShiftJournalQuery, Answer | null>, days: number, enabled: boolean) {
+  const today = useHubToday();
   return useAnswerOrAsk(builder, enabled ? { days, alone: true } : null, {
-    queryKey: ["today", "shifts", days, { today: moscowToday() }],
+    queryKey: ["today", "shifts", days, { today }],
     queryFn: ({ signal }) => kernel.accountShiftJournal({ query: { days } }, { signal }),
     staleTime: 60_000,
   });
@@ -44,10 +54,16 @@ export const useTodayShifts = (days = WEEK_DAYS, enabled = true) => useJournal(s
 export const useTodayFigures = (days: number) => useJournal<Figures>(days === WEEK_DAYS ? shiftJournal : salesOf, days, true);
 
 /** The days they are compared with, of the rows alone: what these cannot tell yet is a dash, and Hub is not asked to count it for seconds. */
-export const useTodayBefore = (days: number, until: string) => useBuilt(salesOf, { days, until });
+export function useTodayBefore(days: number, until: string) {
+  const tab = useRowsTab();
+  const sales = useBuilt(salesOf, { days, until });
+  return { ...sales, isError: sales.state === "failed", refetch: () => tab?.retry() };
+}
 
-export const useTodayNumbers = (days = WEEK_DAYS, until?: string, daily = false, enabled = true) =>
-  useOwnNumbers(enabled ? { days, ...(until && { until }), ...(daily && { groupBy: "day" as const }) } : null, until === undefined);
+export const useTodayNumbers = () => useOwnNumbers({ days: WEEK_DAYS });
+
+export const useDailyNumbers = (days: number, { until, enabled = true, withTeam = false }: { until?: string; enabled?: boolean; withTeam?: boolean }) =>
+  useOwnNumbers(enabled ? { days, until, groupBy: "day" } : null, withTeam);
 
 const ALL = {};
 const day: WbBuilder<Record<never, never>, WorkboardTodayResponse> = workboardTodayBuilder;
