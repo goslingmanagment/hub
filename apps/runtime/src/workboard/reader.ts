@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { WbSignIn } from "@agency_hub_core/db";
 import { packViewer, type WbKindName, type WbNeed, type WbScope, type WbViewer } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -10,6 +11,9 @@ import { wbRuleHash } from "./rule-hashes.ts";
 import { wbViewerOf } from "./viewer.ts";
 
 export interface WbReader {
+  /** Internal only. The grant mark before resolving the credentials, and their original sign-in. */
+  mark?: string | undefined;
+  signIn?: WbSignIn;
   viewer: WbViewer;
   /** `narrow`: these parts and nothing else. Null — every row the viewer sees. */
   only: readonly WbNeed[] | null;
@@ -20,14 +24,18 @@ export interface WbReader {
 /**
  * Whoever asks for the rows, by the rights they have at this moment. Refused: a device token that asks for everything (403).
  */
-export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope, journal }: { scope: WbScope; journal?: "1" | undefined }): Promise<WbReader> {
+export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope, journal }: { scope: WbScope; journal?: "1" | undefined }, mark?: string): Promise<WbReader> {
+  const signIn = {
+    login: principal.previewOwnerId ?? principal.user.id, session: principal.authSessionId ?? null,
+    device: principal.deviceTokenId ?? principal.narrowDeviceTokenId ?? null,
+  };
   if (scope === "all") {
     if (principal.authMethod !== "session") throw new ForbiddenError("A device token reads the rows with scope=narrow");
-    return { viewer: await wbViewerOf(app, principal), only: null, journal: journal === "1" };
+    return { mark, signIn, viewer: await wbViewerOf(app, principal), only: null, journal: journal === "1" };
   }
   const viewer = await wbViewerOf(app, principal);
   // The owner beside a chat is one more person who works there.
-  return { viewer: { ...viewer, owner: false, assignedPages: new Set(principal.assignedPageIds) }, only: narrowNeeds(viewer, new Date()) };
+  return { mark, signIn, viewer: { ...viewer, owner: false, assignedPages: new Set(principal.assignedPageIds) }, only: narrowNeeds(viewer, new Date()) };
 }
 
 /** A stream and the copy it extends must agree on the shape of a row at equal revisions. */

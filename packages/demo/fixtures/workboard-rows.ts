@@ -1,6 +1,6 @@
 import type { KernelOperationResponse, WorkboardSnapshot } from "@agency_hub_core/contracts";
 import {
-  journalOfShift, packViewer, parseWbNeed, salesCardLogins, unpackViewer, WB_KIND_LANES, wbBuild, WbRowSet, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState, type WbShiftQualityDoc,
+  journalOfSale, journalOfShift, packViewer, parseWbNeed, salesCardLogins, unpackViewer, WB_KIND_LANES, wbBuild, WbRowSet, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState, type WbSaleDoc, type WbShiftQualityDoc,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -194,8 +194,9 @@ function rowsAt(request: DemoRequest): (needs: readonly WbNeed[], journal: boole
     const all = [...rows.values()];
     const selected = salesCardLogins(path, all);
     const visible = all.map((row): WireRow =>
-      journal && row.k === "shiftQuality" && row.u !== undefined && !reader.ownLogins.has(row.u) && !selected.has(row.u) && !details.has(row.i)
-        ? { ...row, x: journalOfShift(row.x as WbShiftQualityDoc, row.u, reader) } : row);
+      journal && row.k === "sale" ? { ...row, x: journalOfSale(row.x as WbSaleDoc) }
+        : journal && row.k === "shiftQuality" && row.u !== undefined && !reader.ownLogins.has(row.u) && !selected.has(row.u) && !details.has(row.i)
+          ? { ...row, x: journalOfShift(row.x as WbShiftQualityDoc, row.u, reader) } : row);
     return {
       schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer, rights: request.role,
       rows: visible, sets: found.filter((part) => part.rows !== null).map(({ need }) => need),

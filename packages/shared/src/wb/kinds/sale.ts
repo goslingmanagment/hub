@@ -21,6 +21,25 @@ export interface WbSaleDoc {
   pot: { distributedMills: number; absorbedMills: number; held: boolean } | null;
 }
 
+/** All the inputs of Workboard's saleOfRow and pagesOfOwn. The journal counts shares, never a draft decision. */
+export type WbJournalSale = Pick<WbSaleDoc, "pageLabel" | "platform" | "kind" | "at" | "netMills"> & {
+  fan: Pick<NonNullable<WbSaleDoc["fan"]>, "ref" | "displayName" | "username"> | null;
+  home: { kind: string; shares: Pick<WbSaleShare, "userId" | "workRef" | "mills" | "day" | "counted">[] } | null;
+};
+
+export function journalOfSale({ pageLabel, platform, kind, at, netMills, fan, home }: WbSaleDoc): WbJournalSale {
+  return {
+    pageLabel, platform, kind, at, netMills,
+    fan: fan && { ref: fan.ref, displayName: fan.displayName, username: fan.username },
+    home: home && {
+      kind: home.kind,
+      shares: home.shares.map(({ userId, workRef, mills, day, counted }) => ({
+        userId, workRef, mills, ...(day !== undefined && { day }), ...(counted !== undefined && { counted }),
+      })),
+    },
+  };
+}
+
 export interface WbSaleHome {
   /** shift, visit, pot, waiting, decide, nobody, before_rule… (sale-rule.ts) */
   kind: string;

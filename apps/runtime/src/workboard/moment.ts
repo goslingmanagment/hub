@@ -4,8 +4,10 @@ import { wbCursorOf, type WbCursor, type WbHealth, type WbKindName, type WbLane 
 import { healthOf } from "./health.ts";
 import { WB_KINDS } from "./registry.ts";
 
-/** The version of the wire: the sum of the kinds' own. Another one on the other side — it does not read these rows. */
-export const WB_SCHEMA = WB_KINDS.reduce((sum, kind) => sum + kind.schema, 0);
+/** A completed sale interval now includes late credits. Older tabs and saved copies only know purchase days.
+ * Version the read independently of the schema of each stored document. */
+const READ_SCHEMA = 1;
+export const WB_SCHEMA = WB_KINDS.reduce((sum, kind) => sum + kind.schema, READ_SCHEMA);
 
 export type WbRevs = Record<WbLane, number>;
 

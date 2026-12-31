@@ -279,6 +279,16 @@ describe("the stream into the rows", () => {
     expect(month.sum).toEqual(["waiting", 10]);
   });
 
+  it("trims unobserved days when a stream keeps bringing new sales after the screen closes", () => {
+    const store = new RowStore(() => "9999-12-31", 1);
+    store.replace(baseOf(stateOf()), new WbRowSet());
+    store.add([days("2026-12-01", TODAY)], [sale("a", 3, "2026-12-01", 1)]);
+    store.apply({ prev: "c:1.w:1", cursor: "c:1.w:2", changes: [sale("b", 7, TODAY, 2)] });
+    expect(store.size).toBe(1);
+    expect(store.source.read("sale", days("2026-12-01"))).toBeNull();
+    expect(store.source.read("sale", days(TODAY))?.map((row) => row.i)).toEqual(["b"]);
+  });
+
   it("does not let a delayed frame put a moved sale back after its new day was evicted", () => {
     const first = "2026-12-01";
     const store = new RowStore(() => first, 1);

@@ -1,6 +1,7 @@
 import { customOrderCode } from "../../custom-order-rules.ts";
 import { moscowDayOfMs } from "../../time.ts";
 import type { WbBuilder } from "../builder.ts";
+import { liveOrdersOn } from "../kinds/custom.ts";
 import { ownWorkDay } from "../own-window.ts";
 import type { WbRowSource } from "../rows.ts";
 import { HANDOVER_MS, HANDOVERS, isFirstDay, todayTeams, type WbTodayTeam } from "../today.ts";
@@ -56,7 +57,7 @@ function handoverOf(rows: WbRowSource, viewer: WbViewer, now: number): WbWorkboa
 /** The orders shot and not given yet, the longest waiting first. */
 function customsToGive(rows: WbRowSource, viewer: WbViewer): WbWorkboardToday["customsToGive"] {
   if (viewer.assignedPages === null || viewer.assignedPages.size === 0) return [];
-  return rows.of("custom", { pages: [...viewer.assignedPages] })
+  return rows.of("custom", liveOrdersOn(viewer.assignedPages))
     .filter((row) => row.x.state === "shot")
     .map((row) => ({ id: Number(row.i), order: row.x, since: row.x.firstPaidAt ?? row.x.stateAt }))
     .sort((a, b) => a.since.localeCompare(b.since) || a.id - b.id)

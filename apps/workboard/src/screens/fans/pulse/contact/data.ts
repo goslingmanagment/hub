@@ -1,5 +1,5 @@
 import {
-  ACTIVE_CUSTOM_STATES, CUSTOM_STATE_WORDS, customOrderCode, fanPulseListBuilder, type ContactReading, type WbBuilder,
+  ACTIVE_CUSTOM_STATES, CUSTOM_STATE_WORDS, customOrderCode, fanPulseListBuilder, liveOrdersOn, type ContactReading, type WbBuilder,
 } from "@agency_hub_core/shared";
 import type { PulseBoard } from "../model.js";
 
@@ -25,7 +25,7 @@ export const contactDesk: WbBuilder<{ labels: string[] }, PageSlice[] | null> = 
     if (!pages.length) return null;
     // Declare every independent read now. Don't build and discard the completed pages on every partial response.
     const ids = pages.map((p) => Number(p.i));
-    const orders = rows.of("custom", { pages: ids });
+    const orders = rows.of("custom", liveOrdersOn(ids));
     let ready = rows.whole("presence", { keys: pages.map((p) => p.i) });
     for (const id of ids) if (!rows.whole("pulse", { pages: [id] })) ready = false;
     if (!ready) return null;

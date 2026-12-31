@@ -8,7 +8,7 @@ import { BadRequestError } from "../services/errors.ts";
 import { tierNeeds } from "./depths.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
 import { wbCutOf, wbRightsOf, type WbReader } from "./reader.ts";
-import { filled, inWbSnapshot } from "./rows-read.ts";
+import { filled, inViewerSnapshot } from "./rows-read.ts";
 import { changesSince } from "./stream.ts";
 import { wireOf } from "./wire.ts";
 
@@ -25,8 +25,10 @@ const PORTION: WbLimits = { rows: 2_000, bytes: 1_000_000 };
 // The desk needs the last fan before it can draw. A whole page incl. readings was up to 3.15 MB in December.
 const PULSE: WbLimits = { ...PORTION, bytes: 4_000_000 };
 // The first answer to a change of period can hold a month with its comparisons. A continuation, the
-// background tier and mixed requests stay small. One snapshot also means one viewer and one health check.
+// cold background tier and mixed requests stay small. One snapshot also means one viewer and one health check.
 const PERIOD: WbLimits = { rows: 4_000, bytes: 4_000_000 };
+// Once a screen has provided complete periods, its remaining journal fits in one bounded transfer.
+const WARM_JOURNAL: WbLimits = { rows: 4_000, bytes: 2_400_000 };
 /** Whether the reader sees a row is known by its audience alone; the documents are read for the rows they see. */
 const LOOKED_AT_ONCE = 5_000;
 /** So many documents first; then, by what those weighed, as many as the portion still has room for. */
@@ -76,7 +78,8 @@ export async function readPortion(
       const stored = new Map((fresh.length ? await readWbRows(tx, [{ kind: need.kind, keys: fresh }]) : []).map((row) => [row.key, row]));
       for (const key of slice) {
         const row = stored.get(key);
-        const wire = row === undefined ? null : wireOf(row, viewer, journal && !detailed.has(key) && (row.userId === null || !selected?.has(row.userId)));
+        const detail = row?.kind === "shiftQuality" && (detailed.has(key) || (row.userId !== null && selected?.has(row.userId)));
+        const wire = row === undefined ? null : wireOf(row, viewer, journal && !detail);
         if (wire !== null) {
           const size = Buffer.byteLength(JSON.stringify(wire));
           if (portion.rows.length > 0 && (portion.rows.length >= limits.rows || bytes + size > limits.bytes)) return { stoppedAfter: last };
@@ -166,7 +169,7 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
   const { since, epoch, rights } = ask;
   if (since !== undefined) {
     if (reader.only !== null) throw new BadRequestError("What changed since is told of all the rows, not of the ones beside a chat");
-    return inWbSnapshot(app.db, async (tx) => {
+    return inViewerSnapshot(app.db, reader, async (tx) => {
       const moment = await readWbMoment(tx);
       const changes = await changesSince(tx, {
         reader, from: { cursor: since, epoch, rights }, workOnly: ask.workOnly === "1",
@@ -177,7 +180,7 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
   const more = ask.more === undefined ? null : moreOf(ask.more);
   const named = needsOf(more?.needs ?? (ask.need === undefined ? [] : [ask.need].flat()));
   if (reader.only === null && ask.tier === undefined && named.length === 0) throw new BadRequestError("Which rows: tier, need or more");
-  return inWbSnapshot(app.db, async (tx) => {
+  return inViewerSnapshot(app.db, reader, async (tx) => {
     const moment = await readWbMoment(tx);
     const started = more?.epoch === moment.epoch ? more.cursor : moment.cursor;
     // The word in `more` is the reader's to change: beside a chat it names nothing that was not given there.
@@ -188,10 +191,13 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     // A hint can only omit work, never grant it or certify a set. Narrow clients and explicit reads
     // must get their exact questions back. A cursor belongs only to the original first question.
     const tier = reader.only === null && (more ? more.tier === true : ask.tier === "1" && !named.length);
+    let warm = false;
     let needs = requested;
     if (tier && ask.held !== undefined) {
-      const held = needsOf([ask.held].flat()).filter(wbPeriodRead);
-      const gaps = requested.flatMap((need) => wbDaysOutside(held, need));
+      const held = needsOf([ask.held].flat());
+      warm = reader.journal === true && more === null && held.some(wbPeriodRead);
+      const done = new Set(held.map(wbNeedText));
+      const gaps = requested.flatMap((need) => done.has(wbNeedText(need)) ? [] : wbDaysOutside(held, need));
       // Do not grow a continuation beyond what the next request can parse.
       if (gaps.reduce((sum, need) => sum + wbNeedText(need).length, 0) <= WB_NEEDS_TEXT_MAX) needs = gaps;
     }
@@ -202,7 +208,8 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
     const period = reader.only === null && more === null && ask.tier === undefined
       && needs.some(({ kind }) => kind === "sale" || kind === "shiftQuality")
       && needs.every(wbPeriodRead);
-    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after }, pulsePages ? PULSE : period ? PERIOD : PORTION);
+    const limits = pulsePages ? PULSE : period ? PERIOD : warm ? WARM_JOURNAL : PORTION;
+    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after }, limits);
     return {
       ...wbRowsState(moment, reader, build, now, portion),
       cursor: started,

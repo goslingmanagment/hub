@@ -1,5 +1,5 @@
 import type { WbStoredRow } from "@agency_hub_core/db";
-import { journalOfShift, visible, type WbShiftQualityDoc, type WbKindName, type WbViewer, type WbWireDoc, type WireRow } from "@agency_hub_core/shared";
+import { journalOfSale, journalOfShift, visible, type WbSaleDoc, type WbShiftQualityDoc, type WbKindName, type WbViewer, type WbWireDoc, type WireRow } from "@agency_hub_core/shared";
 
 import type { WbKind } from "./kind.ts";
 import { WB_KINDS } from "./registry.ts";
@@ -24,7 +24,8 @@ export function wireOf(row: WbStoredRow, viewer: WbViewer, journal = false): Wir
     ...(row.userId === null ? {} : { u: row.userId }),
     ...(row.day === null ? {} : { d: row.day }),
     r: row.rev,
-    x: journal && row.kind === "shiftQuality" && row.userId !== null && !viewer.ownLogins.has(row.userId)
-      ? journalOfShift(doc as WbShiftQualityDoc, row.userId, viewer) : doc,
+    x: journal && row.kind === "sale" ? journalOfSale(doc as WbSaleDoc)
+      : journal && row.kind === "shiftQuality" && row.userId !== null && !viewer.ownLogins.has(row.userId)
+        ? journalOfShift(doc as WbShiftQualityDoc, row.userId, viewer) : doc,
   };
 }

@@ -189,6 +189,29 @@ describe("teamShiftMoney by the one rule", () => {
     rule, homes: new Map(homes), sales: new Map(sales.map((one) => [one.transactionId, one])), visits: [],
   });
 
+  it("puts a split outside shifts on each report day, leaving the receipt at its purchase time", () => {
+    const bought = sale("2026-12-11T08:00:00Z", 12000);
+    const sales = [bought];
+    const id = bought.transactionId;
+    const rule = ruleOf(sales, [[id, { transactionId: id, kind: "shift", reason: "holder", shares: [
+      { userId: 1, workRef: null, day: "2026-12-04", mills: 5000 },
+      { userId: 2, workRef: null, counted: "2027-01-02", mills: 7000 },
+    ] }]]);
+    const now = new Date("2027-01-03T08:00:00Z");
+    const on = (until: string) => {
+      const { credits } = teamShiftMoneyOf({ days: 1, until, now, shifts: [], lastWriters: new Map(), firstActivity: LONG_AGO, rule });
+      const { from, to } = shiftSalesWindow({ days: 1, until, now });
+      return outsideMoneyByRule(outsideByRule({ from, to, sales, rule, credits, oldWay: [], heldByRuled: new Set() }), [until]);
+    };
+    expect(on("2026-12-11").personNetMills).toBe(0);
+    for (const [day, value] of [["2026-12-04", 5000], ["2027-01-02", 7000]] as const) {
+      expect(on(day)).toMatchObject({
+        personNetMills: value, daily: [{ date: day, personNetMills: value }],
+        sales: [{ at: bought.occurredAt.toISOString(), netMills: value }],
+      });
+    }
+  });
+
   it("counts a junction sale nobody wrote to once: the owner's to decide, or the slot's", () => {
     const shared = sale("2026-11-04T08:00:00Z", 30_000);
     const mine = sale("2026-11-04T07:00:00Z", 10_000);

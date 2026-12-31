@@ -205,7 +205,7 @@ export async function dropShiftReviews(db: Database, input: { from: Date; keep: 
  */
 export async function readReviewedSalesMark(db: Database, input: {
   pageIds: readonly number[]; within: { from: Date; to: Date };
-  logins: readonly number[]; credited: { from: Date; to: Date };
+  logins: readonly number[]; credited: { from: Date; to: Date; reportDay: string };
   transactionIds: readonly number[];
 }): Promise<{ mark: string; rev: number }> {
   const during = ({ from, to }: { from: Date; to: Date }) => sql`r.day between (${iso(from)} at time zone 'Europe/Moscow')::date and (${iso(to)} at time zone 'Europe/Moscow')::date
@@ -218,6 +218,7 @@ export async function readReviewedSalesMark(db: Database, input: {
     where r.kind = 'sale' and not r.deleted and (
       (r.page_id = any(${ids(input.pageIds)}) and ${during(input.within)})
       or (${during(input.credited)} and r.audience->'logins' @> any(${sql.param(input.logins.map(String))}::jsonb[]))
+      or (r.sale_days @> ${input.credited.reportDay}::date and r.sale_holders && ${ids(input.logins)})
       or r.key = any(${texts(input.transactionIds.map(String))}))`);
   const row = result.rows[0]!;
   return { mark: row.mark, rev: Number(row.rev) };

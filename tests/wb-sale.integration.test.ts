@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { listReportSalesOutside, readWbKeys, readWbRows } from "@agency_hub_core/db";
 import type { WbSaleDoc, WireRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { principalOfLogin } from "../apps/runtime/src/services/auth.ts";
 import { WB_KINDS } from "../apps/runtime/src/workboard/registry.ts";
 import { wbViewerOf } from "../apps/runtime/src/workboard/viewer.ts";
+import { wireOf } from "../apps/runtime/src/workboard/wire.ts";
 import { startIntegrationTestDatabase, type StartedTestDatabase } from "./helpers/db.ts";
 import { createTestAppContext } from "./helpers/runtime.ts";
 import { reviseSales, SALES_NOW, seedSales, type SalesFixture } from "./helpers/sales-fixture.ts";
@@ -29,7 +31,10 @@ async function salesOf(reader: Reader): Promise<Map<Sale, WbSaleDoc>> {
   const principal = (await principalOfLogin(app, made.users[reader]))!;
   const rows = await bench.rows(await wbViewerOf(app, principal), "sale") as WireRow<"sale">[];
   const names = new Map(Object.entries(made.sales).map(([name, id]) => [String(id), name as Sale]));
-  return new Map(rows.map((row) => [names.get(row.i)!, row.x]));
+  return new Map(rows.map((row) => {
+    if (!("claims" in row.x)) throw new Error("The unabridged reader must get the full sale");
+    return [names.get(row.i)!, row.x];
+  }));
 }
 const fieldsOf = async (reader: Reader) => wirePaths([...(await salesOf(reader)).values()].map((x) => ({ x })));
 
@@ -121,6 +126,45 @@ describe("the rows of sales", () => {
     expect(sharesOf("secondLogins")).toEqual([{ userId: annaSecond, day: "2026-12-13", counted: undefined }]);
     // Anna's half is in the holding shift's own report; Bella's waits in the shift she is on now.
     expect(sharesOf("givenToTwo")).toEqual([{ userId: anna, day: undefined, counted: "2026-12-13" }, { userId: bella, day: "2026-12-13", counted: undefined }]);
+  });
+
+  it("finds split sales and a second login by share without repeating the sale or exposing the decision", async (context) => {
+    if (!testDb) return context.skip();
+    const { anna, annaSecond, bella } = made.users;
+    const split = String(made.sales.givenToTwo);
+    const second = String(made.sales.secondLogins);
+    const need = { kind: "sale" as const, keys: [split, second, String(made.sales.pots)], users: [anna, annaSecond, bella] };
+    const seen = await readWbKeys(app.db, need, null, 10);
+    expect(seen.map(({ key }) => key).sort()).toEqual([split, second].sort());
+    expect((await readWbKeys(app.db, { ...need, users: [bella] }, null, 10)).map(({ key }) => key)).toEqual([split]);
+    const next = { ...need, days: { from: "2026-12-13", to: "2026-12-13" } };
+    expect((await readWbRows(app.db, [next])).map(({ key }) => key).sort()).toEqual([split, second].sort());
+    expect((await readWbKeys(app.db, next, null, 10)).map(({ key }) => key).sort()).toEqual([split, second].sort());
+    const late = { since: new Date("2026-12-12T00:00Z"), from: new Date("2026-12-13T00:00Z"), to: new Date("2026-12-14T00:00Z"),
+      now: new Date("2026-12-15T00:00Z"), fromDay: next.days.from, toDay: next.days.to };
+    const counted = await listReportSalesOutside(app.db, { ...late, pageIds: "all" });
+    expect(counted.map((s) => String(s.transactionId))).toEqual(expect.arrayContaining([split, second]));
+    expect(new Set(counted.map((s) => s.transactionId)).size).toBe(counted.length);
+    const own = (users: number[]) => listReportSalesOutside(app.db, { ...late, pageIds: "all", users }).then((items) => items.map((s) => String(s.transactionId)));
+    expect(await own([anna, annaSecond])).toEqual(expect.arrayContaining([split, second]));
+    expect(await own([bella])).not.toContain(second);
+    expect(await own([])).toEqual([]);
+    const later = await listReportSalesOutside(app.db, { ...late, from: late.since, to: late.since, pageIds: "all" });
+    expect(later.map((s) => String(s.transactionId))).toEqual(expect.arrayContaining([split, second]));
+    const normal = await listReportSalesOutside(app.db, { ...late, from: late.since, pageIds: "all" });
+    expect(normal.map((s) => String(s.transactionId))).not.toContain(split);
+    expect(await listReportSalesOutside(app.db, { ...late, pageIds: [0] })).toEqual([]);
+    const rows = await readWbRows(app.db, [need]);
+    expect(rows.map(({ key }) => key).sort()).toEqual([split, second].sort());
+    const viewer = await wbViewerOf(app, (await principalOfLogin(app, anna))!);
+    const full = await salesOf("anna");
+    for (const row of rows) {
+      const shown = wireOf(row, viewer, true) as WireRow<"sale">;
+      const home = full.get(row.key === split ? "givenToTwo" : "secondLogins")!.home!;
+      expect(shown.x.home?.shares).toEqual(home.shares.map(({ userId, workRef, mills, day, counted }) => ({ userId, workRef, mills, day, counted })));
+      expect(shown.x).not.toHaveProperty("decision");
+      expect(shown.x).not.toHaveProperty("claims");
+    }
   });
 
   // The last one: it changes what the others read.

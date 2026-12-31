@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  packViewer, pagesBuilder, unpackViewer, wbBuild, WbRowSet, type WbBuilder, type WbNeed, type WbViewer, type WireChange, type WireRow,
+  packViewer, pagesBuilder, parseWbNeed, unpackViewer, wbBuild, wbNeedText, WbRowSet, type WbBuilder, type WbNeed, type WbViewer, type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
 // Rows in memory and what is made of them. The one thing that must not happen: a sum of a part of the rows shown as whole.
@@ -17,6 +17,60 @@ const VIEWER: WbViewer = {
 };
 
 describe("WbRowSet", () => {
+  it("counts a split once and moves the credit between holders even if an earlier sale comes back late", () => {
+    const set = new WbRowSet();
+    const scope = day("2026-12-01", "2026-12-31");
+    const mine = { ...scope, users: [2, 3] };
+    const sold = (r: number, ...users: number[]) =>
+      row("a", { home: { shares: users.map((userId) => ({ userId })) } }, { r, d: "2026-12-12" });
+    set.load([mine], [sold(1, 2, 3)]);
+    expect(set.heldForTier()).toEqual([mine]);
+    set.load([{ kind: "dayPage", keys: ["rule"] }, { kind: "page" }, { kind: "shiftQuality", keys: ["12"] }], []);
+    expect(set.heldForTier()).toEqual([mine, { kind: "dayPage", keys: ["rule"] }, { kind: "page" }]);
+    expect(keys(set, mine)).toEqual(["a"]);
+    expect(keys(set, scope)).toBeNull();
+    expect(keys(set, { ...scope, users: [4] })).toBeNull();
+    set.apply([sold(3, 4), sold(2, 3)]);
+    set.load([scope], [sold(1, 2, 3)]);
+    expect(keys(set, mine)).toEqual([]);
+    expect(keys(set, { ...scope, users: [4] })).toEqual(["a"]);
+    set.apply([sold(4, 3, 4)]);
+    expect(keys(set, mine)).toEqual(["a"]);
+    set.apply([{ k: "sale", i: "a", r: 5, del: 1 }]);
+    expect(keys(set, mine)).toEqual([]);
+    expect(keys(set, scope)).toEqual([]);
+    expect(parseWbNeed(wbNeedText(mine))).toEqual(mine);
+    expect(parseWbNeed("sale;holders=2;holders=3")).toBeNull();
+    expect(parseWbNeed("sale;users=2;holders=3")).toBeNull();
+    expect(parseWbNeed("sale;holders=2;users=3")).toBeNull();
+    expect(parseWbNeed("sale;users=2")).toEqual({ kind: "sale", users: [2] });
+    expect(parseWbNeed("work;holders=2")).toBeNull();
+  });
+
+  it("finds a late report by either day, once, and retains the sale until its last credit is trimmed", () => {
+    const set = new WbRowSet();
+    const sale = (r: number, counted: string) => row("s", { home: { shares: [
+      { userId: 2, counted }, { userId: 3, day: "2027-01-03" },
+    ] } }, { r, d: "2026-12-11" });
+    const all = day("2026-12-01", "2027-01-31");
+    set.load([all], [sale(1, "2027-01-02"), row("early", {}, { d: "2026-12-12" })]);
+    const second = day("2027-01-02");
+    expect(keys(set, second)).toEqual(["s"]);
+    expect(keys(set, { ...second, users: [2] })).toEqual(["s"]);
+    expect(keys(set, day("2026-12-11"))).toEqual(["s"]);
+    expect(keys(set, day("2027-01-03"))).toEqual(["s"]);
+    expect(keys(set, all)).toEqual(["early", "s"]);
+    set.apply([sale(3, "2027-01-04"), sale(2, "2027-01-02")]);
+    expect(keys(set, second)).toEqual([]);
+    set.trim(0, () => "2027-01-04");
+    expect(set.size).toBe(1);
+    expect(keys(set, day("2027-01-04"))).toEqual(["s"]);
+    expect(keys(set, day("2026-12-11"))).toBeNull();
+    set.trim(0, () => "2027-01-05");
+    expect(set.size).toBe(0);
+    expect(keys(set, day("2027-01-04"))).toBeNull();
+  });
+
   it("finishes a journal before the first eligible sale without declaring the boundary day whole", () => {
     const set = new WbRowSet();
     const before = day("2026-11-02", "2026-10-22");

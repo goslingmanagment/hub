@@ -112,7 +112,7 @@ import { registerCustomOrderRoutes } from "../modules/custom-orders/index.ts";
 import { registerOutreachRoutes } from "../modules/outreach/index.ts";
 import { registerPublicationFileRoutes } from "../modules/publication-files/index.ts";
 import { registerVoiceRoutes } from "../modules/voice/index.ts";
-import { findModelSlugOf, findPageSummaryByLabel } from "@agency_hub_core/db";
+import { findModelSlugOf, findPageSummaryByLabel, readWbAccess } from "@agency_hub_core/db";
 import {
   ensureSyncQueues,
   reconcileQueueRetention,
@@ -128,6 +128,7 @@ declare module "fastify" {
     hubAuthPolicy?: RoutePolicyEntry;
   }
   interface FastifyRequest {
+    wbViewerMark?: string;
     auth?: AuthPrincipal | null;
     authFailure?: AuthFailure | null;
   }
@@ -288,6 +289,7 @@ export async function buildApiServer(appContext: AppContext) {
   server.setValidatorCompiler(validatorCompiler);
   server.setSerializerCompiler(parsedResponseSerializer);
   server.decorateRequest("auth");
+  server.decorateRequest("wbViewerMark");
   server.decorateRequest("authFailure");
 
   // How long the api worked on an answer (services/server-timing.ts). The first
@@ -560,6 +562,11 @@ export async function buildApiServer(appContext: AppContext) {
     });
     if (crossOrigin) {
       throw crossOrigin;
+    }
+    // A grant can change between resolving this sign-in (including a preview) and taking the rows' snapshot.
+    if ((entry.key === "workboardRows" || entry.key === "workboardStream")
+      && (request.cookies[SESSION_COOKIE_NAME] || request.headers.authorization)) {
+      request.wbViewerMark = (await readWbAccess(appContext.db)).mark;
     }
     // Resolve the real cookie first. Both the policy below (including page grants) and the handler then use the same
     // request-local reader. The echo lets the browser fail closed if a proxy strips the header.

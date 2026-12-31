@@ -28,6 +28,8 @@ import {
   hiddenTeamSales,
   openWindowFrom,
   readPeopleLogins,
+  extraReportSales,
+  omitOldShiftSales,
   readScreenHomes,
   readScreensRule,
   ruledSalesFrom,
@@ -164,7 +166,7 @@ export interface TeamShiftSalesRead {
 function shiftSalesReadRange(input: { days: number; now: Date; until?: string | undefined }) {
   const window = shiftSalesWindow(input);
   const upTo = (at: number) => new Date(Math.min(input.now.getTime(), at));
-  return { window, readFrom: new Date(window.previousFrom - DAY_MS), readTo: upTo(window.to + DAY_MS), workTo: upTo(window.to + DAY_MS + WORK_LONGEST_MS) };
+  return { window, workFrom: new Date(window.previousFrom - WORK_LONGEST_MS), readFrom: new Date(window.previousFrom - DAY_MS), readTo: upTo(window.to + DAY_MS), workTo: upTo(window.to + DAY_MS + WORK_LONGEST_MS) };
 }
 
 /**
@@ -181,10 +183,10 @@ export async function teamShiftSalesRead(
 ): Promise<TeamShiftSalesRead> {
   const { days, until, now, pages } = input;
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
-  const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
+  const { window, workFrom, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
 
   const [people, firstActivity, logins] = await Promise.all([
-    input.people ?? timedPhase("work", () => readPeopleWork(db, { from: readFrom, to: workTo, now, pages })),
+    input.people ?? timedPhase("work", () => readPeopleWork(db, { from: workFrom, to: workTo, now, pages })),
     input.firstActivity ?? listFirstChatterActivities(db),
     // Whose each login is: a person's two logins settle a sale once (`teamShiftMoneyOf`), and the rule's shares are a
     // person's.
@@ -199,7 +201,12 @@ export async function teamShiftSalesRead(
   const salesOf = (from: Date, to: Date) => timedPhase("sales", () => listShiftSales(db, { pageIds: pages, from, to }));
   const rows = await salesOf(readFrom, readTo);
   const ruledFrom = rule === null ? readFrom.getTime() : Math.max(ruledSalesFrom(rule), readFrom.getTime() - RULED_SALES_LEAD_MS);
-  const earlier = ruledFrom < readFrom.getTime() ? await salesOf(new Date(ruledFrom), readFrom) : [];
+  const [additional, lead] = await Promise.all([
+    rule === null ? [] : extraReportSales(db, { rule, pageIds: pages, from: ruledFrom, to: +readTo, now, fromDay: moscowDayOf(+readFrom), toDay: moscowDayOf(+readTo) }),
+    ruledFrom < +readFrom ? salesOf(new Date(ruledFrom), readFrom) : [],
+  ]);
+  const prior = rule === null ? lead : await omitOldShiftSales(db, { rule, now }, lead);
+  const earlier = [...additional, ...prior];
   const hidden = input.hideNobody ? await hiddenTeamSales(db, [...earlier, ...rows], now) : new Set<number>();
   const visible = (sale: ShiftSale) => !hidden.has(sale.transactionId);
   const sales = rows.filter(visible);
@@ -228,9 +235,10 @@ export async function teamShiftSalesRead(
   }
 
   // By the rule: the homes of every sale that can land on a ruled shift of the read — back by the PPV's wait.
-  const allSales = [...earlier.filter(visible), ...sales];
+  const first = ruledSalesFrom(rule);
+  const allSales = [...earlier.filter(visible), ...sales].sort((a, b) => +a.occurredAt - +b.occurredAt || a.transactionId - b.transactionId);
   const homes = await timedPhase("homes", () => readScreenHomes(db, {
-    sales: allSales.filter((sale) => sale.occurredAt.getTime() >= ruledFrom),
+    sales: allSales.filter((sale) => sale.occurredAt.getTime() >= first),
     openFrom: openWindowFrom(now, [...people.values()].flatMap((person) => person.work)),
     now,
     live: rule.live,
@@ -250,7 +258,7 @@ export async function teamShiftSalesRead(
   const outsideSales = outsideByRule({
     from: window.from,
     to: window.to,
-    sales,
+    sales: allSales,
     rule: ruleInput,
     oldWay,
     credits,
@@ -346,9 +354,9 @@ export function loadTeamWindow(
  */
 async function readTeamNumbers(db: Database, input: Omit<TeamWindowInput, "until"> & { until: string | undefined }) {
   const { days, until, now } = input;
-  const { window, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
+  const { window, workFrom, readFrom, readTo, workTo } = shiftSalesReadRange({ days, now, until });
   const [views, firstActivity, logins] = await together(db, [
-    () => timedPhase("work", () => readPeopleWorkScopes(db, { from: readFrom, to: workTo, now, scopes: [input.pages, input.scope] })),
+    () => timedPhase("work", () => readPeopleWorkScopes(db, { from: workFrom, to: workTo, now, scopes: [input.pages, input.scope] })),
     () => listFirstChatterActivities(db),
     () => readPeopleLogins(db),
   ]);

@@ -16,7 +16,7 @@ import type { WbPresenceDoc } from "./kinds/presence.ts";
 import type { WbPulseDoc } from "./kinds/pulse.ts";
 import type { WbPulsePageDoc } from "./kinds/pulsePage.ts";
 import type { WbQuestionDoc } from "./kinds/question.ts";
-import type { WbSaleDoc } from "./kinds/sale.ts";
+import type { WbJournalSale, WbSaleDoc } from "./kinds/sale.ts";
 import type { WbShiftDoc } from "./kinds/shift.ts";
 import type { WbShiftLiveDoc } from "./kinds/shiftLive.ts";
 import type { WbJournalShift, WbShiftQualityDoc } from "./kinds/shiftQuality.ts";
@@ -48,7 +48,7 @@ export interface WbWireDocs {
   waitingOrders: WbWaitingOrdersDoc;
   question: WbQuestionDoc;
   heldSend: WbHeldSendDoc;
-  sale: WbSaleDoc;
+  sale: WbSaleDoc | WbJournalSale;
   pot: WbPotDoc;
   source: WbSourceDoc;
   sourceFan: WbSourceFanDoc;

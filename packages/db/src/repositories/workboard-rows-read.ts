@@ -27,11 +27,17 @@ interface Row extends Record<string, unknown> {
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 
 function whereOf({ kind, keys, pages, users, days }: WbNeed): SQL {
-  const conditions = [sql`kind = ${kind}`];
+  const conditions = [kind === "sale" ? sql`kind = 'sale'` : sql`kind = ${kind}`];
   if (keys !== undefined) conditions.push(sql`key = any(${sql.param([...keys])}::text[])`);
   if (pages !== undefined) conditions.push(sql`page_id = any(${ids(pages)})`);
-  if (users !== undefined) conditions.push(sql`user_id = any(${ids(users)})`);
-  if (days !== undefined) conditions.push(sql`day between ${days.from}::date and ${days.to}::date`);
+  // A sale belongs to all the logins with a share. Read the same shares as the tab, independently of visibility.
+  if (users !== undefined) conditions.push(kind === "sale"
+    ? sql`sale_holders && ${ids(users)}`
+    : sql`user_id = any(${ids(users)})`);
+  // Indexed on the purchase and all credit days (0557). A single sale still has a single key.
+  if (days !== undefined) conditions.push(kind === "sale"
+    ? sql`sale_days && daterange(${days.from}::date, ${days.to}::date, '[]')`
+    : sql`day between ${days.from}::date and ${days.to}::date`);
   return sql`(${sql.join(conditions, sql` and `)})`;
 }
 
@@ -57,6 +63,37 @@ export async function readWbKeys(db: Database, need: WbNeed, after: string | nul
      where not deleted and ${whereOf(need)}${after === null ? sql`` : sql` and key > ${after}`}
      order by key limit ${limit}`);
   return result.rows;
+}
+
+/** A sign-in belongs to the original login, including in an owner's preview. A narrow
+ * session must still be bound to the same live device token. */
+export interface WbSignIn {
+  login: number;
+  session: number | null;
+  device: number | null;
+}
+
+/** One grant mark for the frame plus the sign-ins that expired or were revoked. No dependency
+ * on the delivery of a notification, or on either lane of the projector. A scheduled binding
+ * can change a grant without a write. */
+export async function readWbAccess(db: Database, signed: readonly WbSignIn[] = []): Promise<{ mark: string; expired: Set<WbSignIn> }> {
+  const invalid = signed.length === 0 ? sql`'{}'::int[]` : sql`array(
+    select i
+    from jsonb_to_recordset(${JSON.stringify(signed.map((sign, i) => ({ ...sign, i })))}::jsonb) a(i int, login bigint, session bigint, device bigint)
+    where (a.session is null and a.device is null)
+       or (a.session is not null and not exists (
+         select 1 from auth_sessions s where s.id = a.session and s.user_id = a.login
+           and s.narrow_device_token_id is not distinct from a.device and s.revoked_at is null and s.expires_at > now()))
+       or (a.device is not null and not exists (
+         select 1 from device_tokens t where t.id = a.device and t.user_id = a.login and t.revoked_at is null and t.expires_at > now()))
+  )`;
+  const { rows } = await db.execute<{ mark: string; expired: number[] }>(sql`
+    select count(*)::text || '/' || coalesce(greatest(
+      (select max(valid_from) from traffic_link_bindings where valid_from <= now()),
+      (select max(valid_to) from traffic_link_bindings where valid_to <= now())
+    )::text, '') as mark, ${invalid} as expired from wb_viewer_epoch`);
+  if (!rows[0]) throw new Error("Missing Workboard viewer revision");
+  return { mark: rows[0].mark, expired: new Set(rows[0].expired.map((i) => signed[i]!)) };
 }
 
 /** A row that got a revision: as it is now, its tombstone, or the word that whoever saw it before may not any longer. */

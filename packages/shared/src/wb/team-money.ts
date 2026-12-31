@@ -1,12 +1,12 @@
 import { askedPages } from "./asked-pages.ts";
-import { countedByRule, creditedSales, moneyRuleOf, periodByRule, type MoneyRule, type PeriodAlone } from "./money-rows.ts";
+import { countedByRule, creditedSales, moneyRuleOf, needsOldSettlement, periodByRule, type MoneyRule, type PeriodAlone } from "./money-rows.ts";
 import type { WbRowSource } from "./rows.ts";
 import {
   outsideByRule, outsideMoneyByRule, shiftSalesWindow, teamShiftMoneyOf,
   type OutsideMoney, type OutsideSale, type PersonPiece, type RuledShiftsInput, type ShiftMoney, type TeamShiftsMoney, type WithoutShiftCredit,
 } from "./shift-money.ts";
 import type { WbViewer } from "./types.ts";
-import { workFromRows, type WorkOfRows } from "./work.ts";
+import { WORK_LONGEST_MS, workFromRows, type WorkOfRows } from "./work.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -34,16 +34,20 @@ export interface TeamMoney {
  * rule, or a share is of somebody this reader has never met. Pure.
  */
 export function teamMoneyFromRows(
-  rows: WbRowSource, input: { days: number; until?: string | undefined; pageLabel?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date,
+  rows: WbRowSource, input: { days: number; until?: string | undefined; pageLabel?: string | undefined; reportsOnly?: true } & PeriodAlone, viewer: WbViewer, now: Date,
 ): TeamMoney | null {
   const { days, until, alone } = input;
   const window = shiftSalesWindow({ days, until, now });
-  const read = { from: window.previousFrom - DAY_MS, to: Math.min(now.getTime(), window.to + DAY_MS) };
+  // Even without comparisons the grid lists people who only worked the previous period.
+  // Reports alone use just the shifts of their cards, including the night at either end.
+  const first = alone && input.reportsOnly ? window.from : window.previousFrom;
+  const read = { from: first - WORK_LONGEST_MS, to: Math.min(now.getTime(), window.to + DAY_MS) };
   const pages = askedPages(rows, viewer, input.pageLabel);
   const known = moneyRuleOf(rows);
   if (pages === undefined || known === null || !periodByRule(known.rule, window, alone)) return null;
   const works = workFromRows(rows, { ...read, now: now.getTime(), pages });
-  const sales = creditedSales(rows, known.rule, read.from, read.to).filter(({ sale }) => pages === null || pages.has(sale.pageId));
+  const sales = creditedSales(rows, known.rule, first - DAY_MS, read.to, now).filter(({ sale }) => pages === null || pages.has(sale.pageId));
+  if (needsOldSettlement(known.rule, sales, alone ? window.from : window.previousFrom)) return null;
   if (!countedByRule(known, works, sales, alone ? window.from : undefined)) return null;
 
   const pieces = (kind: "shift" | "visit") => works.filter((one) => one.work.kind === kind).map(({ userId, username, work }) => ({ userId, username, work }));

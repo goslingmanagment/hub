@@ -23,7 +23,7 @@ import {
   type ShiftSale,
 } from "@agency_hub_core/db";
 import {
-  composedGroupOf, moscowDayOfMs, oldSettlementOf, ownCreditsOf, ownStatsOf, ownWindowHolds, statsWindow,
+  WORK_LONGEST_MS, composedGroupOf, moscowDayOfMs, moscowDayStartMs, oldSettlementOf, ownCreditsOf, ownStatsOf, ownWindowHolds, statsWindow,
   type SaleHolder,
 } from "@agency_hub_core/shared";
 
@@ -46,6 +46,7 @@ import {
   RULED_SALES_LEAD_MS,
   openWindowFrom,
   readPeopleLogins,
+  extraReportSales,
   readScreenHomes,
   readScreensRule,
   ruledSalesFrom,
@@ -262,13 +263,14 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const rule = input.rule !== undefined ? input.rule : await readScreensRule(db);
   const { from, to, previousFrom } = statsWindow(input);
   const pageIds = input.pages.map((page) => page.pageId);
-  // A day more on each side, so a shift the window's edge cuts is whole.
+  // Match the tab: read a potential holder one whole shift back. Purchases keep their own lead.
+  const workFrom = new Date(previousFrom.getTime() - WORK_LONGEST_MS);
   const readFrom = new Date(previousFrom.getTime() - DAY_MS);
   const readTo = new Date(Math.min(now.getTime(), to.getTime() + DAY_MS));
 
   const [activitySince, worksOfLogins] = await Promise.all([
     findFirstChatterActivity(db, logins),
-    readPeopleWorkOfLogins(db, { from: readFrom, to: readTo, now, pages: pageIds, userIds: logins }),
+    readPeopleWorkOfLogins(db, { from: workFrom, to: readTo, now, pages: pageIds, userIds: logins }),
   ]);
   // Every work of the person, each with its login, oldest first.
   const personWork = logins.flatMap((login) => (worksOfLogins.get(login)?.work ?? []).map((one) => ({ userId: login, work: one })))
@@ -285,16 +287,21 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   const peopleLogins = rule === null ? null : await readPeopleLogins(db);
   const personOf = (login: number) => (mine.has(login) ? "self" : peopleLogins?.personOf(login) ?? `login:${login}`);
   const ruledHeld = rule === null || peopleLogins === null ? null : await ruledCreditsOf(db, {
-    rule, userId, userIds: mine, work: personWork, sales, pageIds, readFrom, now, logins: peopleLogins,
+    rule, userId, userIds: mine, work: personWork, sales, pageIds, readFrom, readTo, now, logins: peopleLogins,
   });
   const heldSales = held.flatMap((one) => one.sales);
   const creditedSales = ruledHeld === null ? [] : [...[...ruledHeld.credits.values()].flat(), ...ruledHeld.withoutShift.map((one) => one.sale)];
 
+  // A displaced receipt can widen this work read only near the switch. No shift that began
+  // under the old rule can hold a purchase made over a full shift's length after the switch.
+  const possibleOld = rule === null ? 0 : moscowDayStartMs(rule.from) + WORK_LONGEST_MS;
+  const earlier = creditedSales.filter((sale) => +sale.occurredAt < possibleOld && +sale.occurredAt >= +readFrom - RULED_SALES_LEAD_MS);
+  const teamFrom = new Date(Math.min(+workFrom, ...earlier.map((sale) => +sale.occurredAt - WORK_LONGEST_MS)));
   const [team, sends] = await Promise.all([
     // Whose shifts hold these sales too.
-    heldSales.length === 0 && creditedSales.length === 0
+    heldSales.length === 0 && earlier.length === 0
       ? Promise.resolve(new Map<number, PersonWork>())
-      : readPeopleWork(db, { from: ruledHeld === null ? readFrom : new Date(Math.min(readFrom.getTime(), ...creditedSales.map((sale) => sale.occurredAt.getTime() - DAY_MS))), to: readTo, now, pages: pageIds }),
+      : readPeopleWork(db, { from: teamFrom, to: readTo, now, pages: pageIds }),
     listAuthoredSends(db, { userIds: logins, pageIds, from: new Date(from.getTime() - DAY_MS), to: readTo, deletedUnseenSeconds: SHIFT_REVIEW_DELETED_UNSEEN_SECONDS }),
   ]);
   const othersOf = new Map<number, number[]>();
@@ -314,7 +321,7 @@ export async function computeChatterStatsCore(db: Database, input: ChatterStatsI
   type Holder = SaleHolder & { startedAt: number; work: ComputedWork };
   const ownRead = personWork.filter((one) => one.work.kind === "shift");
   const ownEarlier = [...team].filter(([login]) => mine.has(login)).flatMap(([login, other]) => other.work
-    .filter((one) => one.kind === "shift" && one.startedAt < readFrom.getTime()
+    .filter((one) => one.kind === "shift" && one.startedAt < workFrom.getTime()
       && !ownRead.some((known) => known.userId === login && known.work.startedAt < one.endedAt && one.startedAt < known.work.endedAt))
     .map((one) => ({ userId: login, work: one })));
   const ownShifts = [...ownRead, ...ownEarlier];
@@ -398,13 +405,18 @@ async function ruledCreditsOf(db: Database, input: {
   sales: readonly ShiftSale[];
   pageIds: readonly number[];
   readFrom: Date;
+  readTo: Date;
   now: Date;
   logins: PeopleLogins;
 }): Promise<{ credits: Map<ComputedWork, ShiftSale[]>; withoutShift: Array<{ day: string; sale: ShiftSale }> }> {
   const { rule, now } = input;
   const from = Math.max(ruledSalesFrom(rule), input.readFrom.getTime() - RULED_SALES_LEAD_MS);
-  const earlier = from < input.readFrom.getTime() ? await listShiftSales(db, { pageIds: input.pageIds, from: new Date(from), to: input.readFrom }) : [];
-  const all = [...earlier, ...input.sales].filter((sale) => sale.occurredAt.getTime() >= from);
+  const [additional, earlier] = await Promise.all([
+    extraReportSales(db, { rule, users: [...input.userIds], pageIds: input.pageIds, from, to: +input.readTo, now, fromDay: moscowDayOfMs(+input.readFrom), toDay: moscowDayOfMs(+input.readTo) }),
+    from < +input.readFrom ? listShiftSales(db, { pageIds: input.pageIds, from: new Date(from), to: input.readFrom }) : [],
+  ]);
+  const first = ruledSalesFrom(rule);
+  const all = [...additional, ...earlier, ...input.sales].filter((sale) => sale.occurredAt.getTime() >= first);
   const homes = await readScreenHomes(db, { sales: all, openFrom: openWindowFrom(now, input.work.map((one) => one.work)), now, live: rule.live });
   return ownCreditsOf({
     rule, userId: input.userId, userIds: input.userIds, works: input.work, logins: input.logins,
@@ -424,11 +436,10 @@ export async function personStatsPages(
   input: { userIds: readonly number[]; assigned: readonly StatsPage[]; days: number; until?: string | undefined; now: Date; scope?: readonly number[] | undefined; access?: readonly number[] | undefined },
 ): Promise<{ pages: StatsPage[]; detail: Set<number> | null }> {
   const window = statsWindow({ days: input.days, until: input.until, now: input.now });
-  // As `computeChatterStats` reads: the work a day before the window before; a sale back by the PPV's wait more, as
-  // far back as one can still land on a ruled work of the read (`ruledCreditsOf`).
+  // Match the work and sale horizons of `computeChatterStats`.
   const from = new Date(window.previousFrom.getTime() - DAY_MS);
   const worked = await listPersonStatsPages(app.db, {
-    userIds: input.userIds, from, salesFrom: new Date(from.getTime() - RULED_SALES_LEAD_MS),
+    userIds: input.userIds, from: new Date(window.previousFrom.getTime() - WORK_LONGEST_MS), salesFrom: new Date(from.getTime() - RULED_SALES_LEAD_MS),
     to: new Date(Math.min(input.now.getTime(), window.to.getTime() + DAY_MS)),
   });
   return statsPagesOf({ assigned: input.assigned, worked, scope: input.scope, access: input.access });

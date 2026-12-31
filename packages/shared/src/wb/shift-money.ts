@@ -600,6 +600,8 @@ export function teamShiftMoneyOf<S extends CountedSale>(input: TeamShiftMoneyInp
 
 /** A sale of the window, or its part, outside the shifts' money, with the line it is shown on. */
 export interface OutsideSale {
+  /** Report day of a personal share. The receipt always keeps its purchase time. */
+  day?: string;
   /** The sale; its net — the part on this line (a split's share). */
   sale: CountedSale;
   home: OutsideHome;
@@ -643,12 +645,16 @@ export function outsideByRule(input: {
   const oldWay = new Map(input.oldWay.map((one) => [one.sale.transactionId, one]));
   const logins = input.rule.logins ?? LOGINS_ALONE;
   const out: OutsideSale[] = [];
+  const first = moscowDayOfMs(input.from);
+  const last = moscowDayOfMs(input.to - 1);
   for (const sale of input.sales) {
     const at = sale.occurredAt.getTime();
     const id = sale.transactionId;
-    if (at < input.from || at >= input.to || input.credits.oldCounted.has(id)) continue;
+    if (input.credits.oldCounted.has(id)) continue;
+    const bought = at >= input.from && at < input.to;
     const credit = input.credits.homes.get(id);
     if (credit === undefined || !placedByRule(sale, { rule: input.rule.rule, credits: input.credits, heldByRuled: input.heldByRuled })) {
+      if (!bought) continue;
       const old = oldWay.get(id);
       if (old !== undefined) {
         out.push(old.visit === null ? { sale, home: "nobody", visitBy: null } : { sale, home: "visit", visitBy: old.visit.username, visit: old.visit });
@@ -660,12 +666,12 @@ export function outsideByRule(input: {
     for (const share of credit.shares) {
       const part = { ...sale, netMills: share.mills };
       if (share.piece !== null) {
-        if (share.piece.work.kind === "visit") out.push({ sale: part, home: "visit", visitBy: share.piece.username, visit: share.piece });
-      } else if (!share.elsewhere) {
-        out.push({ sale: part, home: "person", visitBy: logins.nameOf(share.userId) });
+        if (bought && share.piece.work.kind === "visit") out.push({ sale: part, home: "visit", visitBy: share.piece.username, visit: share.piece });
+      } else if (!share.elsewhere && share.day >= first && share.day <= last) {
+        out.push({ sale: part, day: share.day, home: "person", visitBy: logins.nameOf(share.userId) });
       }
     }
-    if (credit.outside !== null) out.push({ sale: { ...sale, netMills: credit.outside.mills }, home: credit.outside.line, visitBy: null });
+    if (bought && credit.outside !== null) out.push({ sale: { ...sale, netMills: credit.outside.mills }, home: credit.outside.line, visitBy: null });
   }
   return out;
 }
@@ -689,7 +695,7 @@ export function outsideMoneyByRule(settled: readonly OutsideSale[], dates: reado
   const labels = [...new Set(settled.map((one) => one.sale.pageLabel))];
   return {
     ...of(settled),
-    daily: dates.map((date) => ({ date, ...of(settled.filter((one) => moscowDayOfMs(one.sale.occurredAt.getTime()) === date)) })),
+    daily: dates.map((date) => ({ date, ...of(settled.filter((one) => (one.day ?? moscowDayOfMs(one.sale.occurredAt.getTime())) === date)) })),
     pages: labels.map((pageLabel) => ({ pageLabel, ...of(settled.filter((one) => one.sale.pageLabel === pageLabel)) }))
       .sort((a, b) => total(b) - total(a) || a.pageLabel.localeCompare(b.pageLabel)),
     sales: settled.map((one) => ({

@@ -57,7 +57,7 @@ export class RowStore {
     return this.at;
   }
 
-  get source(): Pick<WbRowSet, "read" | "missingDays" | "heldDays"> {
+  get source(): Pick<WbRowSet, "read" | "missingDays" | "heldForTier"> {
     return this.rows;
   }
 
@@ -73,7 +73,8 @@ export class RowStore {
   apply(frame: { prev: WbCursor; cursor: WbCursor; changes: readonly WireChange[] }): "ok" | "gap" {
     if (this.at === null || frame.prev !== this.at.cursor) return "gap";
     this.at = { ...this.at, cursor: frame.cursor };
-    this.wake(this.rows.apply(frame.changes), frame.prev !== frame.cursor);
+    const changed = this.rows.apply(frame.changes);
+    this.wake(new Set([...changed, ...this.trim()]), frame.prev !== frame.cursor);
     return "ok";
   }
 

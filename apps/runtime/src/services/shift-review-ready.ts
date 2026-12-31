@@ -11,7 +11,7 @@ import {
   readReviewedSalesMark, readShiftReviewChats, readShiftReviewHash, readWbRows, readWbState, saveShiftReview,
   type Database, type KeptShiftReview, type ShiftReviewFanRow, type ShiftToReview,
 } from "@agency_hub_core/db";
-import { WORK_LONGEST_MS, moscowDayOfMs, workOfRow, type ComputedWork, type SlotOccurrence, type WbWorkDoc, type WorkOfRows } from "@agency_hub_core/shared";
+import { WORK_LONGEST_MS, moscowDayOfMs, shiftReportDay, workOfRow, type ComputedWork, type SlotOccurrence, type WbWorkDoc, type WorkOfRows } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { wbRuleHash } from "../workboard/rule-hashes.ts";
@@ -196,7 +196,8 @@ const readSalesMark = (db: Database, shift: ShiftOfReview, of: { pageIds: readon
   const { from, to } = creditableSpan({ kind: "shift", ...shift }, shift.endedAt);
   return readReviewedSalesMark(db, {
     pageIds: of.pageIds, within: { from: new Date(shift.startedAt - DAY_MS), to: new Date(shift.endedAt + 1) },
-    logins: of.logins, credited: { from: new Date(from), to: new Date(to) }, transactionIds: of.purchases,
+    logins: of.logins, credited: { from: new Date(from), to: new Date(to), reportDay: shiftReportDay(shift.startedAt, shift.endedAt) },
+    transactionIds: of.purchases,
   });
 };
 

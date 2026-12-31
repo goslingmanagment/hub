@@ -340,10 +340,7 @@ export class RowLoader {
   private background(query: RowsQuery): RowsQuery {
     let room = Math.min(1_800, WB_NEEDS_TEXT_MAX - (query.more?.length ?? 0));
     const held: string[] = [];
-    // Plan the held ranges against an empty set to fold overlapping and adjacent
-    // periods without changing the coverage used by any on-screen answer.
-    const heldPeriods = this.options.store.source.heldDays().filter(wbPeriodRead);
-    for (const need of new WbRowSet().missingDays(heldPeriods)) {
+    for (const need of this.options.store.source.heldForTier()) {
       const text = wbNeedText(need);
       room -= encodeURIComponent(text).length + "held=&".length;
       if (room < 0 || held.length >= 30) break;

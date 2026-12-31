@@ -1,9 +1,10 @@
-import { readWbKinds, readWbRows, type Database, type WbKindState } from "@agency_hub_core/db";
+import { readWbAccess, readWbKinds, readWbRows, type Database, type WbKindState } from "@agency_hub_core/db";
 import { wbBuild, WbRowSet, type WbBuilder, type WbKindName, type WbNeed, type WbViewer, type WireRow } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
-import { RowsNotReadyError } from "../services/errors.ts";
+import { ConflictError, RowsNotReadyError, UnauthorizedError } from "../services/errors.ts";
+import type { WbReader } from "./reader.ts";
 import { wbViewerOf } from "./viewer.ts";
 import { wbKindOf, wireOf } from "./wire.ts";
 
@@ -13,6 +14,16 @@ const ROUNDS_MAX = 8;
 /** One snapshot of the database for an answer, whatever it is made of. */
 export const inWbSnapshot = <T>(db: Database, run: (tx: Database) => Promise<T>): Promise<T> =>
   db.transaction((tx) => run(tx), { isolationLevel: "repeatable read", accessMode: "read only" });
+
+/** Reject a stale reader before reading even the first portion of a document or a catch-up. */
+export function inViewerSnapshot<T>(db: Database, reader: WbReader, run: (tx: Database) => Promise<T>): Promise<T> {
+  return inWbSnapshot(db, async (tx) => {
+    const { mark, expired } = await readWbAccess(tx, reader.signIn ? [reader.signIn] : []);
+    if (expired.size) throw new UnauthorizedError();
+    if (reader.mark !== undefined && reader.mark !== mark) throw new ConflictError("Workboard access changed while signing in");
+    return run(tx);
+  });
+}
 
 /** The rows of these parts as this reader has them. */
 export async function loadWireRows(db: Database, viewer: WbViewer, needs: readonly WbNeed[]): Promise<WireRow[]> {

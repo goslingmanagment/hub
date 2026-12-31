@@ -1,7 +1,7 @@
 import { moscowDayStartMs, shiftReportDay } from "../../time.ts";
 import { askedPages } from "../asked-pages.ts";
 import type { WbBuilder } from "../builder.ts";
-import { countedByRule, creditedSales, moneyRuleOf } from "../money-rows.ts";
+import { countedByRule, creditedSales, moneyRuleOf, needsOldSettlement } from "../money-rows.ts";
 import type { PeopleLogins } from "../people-logins.ts";
 import type { WbRowSource } from "../rows.ts";
 import { ledgerPeriod } from "../rules/ledger-period.ts";
@@ -9,7 +9,7 @@ import { personDayNotes, reportSumOf, shiftReportNoteOf, type NoteReportDay, typ
 import { netOf } from "../sale-credit.ts";
 import { ruledCredits, shiftSalesWindow } from "../shift-money.ts";
 import type { WbViewer } from "../types.ts";
-import { workFromRows } from "../work.ts";
+import { WORK_LONGEST_MS, workFromRows } from "../work.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -47,10 +47,11 @@ export const shiftReportNotesBuilder: WbBuilder<WbShiftReportNotesQuery, WbShift
 
     // A day more on each side: a night belongs to the day that has most of it.
     const read = { from: moscowDayStartMs(shown.from) - DAY_MS, to: Math.min(now.getTime(), moscowDayStartMs(shown.to) + 2 * DAY_MS) };
-    const works = workFromRows(rows, { ...read, now: now.getTime(), pages, ...(viewer.owner ? {} : { users: [...viewer.ownLogins] }) });
-    const sales = creditedSales(rows, known.rule, read.from, read.to).filter(({ sale, home }) => (viewer.owner
+    const works = workFromRows(rows, { from: moscowDayStartMs(shown.from) - WORK_LONGEST_MS, to: read.to, now: now.getTime(), pages, ...(viewer.owner ? {} : { users: [...viewer.ownLogins] }) });
+    const sales = creditedSales(rows, known.rule, read.from, read.to, now, viewer.owner ? undefined : viewer.ownLogins).filter(({ sale, home }) => (viewer.owner
       ? pages === null || pages.has(sale.pageId)
       : home.shares.some((share) => viewer.ownLogins.has(share.userId))));
+    if (needsOldSettlement(known.rule, sales, read.from)) return null;
     const reportDays = reportDaysOf(rows, shown, query.pageLabel, viewer, codesOf(known.logins, works));
     if (reportDays === null || !countedByRule(known, works, viewer.owner ? sales : [])) return null;
 

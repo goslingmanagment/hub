@@ -1,10 +1,10 @@
-import { moscowDayOfMs } from "../time.ts";
+import { moscowDayOfMs, moscowDayStartMs } from "../time.ts";
 import { WB_MONEY_RULE_KEY } from "./kinds/dayPage.ts";
 import { peopleLoginsOf, type PeopleLogins } from "./people-logins.ts";
 import type { WbRowSource } from "./rows.ts";
 import { RULED_SALES_LEAD_MS, ruledSalesFrom, ruledWork, SALE_RULE_SINCE_DAY, type CountedSale, type CreditedHome, type RuleFrom } from "./sale-credit.ts";
 import type { WireRow } from "./types.ts";
-import type { ComputedWork, WorkOfRows } from "./work.ts";
+import { WORK_LONGEST_MS, type ComputedWork, type WorkOfRows } from "./work.ts";
 
 /**
  * What the shifts' money is counted of when it is counted of the rows (team-money.ts, own-stats-rows.ts). A sale's home is
@@ -39,6 +39,7 @@ export function moneyRuleOf(rows: WbRowSource): MoneyRule | null {
 
 /** A sale of the rows with its home. */
 export interface SaleOfRows {
+  platform: string;
   sale: CountedSale;
   home: CreditedHome;
 }
@@ -46,6 +47,7 @@ export interface SaleOfRows {
 /** The sale of a row; one the rule has not placed yet is nobody's meanwhile. Pure. */
 export function saleOfRow({ i, p, x }: Pick<WireRow<"sale">, "i" | "p" | "x">): SaleOfRows {
   return {
+    platform: x.platform,
     sale: {
       transactionId: Number(i),
       pageId: p!,
@@ -61,15 +63,37 @@ export function saleOfRow({ i, p, x }: Pick<WireRow<"sale">, "i" | "p" | "x">): 
 }
 
 /**
- * Every sale before `to` whose home may be on a work begun since `workFrom`, oldest first: a bought PPV waits for its
- * sender's next shift. Pure.
+ * Sales of the works and reports in this read. A report may count a later purchase too. Pure.
  */
-export function creditedSales(rows: WbRowSource, rule: RuleFrom, workFrom: number, to: number): SaleOfRows[] {
-  const from = moscowDayOfMs(Math.max(ruledSalesFrom(rule), workFrom - RULED_SALES_LEAD_MS));
-  return rows.of("sale", { days: { from: from < SALE_RULE_SINCE_DAY ? SALE_RULE_SINCE_DAY : from, to: moscowDayOfMs(to) } })
+export function creditedSales(rows: WbRowSource, rule: RuleFrom, workFrom: number, to: number, now: Date, holders?: ReadonlySet<number>): SaleOfRows[] {
+  const first = ruledSalesFrom(rule);
+  const from = moscowDayOfMs(Math.max(first, workFrom - RULED_SALES_LEAD_MS));
+  const last = moscowDayOfMs(to);
+  return rows.of("sale", { ...(holders && { users: [...holders] }), days: { from: from < SALE_RULE_SINCE_DAY ? SALE_RULE_SINCE_DAY : from, to: last } })
     .map(saleOfRow)
-    .filter(({ sale }) => sale.occurredAt.getTime() < to)
+    .filter(({ sale, home }) => {
+      const at = sale.occurredAt.getTime();
+      return at >= first && at < now.getTime() && (at < to || home.shares.some((share) => {
+        const day = share.day ?? share.counted;
+        return day !== undefined && day >= from && day <= last;
+      }));
+    })
     .sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId);
+}
+
+/** A shift dated before the switch can still own a purchase just past midnight. If a
+ * later report names such a sale, only the server can settle the old holders and last writer. */
+export function needsOldSettlement(rule: RuleFrom, sales: readonly SaleOfRows[], from: number): boolean {
+  const edge = moscowDayStartMs(rule.from);
+  const firstDay = moscowDayOfMs(from);
+  return sales.some(({ sale, home }) => {
+    const at = sale.occurredAt.getTime();
+    if (at < edge || at >= edge + WORK_LONGEST_MS) return false;
+    return home.shares.some((share) => {
+      const credit = share.day ?? share.counted;
+      return credit !== undefined && credit >= firstDay && credit !== moscowDayOfMs(at);
+    });
+  });
 }
 
 /** A period asked of the rows. */

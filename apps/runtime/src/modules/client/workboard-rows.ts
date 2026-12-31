@@ -32,7 +32,7 @@ export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth
   server.get("/api/v1/workboard/rows", {
     schema: routeSchemas.workboardRows,
   }, async (request): Promise<WorkboardRowsResponse> => {
-    const reader = await wbReaderOf(appContext, await auth.requirePrincipal(request), request.query);
+    const reader = await wbReaderOf(appContext, await auth.requirePrincipal(request), request.query, request.wbViewerMark);
     return readRowsAnswer(appContext, reader, request.query, feed.build, new Date());
   });
 
@@ -44,7 +44,7 @@ export function registerWorkboardRowRoutes(server: ApiServer, { appContext, auth
     const { wait, ...from } = request.query;
     const session = sessionKeyOf(principal);
     const ask: Omit<WbListenerAsk, "tell" | "end" | "brief"> = {
-      session, from, reader: await wbReaderOf(appContext, principal, from), check: () => readerNow(request, from),
+      session, from, reader: await wbReaderOf(appContext, principal, from, request.wbViewerMark), check: () => readerNow(request, from),
       logins: [principal.user.id, ...(principal.previewOwnerId === undefined ? [] : [principal.previewOwnerId])],
     };
     const streams = request.method === "GET" && request.headers.accept?.includes("text/event-stream") === true;

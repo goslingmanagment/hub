@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import { WORKBOARD_REST_ID, WORKBOARD_SNAPSHOT_ID } from "@agency_hub_core/contracts";
+import { readWbAccess } from "@agency_hub_core/db";
 import { matchesWbPreview } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -149,7 +150,7 @@ async function openedBy(app: AppContext, request: FastifyRequest, address: Workb
  */
 function sendWithSnapshot(input: {
   server: Pick<ApiServer, "inject">; app: AppContext; request: FastifyRequest; reply: FastifyReply; page: Page;
-  address: WorkboardAddress; principal: HumanAuthPrincipal | "nobody"; build: string; startedAt: number;
+  address: WorkboardAddress; principal: HumanAuthPrincipal | "nobody"; mark: string; build: string; startedAt: number;
 }): FastifyReply {
   const { server, app, request, reply, page, address, principal, build, startedAt } = input;
   const out = new PassThrough();
@@ -225,7 +226,7 @@ function sendWithSnapshot(input: {
       asked,
       opener.then((who) => (who !== null && workboardOwnDay(address, who) ? ask(HOME) : null)),
       ask(NAV),
-      wbReaderOf(app, principal, { scope: "all", journal: "1" }).then((reader) =>
+      wbReaderOf(app, principal, { scope: "all", journal: "1" }, input.mark).then((reader) =>
         readSnapshotRows(app, reader, address, build, now, { first: startedAt + ROWS_MS, rest: startedAt + REST_ROWS_MS })),
       code,
     ]);
@@ -255,8 +256,11 @@ export async function sendWorkboardDocument(
   const built = address === null ? null : await pageOf(dist);
   if (address !== null && built !== null) {
     // The database away: the plain page, which says so itself.
-    const principal = await openedBy(app, request, address).catch(() => null);
-    if (principal !== null) return sendWithSnapshot({ server, app, request, reply, page: built, address, principal, build, startedAt });
+    const access = await readWbAccess(app.db).catch(() => null);
+    if (access) {
+      const principal = await openedBy(app, request, address).catch(() => null);
+      if (principal !== null) return sendWithSnapshot({ server, app, request, reply, page: built, address, principal, mark: access.mark, build, startedAt });
+    }
   }
   return reply.sendFile("index.html", dist);
 }

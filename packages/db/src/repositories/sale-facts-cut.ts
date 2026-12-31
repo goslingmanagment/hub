@@ -105,3 +105,26 @@ export function sendsBeforeSales(window: SQL): SQL {
 
 /** Of `sent_before`, the last of each sale: of two sends of one moment the later the client saw, then the later id (a stable answer, read after read). */
 export const lastSentBefore = (): SQL => sql`w.sale_id, w.sent_at desc, w.observed_at desc, w.platform_message_id desc`;
+
+/** Candidate purchases by credit day, before shareDayOf chooses the person's actual credit. Read current lines
+ * and active deliveries directly: the purchase's stored home can predate the latest hand-in. */
+export function salesReportedBetween(from: string, to: string, users?: readonly number[]): SQL {
+  const who = users === undefined ? null : sql`${sql.param(users.map(String))}::bigint[]`;
+  return sql`
+    select (line->>'transactionId')::bigint
+    from shift_handins h
+    join shift_handin_versions v on v.handin_id = h.id and v.version = h.current_version
+    cross join lateral jsonb_array_elements(v.lines) as line
+    where h.state = 'submitted' and h.report_date between ${from}::date and ${to}::date
+      ${who === null ? sql`` : sql`and h.user_id = any(${who})`}
+      and line->>'transactionId' is not null and line->>'alreadyIn' is null and (line->>'amountMills')::bigint > 0
+    union all
+    select d.transaction_id
+    from sale_decision_deliveries x join sale_owner_decisions d on d.id = x.decision_id
+    left join shifts s on s.id = x.shift_id
+    where d.state = 'active' and d.transaction_id is not null
+      ${who === null ? sql`` : sql`and x.recipient_user_id = any(${who})`}
+      and (case when x.state = 'applied' then x.report_date
+                when x.state = 'pending' then s.report_date
+           end) between ${from}::date and ${to}::date`;
+}

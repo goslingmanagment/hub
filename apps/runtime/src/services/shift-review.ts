@@ -60,7 +60,7 @@ import { heldAnswer, holdAnswer } from "./analytics-budget.ts";
 import { OneAnswer, awaited, type AnswerReads, type AnswerSpan } from "./one-answer.ts";
 import { SALE_HOME_REASON_TEXT, isTeamHiddenSaleHome, type SaleHomeReason } from "./sale-rule.ts";
 import {
-  RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, openWindowFrom, ownMoneyShares, peopleLoginsOf, piecesByUser, readScreenHomes, ruledWork, screensRuleOf,
+  RULED_SALES_LEAD_MS, hiddenTeamSales, homeCredit, extraReportSales, omitOldShiftSales, openWindowFrom, ownMoneyShares, peopleLoginsOf, piecesByUser, readScreenHomes, ruledWork, screensRuleOf,
   type HomeCredit, type PeopleLogins, type ScreenHome, type ScreensRule,
 } from "./sale-rule-screens.ts";
 import { SENDABLE_FEATURES, chatGenerationsOf, chatKey, piecesOf, shiftPlaceOf, waitRowsOf } from "./shift-review-facts.ts";
@@ -763,12 +763,25 @@ async function reviewAtMoment(
   const goingTalk = shift.ongoing && options.talk === undefined ? awaited(readTalk()) : null;
   const ruled = ruledWork(rule, shift);
   const creditable = creditableSpan(shift, end);
+  const creditTo = Math.min(creditable.to, Math.max(end + 1, now.getTime()));
   const weighedOf = (sales: readonly ShiftSale[]) => weighedSalesOf(db, reads, { rule: rule!, person, now, sales, hideNobody: options.hideNobody });
   // An agent key's or a team's reader's pages alone (as the old count reads only them), else every page. Of a shift going on
   // they are all there is to weigh: its sales and the ones before it are among them, and nothing is bought after it yet. Of
   // one over, the PPVs bought after it are known from the talk alone.
-  const credited = awaited(ruled ? reads.shiftSales({
-    pageIds: grantedPageIds ?? "all", from: new Date(creditable.from), to: new Date(Math.min(creditable.to, Math.max(end + 1, now.getTime()))),
+  const creditPages = grantedPageIds ?? "all";
+  const identities = ruled ? awaited(reads.loginPeople().then(peopleLoginsOf)) : null;
+  const credited = awaited(ruled ? Promise.all([
+    reads.shiftSales({
+      pageIds: creditPages, from: new Date(creditable.from), to: new Date(creditTo),
+    }),
+    shift.kind === "shift" ? identities!.then((people) => extraReportSales(db, {
+      rule: rule!, users: people.loginsOf(query.userId), pageIds: creditPages, from: creditable.from, to: creditTo, now, fromDay: reportDateOfShift(shift), toDay: reportDateOfShift(shift),
+    })) : [],
+  ]).then(async ([recent, additional]) => {
+    // An earlier PPV can predate the holders checked in ruledReviewOf. Keep the listed sales themselves.
+    const from = +everyoneSpan(start, end, now).from;
+    const lead = await omitOldShiftSales(db, { rule: rule!, now }, recent.filter((sale) => +sale.occurredAt < from));
+    return [...additional, ...lead, ...recent.filter((sale) => +sale.occurredAt >= from)];
   }) : Promise.resolve([]));
   const going = ruled && shift.ongoing ? awaited(credited.then(weighedOf)) : null;
 
@@ -817,7 +830,7 @@ async function reviewAtMoment(
       ]);
       return { sales, before, soldFacts: await factsOf([...sales.map((one) => one.sale), ...before.sales]) };
     })(),
-    ruled ? reads.loginPeople().then(peopleLoginsOf) : null,
+    identities,
   ]);
   const fanMoney = new Map(fanRows.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
   const fanOf = new Map(talk.fans.map((fan) => [`${fan.pageId}:${fan.conv}`, fan]));
