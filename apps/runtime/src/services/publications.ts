@@ -17,6 +17,7 @@ import {
   insertPublication,
   insertPublicationRevision,
   isPageVaultAlbum,
+  listKeyIdsOfSameAgent,
   listPagePublishingSettings,
   listPublicationChanges,
   listPublicationPageTiers,
@@ -799,10 +800,16 @@ export async function createPublicationDraft(db: Database, input: {
   return toPublicationWire(record);
 }
 
+/** Whether this agent drafted it: with this key, or with another of its keys (a key's replacement is the same agent). */
+async function draftedByAgent(db: Database, record: PublicationRecord, agentKeyId: number): Promise<boolean> {
+  if (record.authorAgentKeyId === null) return false;
+  return record.authorAgentKeyId === agentKeyId || (await listKeyIdsOfSameAgent(db, agentKeyId)).includes(record.authorAgentKeyId);
+}
+
 /**
  * Edit a draft or an approved publication. An approved one returns to draft
- * (spec §3.3) and has to be approved again. `agentKeyId` limits an agent to the
- * drafts it wrote.
+ * (spec §3.3) and has to be approved again. `onlyAuthorAgentKeyId` limits an
+ * agent to the drafts it wrote.
  */
 export async function updatePublicationDraft(db: Database, input: {
   id: number;
@@ -816,7 +823,7 @@ export async function updatePublicationDraft(db: Database, input: {
   const now = input.now ?? new Date();
   const current = await mustGet(db, input.id);
   if (input.allowedPageIds && !input.allowedPageIds.includes(current.pageId)) throw new NotFoundError("Publication not found");
-  if (input.onlyAuthorAgentKeyId !== undefined && current.authorAgentKeyId !== input.onlyAuthorAgentKeyId) {
+  if (input.onlyAuthorAgentKeyId !== undefined && !(await draftedByAgent(db, current, input.onlyAuthorAgentKeyId))) {
     throw new PublicationConflictError("an agent edits only the drafts it wrote", "publication_not_editable");
   }
   if (current.status !== "draft" && current.status !== "approved") {
@@ -969,7 +976,7 @@ export type PublicationCanceller =
 
 /**
  * Cancel before Hub sends it: a draft or an approved publication. An agent
- * cancels only what its key drafted; once Hub has handed it to the platform
+ * cancels only what it drafted; once Hub has handed it to the platform
  * a cancel no longer applies (publication_handed_to_platform): it is a
  * withdrawal then, and a cancelled one answers as it is, so the agent's retry
  * is safe.
@@ -992,7 +999,7 @@ export async function cancelPublication(db: Database, input: { id: number } & Pu
   const record = await mustGet(db, input.id);
   if ("agentKeyId" in input) {
     if (!input.allowedPageIds.includes(record.pageId)) throw new NotFoundError("Publication not found");
-    if (record.authorAgentKeyId !== input.agentKeyId) {
+    if (!(await draftedByAgent(db, record, input.agentKeyId))) {
       throw new PublicationConflictError("an agent cancels only the publications it drafted", "publication_not_editable");
     }
     if (record.status === "cancelled") return toPublicationWire(record);
@@ -1011,7 +1018,7 @@ export async function cancelPublication(db: Database, input: { id: number } & Pu
   return toPublicationWire(await mustGet(db, input.id));
 }
 
-/** One page of the key's own publications changed since a time (see listPublicationChanges). */
+/** One page of the agent's own publications changed since a time (see listPublicationChanges). */
 export async function listPublicationChangesWire(db: Database, input: {
   authorAgentKeyId: number;
   pageIds: readonly number[];
@@ -1019,7 +1026,8 @@ export async function listPublicationChangesWire(db: Database, input: {
   after: PublicationChangeKey | null;
   limit: number;
 }): Promise<{ publications: PublicationWire[]; last: PublicationChangeKey | null }> {
-  const { records, last } = await listPublicationChanges(db, input);
+  const { authorAgentKeyId, ...rest } = input;
+  const { records, last } = await listPublicationChanges(db, { ...rest, authorAgentKeyIds: await listKeyIdsOfSameAgent(db, authorAgentKeyId) });
   return { publications: records.map(toPublicationWire), last };
 }
 

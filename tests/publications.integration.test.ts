@@ -506,6 +506,22 @@ describe("publications: the agent cancels its own before Hub hands it to the pla
     expect((await agent("POST", `/api/v1/agent/publications/${onLora.json().id}/cancel`)).statusCode).toBe(404);
     expect((await agent("POST", `/api/v1/agent/publications/${drafted.id}/cancel`, undefined, READER)).statusCode).toBe(403);
   });
+
+  it("keeps what an agent drafted its own after its key is replaced", async () => {
+    const kept = await agentDraft("k-1");
+    const byNewKey = () =>
+      agent("PUT", `/api/v1/agent/publications/${kept.id}`, { ...draft({ text: "edited by the new key" }), version: kept.version }, OTHER_AGENT);
+    expect((await byNewKey()).statusCode).toBe(409);
+    // From here both keys are one agent's, as after `agent-keys:replace`.
+    await sql(`with bot as (insert into people (code, display_name, kind, role, state) values ('bot', 'Bot', 'agent', 'agent', 'working') returning id)
+      insert into person_agent_keys (agent_key_id, person_id)
+      select k.id, bot.id from agent_keys k, bot where k.name in ('publications-drafts', 'publications-other')`);
+    const listed = (await agent("GET", "/api/v1/agent/publications/changes", undefined, OTHER_AGENT)).json() as Changes;
+    expect(listed.publications.map(({ id }) => id)).toEqual([kept.id]);
+    const edited = await byNewKey();
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await agent("POST", `/api/v1/agent/publications/${kept.id}/cancel`, undefined, OTHER_AGENT)).json().status).toBe("cancelled");
+  });
 });
 
 describe("publications: approve:vault_albums approves an album and nothing else", () => {
