@@ -7,7 +7,7 @@ import { menuItemAt, productMenu, type MenuItem } from "@agency_hub_core/ui/scre
 import { NO_SILENT_SIGNIN } from "@agency_hub_core/ui/sites";
 import { kernel, queryClient, signInHref } from "@/shared/hub";
 import { carryParams } from "@/shared/links";
-import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { navWaiting, useHomeAhead, useWorkboardNav } from "@/shared/nav";
 import { useNewBuild } from "@/shared/newBuild";
 import { boardHome } from "@/shared/start";
 import { eraseKeptRows } from "@/shared/rows/keep";
@@ -105,6 +105,7 @@ function WorkboardFrame({ children }: { children: ReactNode }) {
   const current = useMemo(() => menuItemAt(PRODUCT_BASE + location.pathname), [location.pathname]);
   const lit = useMemo(() => menuItemAt(PRODUCT_BASE + (going ?? location.pathname)), [going, location.pathname]);
   useCodeAhead([...menu.upper, ...menu.lower], me.isOwner);
+  useHomeAhead(role === "chatter" || role === "team_lead" ? user?.id : undefined, previewId);
   if (!user || role === null) return null;
   const preview = previewId !== null;
   return (

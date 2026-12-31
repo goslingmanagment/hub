@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import { WORKBOARD_REST_ID, WORKBOARD_SNAPSHOT_ID } from "@agency_hub_core/contracts";
+import { matchesWbPreview } from "@agency_hub_core/shared";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { AppContext } from "../bootstrap.ts";
@@ -12,6 +13,7 @@ import type { ApiServer } from "../modules/context.ts";
 import { replyAbortSignal } from "../services/analytics-budget.ts";
 import { authenticateSessionToken, SESSION_COOKIE_NAME, type HumanAuthPrincipal } from "../services/auth.ts";
 import { contentManagerRefusal } from "../services/content-manager-operations.ts";
+import { PREVIEW_HEADER, previewLoginId, previewPrincipal } from "../services/workboard-preview.ts";
 import { WB_SCHEMA } from "../workboard/moment.ts";
 import { wbReaderOf } from "../workboard/reader.ts";
 import {
@@ -128,10 +130,14 @@ export async function sendWorkboardFrame(path: string, reply: FastifyReply, dist
 }
 
 /** Who opened the page; `nobody` — no one who is signed in. Null — no screen of it is theirs. */
-async function openedBy(app: AppContext, request: FastifyRequest): Promise<HumanAuthPrincipal | "nobody" | null> {
+async function openedBy(app: AppContext, request: FastifyRequest, address: WorkboardAddress): Promise<HumanAuthPrincipal | "nobody" | null> {
   const token = request.cookies[SESSION_COOKIE_NAME];
   const principal = token === undefined ? null : await authenticateSessionToken(app, token);
-  if (principal === null) return "nobody";
+  if (principal === null) return address.previewId === undefined ? "nobody" : null;
+  if (address.previewId !== undefined) {
+    const id = previewLoginId("GET", "workboardRows", String(address.previewId), request.headers.authorization);
+    return previewPrincipal(app, principal, id);
+  }
   return contentManagerRefusal("workboardRows", principal) === null ? principal : null;
 }
 
@@ -197,9 +203,21 @@ function sendWithSnapshot(input: {
     const nobody = { json: JSON.stringify({ v: 1, me: null, build }), rest: null };
     if (principal === "nobody") return nobody;
     const headers = headersOf(request);
-    const ask = (url: string) => server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
+    // Only the address selects a preview. The API routes must each confirm that same reader, just as in the tab.
+    const { previewId } = address;
+    if (previewId !== undefined) {
+      if (principal.previewOwnerId === undefined || principal.user.id !== previewId || principal.user.role !== "chatter") return null;
+      headers[PREVIEW_HEADER] = String(previewId);
+    }
+    const ask = async (url: string) => {
+      const response = await server.inject({ method: "GET", url, headers, signal, remoteAddress: request.socket.remoteAddress ?? "127.0.0.1" });
+      if (previewId !== undefined && response.statusCode === 200 && response.headers[PREVIEW_HEADER] !== String(previewId)) {
+        throw new Error("Unconfirmed Workboard preview");
+      }
+      return response;
+    };
     const now = new Date();
-    const asked = Promise.resolve(ask(ME));
+    const asked = ask(ME);
     const opener = asked.then((me) => (me.statusCode === 200 ? workboardOpenerOf(me.json()) : null));
     // The code of their screen loads while its rows are read.
     const code = opener.then((who) => { if (who !== null) write(linksOf(page, workboardChunksFor(address, who), preloaded)); });
@@ -207,14 +225,16 @@ function sendWithSnapshot(input: {
       asked,
       opener.then((who) => (who !== null && workboardOwnDay(address, who) ? ask(HOME) : null)),
       ask(NAV),
-      wbReaderOf(app, principal, { scope: "all" }).then((reader) =>
+      wbReaderOf(app, principal, { scope: "all", journal: "1" }).then((reader) =>
         readSnapshotRows(app, reader, address, build, now, { first: startedAt + ROWS_MS, rest: startedAt + REST_ROWS_MS })),
       code,
     ]);
-    if (me.statusCode === 401) return nobody;
+    if (me.statusCode === 401) return previewId === undefined ? nobody : null;
     if (me.statusCode !== 200 || nav.statusCode !== 200) return null;
+    if (previewId !== undefined && !matchesWbPreview(previewId, me.json().user, first.viewer, home?.statusCode === 200 ? home.json() : undefined)) return null;
+    const preview = previewId === undefined ? "" : `"previewId":${previewId},`;
     return {
-      json: `{"v":1,"me":${me.payload},"nav":${nav.payload},${home?.statusCode === 200 ? `"home":${home.payload},` : ""}${JSON.stringify(first).slice(1)}`,
+      json: `{"v":1,${preview}"me":${me.payload},"nav":${nav.payload},${home?.statusCode === 200 ? `"home":${home.payload},` : ""}${JSON.stringify(first).slice(1)}`,
       rest,
     };
   }
@@ -235,7 +255,7 @@ export async function sendWorkboardDocument(
   const built = address === null ? null : await pageOf(dist);
   if (address !== null && built !== null) {
     // The database away: the plain page, which says so itself.
-    const principal = await openedBy(app, request).catch(() => null);
+    const principal = await openedBy(app, request, address).catch(() => null);
     if (principal !== null) return sendWithSnapshot({ server, app, request, reply, page: built, address, principal, build, startedAt });
   }
   return reply.sendFile("index.html", dist);

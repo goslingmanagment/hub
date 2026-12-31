@@ -1,9 +1,10 @@
 import { createElement } from "react";
+import { useOwnNumbers } from "../apps/workboard/src/shared/ownNumbers.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  fanPulseAheadBuilder, WbRowSet, packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
+  accountShiftNumbersBuilder, fanPulseAheadBuilder, WbRowSet, packViewer, WB_KIND_LANES, WB_MONEY_RULE_KEY, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbKindName, type WbMoneyRule, type WbNeed, type WbRowsAnswer, type WbRowsState, type WbSnapshotRest, type WbViewer,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -12,12 +13,12 @@ import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
 import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
 import { eraseKeptRows, RowsKeeper } from "../apps/workboard/src/shared/rows/keep.ts";
 import { RowLoader, type RowsQuery } from "../apps/workboard/src/shared/rows/load.ts";
-import { createRereader, topicsOf } from "../apps/workboard/src/shared/rows/signals.ts";
+import { createRereader, topicsOf, watchReader } from "../apps/workboard/src/shared/rows/signals.ts";
 import { freshWords } from "../apps/workboard/src/shared/rows/status.ts";
 import { RowStore, baseOf } from "../apps/workboard/src/shared/rows/store.ts";
 import { RowsTab } from "../apps/workboard/src/shared/rows/tab.ts";
 import { setRowsTab, useAnswer, useAnswerOrAsk, useSummary } from "../apps/workboard/src/shared/rows/useBuilt.ts";
-import { QueryClient, QueryClientProvider, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
+import { keepPreviousData, QueryClient, QueryClientProvider, QueryObserver } from "../apps/workboard/node_modules/@tanstack/react-query/build/modern/index.js";
 
 // Workboard's rows in a tab, driven by Hub's frames: nothing is lost, nothing old comes back, no number of a part of the rows
 // is shown, and the screen never goes empty while the rows are asked for anew.
@@ -150,11 +151,86 @@ afterEach(() => {
 });
 
 describe("the stream into the rows", () => {
+  it("drops a previous filter's placeholder while a new one is still loading on revocation", async () => {
+    const hub = start();
+    const client = new QueryClient();
+    const unwatch = watchReader(hub.tab.store, () => [{ client }]);
+    const reads = line<string, string>();
+    const options = (page: string) => ({
+      queryKey: ["sales", page], placeholderData: keepPreviousData, retry: false, queryFn: () => reads.ask(page),
+    });
+    const observer = new QueryObserver(client, options("first"));
+    const close = observer.subscribe(() => {});
+    reads.asked[0]!.answer("earlier");
+    await settle();
+    observer.setOptions(options("next"));
+    expect(observer.getCurrentResult().isPlaceholderData).toBe(true);
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    await settle();
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    observer.setOptions(options("next"));
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    close();
+    unwatch();
+    client.clear();
+  });
+
+  it("clears a folded frame's initial report on loss without fetching through the hidden port", async () => {
+    const hub = start();
+    const client = new QueryClient();
+    const unwatch = watchReader(hub.tab.store, () => [{ client, folded: true }]);
+    const fetch = vi.fn(async () => "new");
+    const observer = new QueryObserver(client, {
+      queryKey: ["report", 1], initialData: "seed", staleTime: Infinity, queryFn: fetch,
+    });
+    const close = observer.subscribe(() => {});
+    await settle();
+    expect(observer.getCurrentResult().data).toBe("seed");
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    await settle();
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    await client.refetchQueries({ type: "active" });
+    expect(observer.getCurrentResult().data).toBe("new");
+    close();
+    unwatch();
+    client.clear();
+  });
+
+  it("cancels old review reads and drops their cached results as soon as a page is revoked", async () => {
+    const hub = start();
+    const client = new QueryClient();
+    const unwatch = watchReader(hub.tab.store, () => [{ client }]);
+    client.setQueryData(["me"], { signedIn: true });
+    const shift = ["review", "shift", 8, "start"];
+    const chat = ["review", "chat", 8, "start", "a"];
+    const other = ["pageFanDetail", "page", "fan"];
+    for (const key of [shift, chat, other]) client.setQueryData(key, "prior");
+    const old = line<string, string>();
+    const observer = new QueryObserver(client, {
+      queryKey: shift, retry: false, queryFn: () => old.ask("review"),
+    });
+    const close = observer.subscribe(() => {});
+    await settle();
+    hub.say({ t: "revoke", what: { pages: [10] } });
+    expect(client.getQueryData(["me"])).toEqual({ signedIn: true });
+    expect([shift, chat, other].map((key) => client.getQueryData(key))).toEqual([undefined, undefined, undefined]);
+    old.asked[0]!.answer("late");
+    await settle();
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    old.asked[1]!.fail(refusal(403));
+    await settle();
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    close();
+    unwatch();
+    client.clear();
+  });
+
   it("takes a frame whole, with one wake for it, and goes on from its cursor", async () => {
     const hub = start();
     const today = screen(hub, total, { from: TODAY, to: TODAY });
     await settle();
-    expect(hub.streams[0]!.args.at).toEqual({ cursor: "c:1.w:1", epoch: "e", rights: "r", schema: 1, build: "a" });
+    expect(hub.streams[0]!.args.at).toEqual({ cursor: "c:1.w:1", epoch: "e", rights: "r", schema: 1, build: "a", cut: "x" });
     hub.frame("c:1.w:1", "c:1.w:2", sale("a", 50, TODAY, 2), gone("b", 2), sale("c", 1, TODAY, 2));
     hub.frame("c:1.w:2", "c:2.w:2");
     expect(today.sum).toEqual([12, 51]);
@@ -523,14 +599,19 @@ describe("what is loaded beside the stream", () => {
     expect(people()).toEqual(["10:2", "10:3", "10:4", "10:5"]);
   });
 
-  it("keeps a compatible tab's rows through a change in the wire cut", async () => {
+  it("keeps a compatible tab visible through a change in the wire cut without mixing cuts", async () => {
     const hub = start();
     const page = { kind: "pulse", pages: [10] } as const;
     hub.tab.loader.want([page])();
     await settle();
     hub.rows[0]!.answer(answerOf({ build: "b", cut: "y", sets: [page] }));
     await settle();
-    expect([hub.rows.length, hub.tab.store.source.read("pulse", page)]).toEqual([1, []]);
+    expect(hub.tab.store.base?.cut).toBe("x");
+    expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+    expect(hub.rows[1]?.args).toEqual({ tier: "1" });
+    hub.rows[1]!.answer(answerOf({ build: "b", cut: "y", sets: [page] }));
+    await settle();
+    expect([hub.tab.store.base?.cut, hub.tab.store.source.read("pulse", page)]).toEqual(["y", []]);
   });
 
   it("loses the old rows before stopping for an upgrade if new grants cannot be read", async () => {
@@ -650,7 +731,7 @@ describe("what is loaded beside the stream", () => {
     expect(hub.rows.map(({ args }) => args)).toEqual([{ tier: "1" }, { need: [wbNeedText(week)] }, { need: [wbNeedText(past)] }]);
     if (month === "ready") hub.rows[2]!.answer(answerOf({ sets: [past] }));
     await settle(month === "ready" ? 0 : 1);
-    expect(hub.rows[3]!.args).toEqual({ more: "tier-next", held: month === "ready" ? [wbNeedText(week), wbNeedText(past)] : [wbNeedText(week)] });
+    expect(hub.rows[3]!.args).toEqual({ more: "tier-next", held: [wbNeedText(month === "ready" ? days("2026-12-01", "2026-12-23") : week)] });
     hub.rows[3]!.answer(answerOf());
     if (month === "stalled") hub.rows[2]!.answer(answerOf({ sets: [past] }));
     await settle();
@@ -705,6 +786,241 @@ describe("what is loaded beside the stream", () => {
     close();
   });
 
+  it("asks by key again if a newer journal update overtook the selected shift's full answer", async () => {
+    const brief = (r: number) => ({ k: "shiftQuality", i: "s", r, x: { journal: {} } } as WireRow);
+    const full = (r: number) => ({ k: "shiftQuality", i: "s", r, x: { byPage: {} } } as WireRow);
+    const key: WbNeed = { kind: "shiftQuality", keys: ["s"] };
+    const hub = start(stateOf({ sets: [{ kind: "shiftQuality" }], rows: [brief(1)] }));
+    const close = hub.tab.loader.want([key]);
+    await settle();
+    expect(hub.rows[0]!.args.need).toEqual([wbNeedText(key)]);
+    hub.frame("c:1.w:1", "c:1.w:2", brief(2));
+    await settle();
+    hub.rows[0]!.answer(answerOf({ sets: [key], rows: [full(1)] }));
+    await settle();
+    expect(hub.tab.loader.stateOf([key])).toBeNull();
+    expect(hub.tab.store.source.read("shiftQuality", key)).toBeNull();
+    await settle(200);
+    const again = hub.rows.slice(1).filter(({ args }) => args.need);
+    expect(again).toHaveLength(1);
+    again[0]!.answer(answerOf({ sets: [key], rows: [full(2)], cursor: "c:1.w:2" }));
+    await settle(3 * SECOND);
+    expect(hub.tab.store.source.read("shiftQuality", key)).toEqual([full(2)]);
+    expect(hub.rows.filter(({ args }) => args.need)).toHaveLength(2);
+    close();
+  });
+
+  it("keeps the personal result and offers retry if the team's comparison fails", async () => {
+    const viewer: WbViewer = { ...VIEWER, role: "chatter", owner: false, pages: new Set([10]), teamPages: new Set([10]), teamLogins: new Set([1, 2]) };
+    const window = { from: "2026-11-01", to: TODAY };
+    const hub = start(stateOf({
+      viewer: packViewer(viewer), sets: [{ kind: "work", days: window }, { kind: "shiftQuality", days: window, users: [1] }],
+    }));
+    setRowsTab(hub.tab);
+    const client = new QueryClient();
+    const seen: { data: boolean; issue: boolean }[] = [];
+    function Numbers() {
+      const read = useOwnNumbers({ days: 30 });
+      seen.push({ data: !!read.data, issue: read.isError });
+      return null;
+    }
+    const draw = () => renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Numbers)));
+    const full = hub.tab.answers.reading(accountShiftNumbersBuilder, { days: 30 }).read();
+    if (full.state !== "waiting") throw new Error("expected a pending comparison");
+    const close = hub.tab.loader.want(full.needs);
+    await settle();
+    draw();
+    hub.rows[0]!.fail(refusal(503));
+    await settle();
+    draw();
+    expect(seen).toEqual([{ data: true, issue: false }, { data: true, issue: true }]);
+    close();
+    client.clear();
+  });
+
+  it.each(["ready", "failed", "stalled"])("shares personal days only within the same click and recovers a missing comparison (%s)", async (history) => {
+    const hub = start();
+    const window = days("2026-12-01", TODAY);
+    const team: WbNeed = { ...window, kind: "shiftQuality" };
+    const own: WbNeed = { ...team, users: [1] };
+    const week = { ...own, days: { from: "2026-12-18", to: TODAY } };
+    hub.tab.store.add([week], []);
+    const close = hub.tab.loader.want([window, team, own]);
+    await settle();
+    const rest = { ...own, days: { from: "2026-12-01", to: "2026-12-17" } };
+    const comparison = hub.rows.find(({ args }) => args.need?.includes(wbNeedText(team)))!;
+    const chart = hub.rows.find((row) => row !== comparison)!;
+    expect(chart.args.need).not.toContain(wbNeedText(rest));
+    chart.answer(answerOf({ sets: [window] }));
+    await settle();
+    expect(hub.tab.store.source.read("sale", window)).toHaveLength(2);
+    if (history === "ready") comparison.answer(answerOf({ sets: [team] }));
+    if (history === "failed") comparison.fail(refusal(503));
+    await settle(history === "stalled" ? 2 * SECOND : 0);
+    if (history === "ready") expect(hub.rows).toHaveLength(2);
+    else {
+      expect(hub.rows[2]!.args.need).toEqual([wbNeedText(rest)]);
+      hub.rows[2]!.answer(answerOf({ sets: [rest] }));
+      await settle();
+      if (history === "failed") expect(hub.tab.loader.stateOf([team])).toMatchObject({ error: { status: 503 } });
+    }
+    expect(hub.tab.store.source.read("shiftQuality", own)).toEqual([]);
+    close();
+  });
+
+  it.each([["2026-11-15", "2026-12-14"], ["2026-12-14", "2027-01-12"]])("does not queue a fresh week behind an overlapping month from %s", async (from, to) => {
+    const hub = start();
+    const old = screen(hub, total, { from, to });
+    await settle();
+    old.close();
+    const week = days("2026-12-11", "2026-12-17");
+    const fresh = screen(hub, total, week.days!);
+    await settle();
+    expect(hub.rows[1]?.args.need).toEqual([wbNeedText(week)]);
+    hub.rows[1]!.answer(answerOf({ sets: [week], rows: [sale("x", 6, "2026-12-14")] }));
+    await settle();
+    expect(fresh.sum).toEqual(["waiting", 6]);
+  });
+
+  it("reopens a stalled period without waiting for its abandoned request", async () => {
+    const hub = start();
+    const from = "2026-12-01", to = "2026-12-03";
+    const old = screen(hub, total, { from, to });
+    await settle();
+    old.close();
+    await settle(15 * SECOND);
+    const again = screen(hub, total, { from, to });
+    await settle();
+    const calls = hub.rows.filter((row) => row.args.need);
+    expect(calls).toHaveLength(2);
+    calls[0]!.fail(refusal(503));
+    await settle();
+    expect(again.sum).toEqual(["waiting"]);
+    calls[1]!.answer(answerOf({ sets: [days(from, to)], rows: [sale("x", 8, from)] }));
+    await settle();
+    expect(again.sum).toEqual(["waiting", 8]);
+  });
+
+  it("can retry a failed chart before the separate team read has returned", async () => {
+    const hub = start();
+    const sales = days("2026-12-01", "2026-12-23");
+    const team: WbNeed = { ...sales, kind: "shiftQuality" };
+    const close = hub.tab.loader.want([sales, team]);
+    await settle();
+    hub.rows[0]!.fail(refusal(503));
+    await settle();
+    expect(hub.tab.loader.stateOf([sales])).toMatchObject({ asking: false, error: { status: 503 } });
+    expect(hub.tab.loader.stateOf([team])).toBeNull();
+    hub.tab.loader.retry();
+    await settle();
+    expect(hub.rows[2]!.args.need).toEqual([wbNeedText(sales)]);
+    hub.rows[2]!.answer(answerOf({ sets: [sales] }));
+    hub.rows[1]!.answer(answerOf({ sets: [team] }));
+    await settle();
+    expect(hub.tab.loader.stateOf([sales, team])).toBeNull();
+    close();
+  });
+
+  it("asks for the chart again when it remounts during the work-only retry of a partial month", async () => {
+    const hub = start();
+    const week = days("2026-12-17", "2026-12-23");
+    const month = days("2026-12-01", "2026-12-23");
+    const older = days("2026-12-01", "2026-12-16");
+    const work = (period: WbNeed): WbNeed => ({ ...period, kind: "work" });
+    hub.tab.loader.want([week, work(week)])();
+    await settle();
+    const keep = hub.tab.loader.want([work(month)]);
+    const close = hub.tab.loader.want([month]);
+    await settle();
+    hub.rows[1]!.answer(answerOf({ sets: [work(older), older] }));
+    await settle();
+    close();
+    hub.rows[0]!.fail(refusal(503));
+    await settle();
+    expect(hub.rows[2]!.args.need).toEqual([wbNeedText(work(week))]);
+    const back = hub.tab.loader.want([month]);
+    await settle();
+    hub.rows[2]!.answer(answerOf({ sets: [work(week)] }));
+    await settle();
+    expect(hub.rows[3]?.args.need).toEqual([wbNeedText(week)]);
+    hub.rows[3]!.answer(answerOf({ sets: [week] }));
+    await settle();
+    expect(hub.tab.store.source.read("sale", month)).toEqual([]);
+    keep();
+    back();
+  });
+
+  it("does not hold a short return behind a much larger abandoned month", async () => {
+    const hub = start();
+    const close = hub.tab.loader.want([days("2026-12-01", TODAY)]);
+    await settle(30);
+    close();
+    const week = days("2026-12-17", "2026-12-23");
+    const back = hub.tab.loader.want([week]);
+    await settle();
+    expect(hub.rows[1]?.args.need).toEqual([wbNeedText(week)]);
+    back();
+  });
+
+  it("never waits a second time for a week already past the overlap deadline", async () => {
+    const hub = start();
+    const week = days("2026-12-17", "2026-12-23");
+    const month = days("2026-12-01", "2026-12-23");
+    hub.tab.loader.want([week])();
+    await settle(10 * SECOND);
+    const close = hub.tab.loader.want([month]);
+    await settle();
+    expect(hub.rows.at(-1)?.args.need).toEqual([wbNeedText(month)]);
+    close();
+  });
+
+  it("recovers a failed week even if team numbers fail, without borrowing their error", async () => {
+    const hub = start();
+    const week = days("2026-12-17", "2026-12-23");
+    const older = days("2026-12-01", "2026-12-16");
+    const sales = days("2026-12-01", "2026-12-23");
+    const team: WbNeed = { ...sales, kind: "shiftQuality" };
+    hub.tab.loader.want([week])();
+    await settle();
+    const close = hub.tab.loader.want([sales, team]);
+    await settle();
+    hub.rows[2]!.fail(refusal(504));
+    hub.rows[0]!.fail(refusal(503));
+    hub.rows[1]!.answer(answerOf({ sets: [older] }));
+    await settle();
+    expect(hub.tab.loader.stateOf([team])).toMatchObject({ error: { status: 504 } });
+    expect(hub.tab.loader.stateOf([sales])).toBeNull();
+    expect(hub.rows[3]!.args.need).toEqual([wbNeedText(week)]);
+    hub.rows[3]!.answer(answerOf({ sets: [week] }));
+    await settle();
+    expect(hub.tab.store.source.read("sale", sales)).toEqual([]);
+    close();
+  });
+
+  it("retains a pending week after background yields and shares it with a shorter personal switch", async () => {
+    const hub = start();
+    await settle(200);
+    const week = days("2026-12-17", "2026-12-23");
+    const older = days("2026-12-10", "2026-12-16");
+    const fortnight = days("2026-12-10", "2026-12-23");
+    hub.tab.loader.want([week])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ more: "tier-next" }));
+    await settle(1_100);
+    expect(hub.rows[2]!.args.more).toBe("tier-next");
+    const close = hub.tab.loader.want([fortnight]);
+    await settle();
+    expect(hub.rows[3]!.args.need).toEqual([wbNeedText(older)]);
+    hub.rows[3]!.answer(answerOf({ sets: [older] }));
+    await settle();
+    expect(hub.rows).toHaveLength(4);
+    hub.rows[1]!.answer(answerOf({ sets: [week] }));
+    hub.rows[2]!.answer(answerOf());
+    await settle();
+    expect(hub.tab.store.source.read("sale", fortnight)).toEqual([]);
+    close();
+  });
+
   it.each(["fortnight", "personal"])("keeps a smaller quality read with its sales (%s)", async (scope) => {
     const hub = start();
     const from = scope === "fortnight" ? "2026-12-11" : "2026-12-01";
@@ -718,7 +1034,7 @@ describe("what is loaded beside the stream", () => {
     close();
   });
 
-  it.each(["ready", "failed", "late", "stopped"])("shares a week in flight without making its sales count early (%s)", async (week) => {
+  it.each(["ready", "failed", "late", "stalled", "stopped", "unmounted"])("shares a week in flight without making its sales count early (%s)", async (week) => {
     const hub = start();
     const recent = days("2026-12-17", "2026-12-23");
     const older = days("2026-12-01", "2026-12-16");
@@ -733,30 +1049,35 @@ describe("what is loaded beside the stream", () => {
     await settle();
     expect(hub.rows.map(({ args }) => args.need)).toEqual([[recent, personal], [older], [team]].map((needs) => needs.map(wbNeedText)));
     const current = answerOf({ sets: [recent, personal], rows: [sale("week", 3, "2026-12-21")] });
-    if (week === "stopped") {
+    if (week === "stopped" || week === "unmounted") {
       chart.close();
       close();
       release();
-      hub.tab.stop();
+      if (week === "stopped") hub.tab.stop();
     }
     if (week === "ready") hub.rows[0]!.answer(current);
     if (week === "failed") hub.rows[0]!.fail(refusal(503));
     hub.rows[1]!.answer(answerOf({ sets: [older], rows: [sale("old", 4, monthly.from)] }));
     hub.rows[2]!.answer(answerOf({ sets: [team] }));
     await settle();
-    if (week === "stopped") {
+    if (week === "stopped" || week === "unmounted") {
       expect(hub.rows).toHaveLength(3);
       hub.rows[0]!.answer(current);
       await settle();
       expect(hub.rows).toHaveLength(3);
       return;
     }
-    if (week === "ready") expect(hub.rows).toHaveLength(3);
+    if (week === "late" || week === "stalled") {
+      expect(hub.rows).toHaveLength(3);
+      if (week === "late") hub.rows[0]!.answer(current);
+      await settle(week === "stalled" ? 2_000 : 0);
+    }
+    if (week === "ready" || week === "late") expect(hub.rows).toHaveLength(3);
     else {
       expect(chart.sum.at(-1)).toBe("waiting");
       expect(hub.rows[3]!.args).toEqual({ need: [wbNeedText(recent)] });
       hub.rows[3]!.answer(current);
-      if (week === "late") hub.rows[0]!.answer(current);
+      if (week === "stalled") hub.rows[0]!.answer(current);
       await settle();
     }
     expect([...new Set(chart.sum)]).toEqual(["waiting", 19]);
@@ -1310,7 +1631,7 @@ describe("the person's own write", () => {
 describe("the page's own rows", () => {
   const page = (text: string | null) => {
     const script = { textContent: text, removed: false, remove() { this.removed = true; } };
-    return { script, take: () => takeSnapshot({ getElementById: () => (text === null ? null : script) } as unknown as Document) };
+    return { script, take: (preview: number | null = null) => takeSnapshot({ getElementById: () => (text === null ? null : script) } as unknown as Document, preview) };
   };
 
   it("are taken once and leave the document; a page without them or with a broken piece has none", () => {
@@ -1318,6 +1639,17 @@ describe("the page's own rows", () => {
     expect(whole.take()).toEqual({ v: 1, me: null, build: "a" });
     expect(whole.script.removed).toBe(true);
     expect([page(null), page("{\"v\":1,"), page("null"), page("{\"v\":2}")].map((one) => one.take())).toEqual([null, null, null, null]);
+  });
+
+  it("a preview accepts only the selected reader's entire snapshot, and never starts another document with it", () => {
+    const preview = { v: 1, previewId: 7, me: { user: { id: 7, role: "chatter" } }, viewer: { userId: 7, role: "chatter", owner: false }, home: { userId: 7 } };
+    expect(page(JSON.stringify(preview)).take(7)).toEqual(preview);
+    expect(page(JSON.stringify(preview)).take()).toBeNull();
+    expect(page(JSON.stringify(preview)).take(8)).toBeNull();
+    for (const change of [
+      { previewId: undefined }, { me: null }, { me: { user: { id: 7, role: "owner" } } }, { me: { user: { id: 8, role: "chatter" } } },
+      { viewer: { ...preview.viewer, owner: true } }, { viewer: { ...preview.viewer, userId: 8 } }, { viewer: undefined }, { home: { userId: 8 } },
+    ]) expect(page(JSON.stringify({ ...preview, ...change })).take(7)).toBeNull();
   });
 
   it("that come behind the first screen are waited for, not asked for; what did not come is asked for at once", async () => {
@@ -1438,16 +1770,148 @@ describe("the rows of a visit before", () => {
     expect(hub.rows).toHaveLength(1);
   });
 
-  it("a change of grants reported by since takes the old page away before tier arrives", async () => {
+  it.each([["custom", "customDetail"], ["reportCard", "report"]] as const)("keeps %s paired with %s when a saved visit catches up before the stream", async (card, details) => {
+    const { visit } = await visited();
+    const header = (r: number) => ({ k: card, i: "c", r, x: {} } as WireRow);
+    const detail = (r: number) => ({ k: details, i: "c", r, x: {} } as WireRow);
+    const hub = visit({ sets: [{ kind: card }, { kind: details, keys: ["c"] }], rows: [header(1), detail(1)] });
+    const pair = () => ([card, details] as const).map((kind) =>
+      hub.tab.store.source.read(kind, { keys: ["c"] })?.[0]?.r);
+    const states: ReturnType<typeof pair>[] = [];
+    hub.tab.store.watch({ kinds: () => new Set([card, details]), wake: () => states.push(pair()) });
+    await settle(200);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:2", changes: [header(2)] }));
+    await settle();
+    expect(pair()).toEqual([1, 1]);
+    expect(hub.rows[1]!.args).toMatchObject({ since: "c:1.w:1", workOnly: "1" });
+    hub.rows[1]!.answer(answerOf({ cursor: "c:1.w:2", changes: [header(2), detail(2)] }));
+    await settle();
+    expect(pair()).toEqual([2, 2]);
+    expect(states.every(([a, b]) => a === b)).toBe(true);
+    expect(hub.tab.store.base?.cursor).toBe("c:1.w:1");
+  });
+
+  it.each(["503", "revoked"])("takes a period once the stream reaches it during a slow restore, then observes a late %s", async (late) => {
+    const { visit } = await visited();
+    const hub = visit({ sets: [{ kind: "report", keys: ["7"] }], rows: [report] });
+    await settle(100);
+    const cursor = "c:1.w:2", earlier = "2026-11-02";
+    hub.rows[0]!.answer(answerOf({ cursor, changes: [gone("b", 2)] }));
+    await settle();
+    const chart = screen(hub, total, { from: earlier, to: earlier });
+    await settle();
+    expect(hub.rows[1]?.args.workOnly).toBe("1");
+    hub.rows[2]!.answer(answerOf({ cursor, sets: [days(earlier)], rows: [sale("s", 42, earlier)] }));
+    await settle(2 * SECOND);
+    expect(hub.rows.at(-1)?.args.tier).toBe("1");
+    hub.frame("c:1.w:1", cursor, { ...report, r: 2 });
+    await settle();
+    expect(chart.sum.at(-1)).toBe(42);
+    if (late === "503") hub.rows[1]!.fail(refusal(503));
+    else hub.rows[1]!.answer(answerOf({ rights: "other", viewer: packViewer({ ...VIEWER, userId: 2 }), changes: null }));
+    await settle();
+    expect(chart.sum.at(-1)).toBe(late === "503" ? 42 : "waiting");
+  });
+
+  it.each([["custom", "customDetail"], ["reportCard", "report"]] as const)("waits for updates to a pending %s detail, even after prefetch released it", async (card, details) => {
+    const { visit } = await visited();
+    const header = (r: number) => ({ k: card, i: "c", r, x: {} } as WireRow);
+    const detail = (r: number) => ({ k: details, i: "c", r, x: {} } as WireRow);
+    const key = { kind: details, keys: ["c"] };
+    const hub = visit({ sets: [{ kind: card }], rows: [header(1)] }, PAGE, new Promise((done) => { setTimeout(done, 100); }));
+    hub.tab.loader.want([key])();
+    await settle(200);
+    expect(hub.rows[0]?.args.need).toEqual([wbNeedText(key)]);
+    hub.rows[1]!.answer(answerOf({ cursor: "c:1.w:2", changes: [header(2)] }));
+    await settle();
+    const pair = () => ([card, details] as const).map((kind) =>
+      hub.tab.store.source.read(kind, { keys: ["c"] })?.[0]?.r);
+    hub.rows[0]!.answer(answerOf({ sets: [key], rows: [detail(1)] }));
+    await settle();
+    expect(pair()).toEqual([1, 1]);
+    expect(hub.rows[2]?.args.workOnly).toBe("1");
+    hub.rows[2]!.answer(answerOf({ cursor: "c:1.w:2", changes: [header(2), detail(2)] }));
+    await settle();
+    expect(pair()).toEqual([2, 2]);
+  });
+
+  it("skips extra work for an old card in the cache when no details are open", async () => {
+    const { visit } = await visited();
+    const hub = visit({ cursor: "c:1.w:3" });
+    await settle(200);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:4", changes: [{ k: "reportCard", i: "7", r: 2, del: 1 }] }));
+    await settle();
+    expect(hub.rows).toHaveLength(1);
+    expect(hub.tab.store.source.read("sale", MONTH)).not.toBeNull();
+  });
+
+  it("catches up details of a report even when its list card did not change", async () => {
+    const { visit } = await visited();
+    const hub = visit({ sets: [{ kind: "report", keys: ["7"] }], rows: [report] });
+    await settle(200);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:1.w:3", changes: [gone("b", 2)] }));
+    await settle();
+    expect(hub.rows[1]?.args).toMatchObject({ workOnly: "1" });
+    hub.rows[1]!.answer(answerOf({ cursor: "c:1.w:3", changes: [gone("b", 2), { ...report, r: 3 }] }));
+    await settle();
+    expect(hub.tab.store.source.read("report", { keys: ["7"] })?.[0]?.r).toBe(3);
+  });
+
+  it.each([0, 1_500])("keeps a slow but validated saved copy even if the first paint takes %i ms", async (delay) => {
+    const { visit } = await visited();
+    const painted = new Promise<void>((done) => { setTimeout(done, delay); });
+    const hub = visit({}, PAGE, painted);
+    await settle(delay + 1_200);
+    expect(asked(hub)).toEqual([{ since: "c:1.w:1", epoch: "e", rights: "r" }]);
+    hub.rows[0]!.answer(answerOf({ changes: [gone("b", 2)] }));
+    await settle(2 * SECOND);
+    expect(hub.tab.store.source.read("sale", MONTH)?.map((row) => row.i).sort()).toEqual(["a", "c"]);
+    expect(hub.rows).toHaveLength(1);
+  });
+
+  it("discards a late cache check and releases background loading before the transport gives up", async () => {
+    const { visit } = await visited();
+    const hub = visit();
+    await settle(2 * SECOND);
+    expect(hub.rows[1]?.args.tier).toBe("1");
+    hub.rows[1]!.answer(answerOf({ sets: [MONTH], rows: [] }));
+    await settle();
+    hub.rows[0]!.answer(answerOf({ changes: [] }));
+    await settle();
+    expect(hub.tab.store.source.read("sale", MONTH)?.map((row) => row.i)).toEqual(["a"]);
+  });
+
+  it("allows an interactive read past a stuck saved copy and ignores its older sales when it arrives", async () => {
+    const { visit } = await visited();
+    const hub = visit();
+    await settle(200);
+    const month = screen(hub, total, { from: "2026-11-24", to: TODAY });
+    await settle(1_500);
+    const missing = days("2026-11-24", "2026-12-23");
+    expect(hub.rows[1]!.args).toEqual({ need: [wbNeedText(missing)] });
+    hub.rows[1]!.answer(answerOf({ sets: [missing], rows: [sale("b", 9, "2026-12-01", 2), sale("c", 1, "2026-12-02")] }));
+    await settle();
+    expect(month.sum.at(-1)).toBe(15);
+    hub.rows[0]!.answer(answerOf({ changes: [] }));
+    await settle();
+    expect(month.sum.at(-1)).toBe(15);
+  });
+
+  it.each([200, 1_600])("honours a loss of access even when the copy check takes %i ms", async (delay) => {
     const { visit, storage } = await visited();
     const hub = visit();
     const today = screen(hub, total, { from: TODAY, to: TODAY });
-    await settle(200);
+    await settle(delay);
     hub.rows[0]!.answer(answerOf({ rights: "other", viewer: packViewer({ ...VIEWER, userId: 2 }), changes: null }));
     await settle();
     expect(today.sum.at(-1)).toBe("waiting");
     expect(await storage.copy()).toBeNull();
-    expect(asked(hub).slice(1)).toEqual([{ tier: "1" }]);
+    expect(asked(hub).slice(1)).toEqual(delay < SECOND ? [{ tier: "1" }] : [{ tier: "1" }, { tier: "1" }]);
+    if (delay > SECOND) {
+      hub.rows[1]!.answer(answerOf({ sets: [MONTH], rows: [sale("a", 9)] }));
+      await settle();
+      expect(today.sum.at(-1)).toBe("waiting");
+    }
   });
 
   it.each<[string, (question: Opened["rows"][number]) => void]>([
@@ -1648,6 +2112,20 @@ describe("the reads that are not made of rows", () => {
       expect(counts(notes)).toEqual([0]);
       await settle(SECOND);
       hear([]);
+      hear([]);
+      await settle();
+      expect(counts(notes)).toEqual([1]);
+    });
+
+    it("paces failed reads too, even if they have never returned data", async () => {
+      const notes = await read(["shifts", "report-notes", {}], () => { throw refusal(503); });
+      const { hear } = createRereader(client, { hidden: () => false });
+      for (let i = 0; i < 3; i += 1) {
+        await settle(SECOND);
+        hear([sale("a", i)]);
+      }
+      expect(counts(notes)).toEqual([0]);
+      await settle(57 * SECOND);
       hear([]);
       await settle();
       expect(counts(notes)).toEqual([1]);

@@ -1,15 +1,19 @@
 import type { WbKindState } from "@agency_hub_core/db";
-import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbHeldKind, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { CUSTOM_CLOSED_DAYS, moscowDayOfMs, OWN_SHIFTS_DAYS, RULED_SALES_LEAD_MS, WB_CUSTOM_LIVE_DAY, WB_MONEY_RULE_KEY, type WbHeldKind, type WbKindName, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 const MONTH = 31;
+/** A report may begin the previous day and its work reach back another 36 hours. */
+const SHIFT_MONTH = MONTH + 3;
 /** Thirty days beside the thirty before them, and the shift that began on the eve. */
 const TWO_MONTHS = 70;
+/** Even a month shown alone reads the previous month's work, its eve and sales awaiting credit. */
+const MONTH_SALES = 2 * MONTH + 1 + Math.ceil(RULED_SALES_LEAD_MS / 86_400_000);
 /** This week and the one before, and the shift that began on the eve: the screens open on a week, and «←» is a step back. */
 const TWO_WEEKS = 16;
 /** The days come in these pieces, the newest first: what the screens open with is there after the first answer. */
-const PIECES = [3, TWO_WEEKS, MONTH, TWO_MONTHS];
+const PIECES = [3, TWO_WEEKS, SHIFT_MONTH, MONTH_SALES];
 
-/** How many of the last days a tab holds: of the reader's own rows and of everybody else's. Each is one of PIECES. */
+/** How many days to hold. A switch to own rows only falls on a boundary of PIECES. */
 interface Days { own: number; others: number }
 const both = (days: number): Days => ({ own: days, others: days });
 const LATELY = { reader: both(MONTH), leader: both(TWO_MONTHS) };
@@ -20,15 +24,18 @@ const LATELY = { reader: both(MONTH), leader: both(TWO_MONTHS) };
  * the screen that shows it, as is every row of a kind that is not here (`WB_ASKED_KINDS`).
  * A new kind says here how deep it goes, or is named there.
  */
-const DEPTHS: Record<WbHeldKind, "whole" | { reader: Days; leader: Days }> = {
+const DEPTHS: Record<WbHeldKind, "whole" | { reader: Days; leader: Days; journal?: Days }> = {
   page: "whole", person: "whole", team: "whole", shiftLive: "whole", presence: "whole", sourceHealth: "whole",
   matter: "whole", matterCheck: "whole", waitingOrders: "whole", question: "whole", heldSend: "whole", moneyTask: "whole",
   custom: "whole", customBoard: "whole", finding: "whole", pot: "whole",
-  work: LATELY, shift: LATELY, dayPage: LATELY, sale: LATELY, ledgerReport: LATELY,
+  work: { reader: both(SHIFT_MONTH), leader: both(TWO_MONTHS), journal: { own: TWO_MONTHS, others: SHIFT_MONTH } },
+  shift: { ...LATELY, journal: both(SHIFT_MONTH) },
+  sale: { ...LATELY, journal: both(MONTH_SALES) },
+  dayPage: LATELY, ledgerReport: { ...LATELY, journal: both(SHIFT_MONTH) },
   // Of a colleague's report a chatter's screens tell only what it says to the next shift.
-  reportCard: { reader: { own: MONTH, others: 3 }, leader: both(TWO_MONTHS) },
-  // A shift's numbers name every fan and every wait.
-  shiftQuality: { reader: { own: MONTH, others: TWO_WEEKS }, leader: both(TWO_MONTHS) },
+  reportCard: { reader: { own: MONTH, others: 3 }, leader: both(TWO_MONTHS), journal: { own: SHIFT_MONTH, others: 3 } },
+  // Full shift details are large. A tab that reads journal summaries can hold the whole month.
+  shiftQuality: { reader: { own: SHIFT_MONTH, others: TWO_WEEKS }, leader: both(TWO_MONTHS), journal: both(SHIFT_MONTH) },
   ledgerPay: "whole", ledgerQuestion: "whole", guide: "whole",
   pulsePage: "whole", source: "whole", sourceView: "whole",
 };
@@ -38,9 +45,9 @@ export const WB_LAST_DAY = "9999-12-31";
 
 export const dayBefore = (now: Date, days: number) => moscowDayOfMs(now.getTime() - days * 86_400_000);
 
-export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date): WbNeed[] {
+export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<WbKindState, "filledFrom">>, now: Date, journal = false): WbNeed[] {
   const named = [...kinds.keys()].filter((kind): kind is WbHeldKind => kind in DEPTHS);
-  const leads = viewer.owner || viewer.ledPages.size > 0;
+  const leads = viewer.owner || viewer.ledPages.size > 0 || (journal && viewer.role === "team_lead");
   return [
     // Of no day, and first: every sum of the shifts is counted by it.
     ...(kinds.has("dayPage") ? [{ kind: "dayPage" as const, keys: [WB_MONEY_RULE_KEY] }] : []),
@@ -48,11 +55,13 @@ export function tierNeeds(viewer: WbViewer, kinds: ReadonlyMap<WbKindName, Pick<
     ...PIECES.flatMap((days, index) => named.flatMap((kind) => {
       const depth = DEPTHS[kind];
       if (typeof depth === "string") return [];
-      const held = leads ? depth.leader : depth.reader;
-      const [from, to] = [dayBefore(now, days - 1), index === 0 ? WB_LAST_DAY : dayBefore(now, PIECES[index - 1]!)];
+      const usual = leads ? depth.leader : depth.reader;
+      const held = journal && depth.journal && (!leads || kind === "sale") ? depth.journal : usual;
+      const previous = PIECES[index - 1] ?? 0;
+      const [from, to] = [dayBefore(now, Math.min(days, held.own) - 1), previous === 0 ? WB_LAST_DAY : dayBefore(now, previous)];
       const first = kinds.get(kind)!.filledFrom!;
-      if (days > held.own || first > to) return [];
-      return [{ kind, days: { from: first > from ? first : from, to }, ...(days > held.others && { users: [...viewer.ownLogins] }) }];
+      if (previous >= held.own || first > to) return [];
+      return [{ kind, days: { from: first > from ? first : from, to }, ...(previous >= held.others && { users: [...viewer.ownLogins] }) }];
     })),
   ];
 }

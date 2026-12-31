@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  customOrdersBoardBuilder, parseWbNeed, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  accountShiftJournalBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, parseWbNeed, teamJournalNumbersBuilder, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
   type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -109,7 +109,33 @@ describe("the parts", () => {
     expect(tierNeeds(viewer(), new Map([["sale", serving("2026-12-24")]]), NOW)).toEqual([{ kind: "sale", days: { from: "2026-12-24", to: "9999-12-31" } }]);
   });
 
-  it("of what weighs hold the week and the one before it, of a colleague's reports the cards of the last days, and of nobody's a whole one", () => {
+  it("answers the team's week and a person's largest calendar month from a reader's first tier", () => {
+    const one = viewer({ teamPages: new Set([10]) });
+    const rows = new WbRowSet();
+    rows.load(tierNeeds(one, kinds, NOW, true), []);
+    expect(wbBuild(teamJournalNumbersBuilder, rows, {}, one, NOW).ok).toBe(true);
+    expect(wbBuild(accountShiftNumbersBuilder, rows, { days: 31 }, one, NOW).ok).toBe(true);
+  });
+
+  it.each([30, 31])("has a personal %i-day journal after the background walk, including sales credited later", (days) => {
+    const one = viewer();
+    const rows = new WbRowSet();
+    const since = new Map(kinds).set("sale", serving("2026-09-01"));
+    rows.load(tierNeeds(one, since, NOW, true), [
+      { k: "ledgerPay", i: "mirrored", r: 1, x: { mirrored: { from: "2026-09-01", to: "2026-12-25" } } },
+      { k: "reportCard", i: "s", u: 2, d: "2026-12-25", r: 1, x: { userIds: [2, 3], enabledSince: null } },
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [2, 3].map((userId) => ({ userId, username: String(userId), personId: 20, displayName: null, firstAt: null })),
+      } },
+    ] as WireRow[]);
+    const journal = wbBuild(accountShiftJournalBuilder, rows, { days, alone: true }, one, NOW);
+    expect(journal).toMatchObject({ ok: true, value: expect.any(Object) });
+    // The part needed for the previous month's credits is only the reader's own work.
+    expect(rows.read("work", { users: [4], days: { from: "2026-11-04", to: "2026-11-07" } })).toBeNull();
+  });
+
+  it("holds the team's recent details, of colleagues' reports only the last days' cards", () => {
     const of = (kind: WbKindName, one: WbViewer) => {
       const set = new WbRowSet();
       set.load(tierNeeds(one, new Map([[kind, serving("2000-01-01")]]), NOW), []);
@@ -122,7 +148,8 @@ describe("the parts", () => {
     expect([led("2026-10-17"), led("2026-10-16")]).toEqual([true, false]);
     expect(tierNeeds(viewer({ owner: true }), kinds, NOW).filter(({ kind }) => kind === "report" || kind === "customDetail")).toEqual([]);
     const quality = of("shiftQuality", viewer());
-    expect([quality("2026-12-10"), quality("2026-12-09"), quality("2026-11-25", [2, 3])]).toEqual([true, false, true]);
+    expect([quality("2026-12-10"), quality("2026-12-09"), quality("2026-11-22", [2, 3])]).toEqual([true, false, true]);
+    expect(of("shiftQuality", viewer({ ledPages: new Set([10]) }))("2026-10-17")).toBe(true);
   });
 
   it("beside a chat are what the frame's screens are made of, and no other kind", () => {

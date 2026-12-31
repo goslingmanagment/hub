@@ -28,7 +28,7 @@ export const teamPersonSalesBuilder: WbBuilder<Omit<WbTeamPeriodQuery, "pageLabe
     const rule = rows.one("dayPage", WB_MONEY_RULE_KEY)?.x;
     const login = rule?.is === "rule" ? rule.logins.find((one) => one.userId === userId) : undefined;
     const theirs = moneyRuleOf(rows)?.logins.loginsOf(userId) ?? [userId];
-    const window = peopleWindowFromRows(rows, period, viewer, now, theirs);
+    const window = peopleWindowFromRows(rows, period, viewer, now, { users: theirs, fans: true });
     if (window === null || login === undefined || !(seesLogin(rows, viewer, userId) || seenInWindow(window, userId))) return null;
     const logins = new Set(theirs);
     const platforms = new Map(rows.of("page").map(({ x }) => [x.label, x.platform]));

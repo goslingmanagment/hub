@@ -19,7 +19,7 @@ import type { WbQuestionDoc } from "./kinds/question.ts";
 import type { WbSaleDoc } from "./kinds/sale.ts";
 import type { WbShiftDoc } from "./kinds/shift.ts";
 import type { WbShiftLiveDoc } from "./kinds/shiftLive.ts";
-import type { WbShiftQualityDoc } from "./kinds/shiftQuality.ts";
+import type { WbJournalShift, WbShiftQualityDoc } from "./kinds/shiftQuality.ts";
 import type { WbWaitingOrdersDoc } from "./kinds/waitingOrders.ts";
 import type { WbSourceDoc } from "./kinds/source.ts";
 import type { WbSourceFanDoc } from "./kinds/sourceFan.ts";
@@ -59,7 +59,7 @@ export interface WbWireDocs {
   pulse: WbPulseDoc;
   pulsePage: WbPulsePageDoc;
   shift: WbShiftDoc;
-  shiftQuality: WbShiftQualityDoc;
+  shiftQuality: WbShiftQualityDoc | WbJournalShift;
   dayPage: WbDayPageDoc;
   shiftLive: WbShiftLiveDoc;
   team: WbTeamDoc;

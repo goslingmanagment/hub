@@ -79,6 +79,19 @@ afterEach(() => {
 });
 
 describe("the rows of a page in two pieces", () => {
+  it("plans the same shift rows for a long range and its visible last 31 days", async () => {
+    const reader = { ...viewer, owner: false, role: "chatter", teamPages: new Set([1]) };
+    const of = async (from: string) => {
+      const address = workboardAddressOf(`/workboard/shifts/mine?from=${from}&to=2026-12-24`)!;
+      const { first, rest } = await readSnapshotRows(app, { viewer: reader, only: null }, address, "b", new Date(), { first: Date.now() + 250, rest: Date.now() + 800 });
+      await rest?.over;
+      return [...first.sets, ...first.rest ?? []].filter(({ kind }) => kind === "shiftQuality" || kind === "sale");
+    };
+    const visible = await of("2026-11-24");
+    expect(visible.length).toBeGreaterThan(0);
+    expect(await of("2026-10-15")).toEqual(visible);
+  });
+
   it("names what follows a whole first piece, and brings it", async () => {
     const { first, rest } = await read({ first: 250, rest: 800 });
     expect([texts(first.sets), texts(first.rest)]).toEqual([FIRST, MENU]);
@@ -184,6 +197,13 @@ describe("the rows of a page in two pieces", () => {
       readRowsAnswer(app, { viewer, only }, { more, held: wbNeedText(held) }, "b", new Date());
     const skipped = await ask(sale);
     expect([skipped.sets, skipped.rows.map(({ i }) => i), table.after]).toEqual([[work], ["1", "2"], [null]]);
+    // A held middle is not an entitlement to either end. Neither new question inherits the old cursor.
+    const partial = await ask({ kind: "sale", days: { from: "2026-11-26", to: "2026-12-23" } });
+    expect(partial.sets).toEqual([
+      { kind: "sale", days: { from: days.from, to: days.from } },
+      { kind: "sale", days: { from: days.to, to: days.to } },
+      work,
+    ]);
     const personal = await ask({ ...sale, users: [1] });
     expect([personal.sets, personal.rows.map(({ i }) => i)]).toEqual([[sale, work], ["2", "1", "2"]]);
     expect((await ask(sale, [sale])).sets).toEqual([sale]);

@@ -5,8 +5,8 @@ import type { PeriodAlone } from "../money-rows.ts";
 import type { WbRowSource } from "../rows.ts";
 import { weeklyPaceOf, type PacePerson, type WeeklyPace } from "../rules/weekly-pace.ts";
 import type { OutsideMoney, TeamShiftsMoney, TeamShiftWithMoney } from "../shift-money.ts";
-import { shownNumbersOf, type ShiftNumbersShown } from "../shift-numbers.ts";
-import { shiftsWithNumbers } from "../shift-quality.ts";
+import { shownShift, type ShiftNumbersShown } from "../shift-numbers.ts";
+import { shiftsForJournal } from "../shift-quality.ts";
 import { teamMoneyFromRows } from "../team-money.ts";
 import { workKeyOf } from "../work.ts";
 import { nameOrder } from "./teamPeople.ts";
@@ -45,11 +45,11 @@ export const teamShiftSalesBuilder: WbBuilder<WbTeamShiftSalesQuery, WbTeamShift
     const { result, window, read, outsideMoney, rule } = counted;
     // Of the period alone: of the one before it nothing but the money is told.
     const numbers = query.with !== "numbers" ? null
-      : new Map(shiftsWithNumbers(rows, { from: window.from, to: read.to, now: now.getTime(), pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.row]));
+      : new Map(shiftsForJournal(rows, { from: window.from, to: read.to, now: now.getTime(), pages: viewer.pages }).map((one) => [workKeyOf(one.userId, one.work.startedAt), one.numbers]));
     const qualityOf = (shift: TeamShiftWithMoney): TeamShiftQuality => {
       const row = numbers!.get(workKeyOf(shift.userId, Date.parse(shift.startedAt)));
       return row === undefined ? { status: "pending", value: null }
-        : { status: shift.ongoing ? "live" : "stored", value: shownNumbersOf(row, shift.workedMinutes) };
+        : { status: shift.ongoing ? "live" : "stored", value: shownShift(row) };
     };
     const ownersWeek = viewer.owner && query.days === 7 && query.pageLabel === undefined && (query.until === undefined || query.until === moscowDayOfMs(now.getTime()));
     return {

@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { RowStore } from "./store.js";
 import type { WorkboardLiveTopic } from "@agency_hub_core/contracts";
 import { topicsOfKinds, WB_TOPICS, type WbKindName, type WireChange } from "@agency_hub_core/shared";
 
@@ -86,6 +87,44 @@ export function topicsOf(changes: Changes): readonly WorkboardLiveTopic[] {
   return changes === "all" ? WB_TOPICS : topicsOfKinds(changes.map((change) => change.k));
 }
 
+/** A revocation is immediate. Shift reviews, conversations and other HTTP results
+ * do not include the reader's grants in their keys. Ordinary paced invalidation
+ * would keep the previous data visible, even through a failed refetch. */
+export function watchReader(store: RowStore, screens: () => readonly { client: QueryClient; folded?: boolean }[]): () => void {
+  let rights = store.base?.rights;
+  let taken = store.taken;
+  return store.watch({
+    kinds: () => new Set(),
+    wake() {
+      const was = rights;
+      rights = store.base?.rights;
+      if (taken !== store.taken) {
+        taken = store.taken;
+        for (const { client, folded } of screens()) {
+          // AuthGate keeps the current editor mounted while "me" refreshes in the background.
+          for (const query of client.getQueryCache().getAll()) {
+            if (query.queryKey[0] === "me") continue;
+            // A report may have a seed and an observer may still be showing
+            // a previous filter's result. A plain reset would keep both.
+            for (const observer of [...query.observers]) {
+              const { placeholderData, initialData, ...options } = observer.options;
+              if (placeholderData !== undefined || initialData !== undefined) observer.setOptions(options);
+            }
+            query.reset();
+            if (query.state.data !== undefined) query.setState({ data: undefined, dataUpdatedAt: 0, status: "pending" });
+          }
+          if (!folded) void client.refetchQueries({ type: "active", predicate: ({ queryKey }) => queryKey[0] !== "me" });
+        }
+      } else if (was !== undefined && was !== rights) {
+        // A wider grant may change which pages a finding links to.
+        for (const { client } of screens()) for (const key of ["pageFanChatPreview", "pageConversationPreview", "pageFanDetail", "pageFollowers"]) {
+          void client.resetQueries({ queryKey: [key] });
+        }
+      }
+    },
+  });
+}
+
 export interface Rereader {
   /** A word of Hub, also one with nothing changed: what waited its turn is looked at again. */
   hear: (changes: Changes) => void;
@@ -119,7 +158,8 @@ export function createRereader(client: QueryClient, options: { hidden: () => boo
       for (const [hash, every] of owed) {
         const query = cache.get(hash);
         if (query) {
-          const ripe = query.state.fetchStatus !== "fetching" && now() - query.state.dataUpdatedAt >= every;
+          const { fetchStatus, dataUpdatedAt, errorUpdatedAt } = query.state;
+          const ripe = fetchStatus !== "fetching" && now() - Math.max(dataUpdatedAt, errorUpdatedAt) >= every;
           if (query.isActive() && !ripe) continue;
           due.add(hash);
         }

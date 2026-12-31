@@ -114,7 +114,11 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   - `shiftQuality` — a shift's numbers by page, one row beside each shift of `work`: a closed one as the job
     stored it (`shift_numbers`, 0512), one going on counted from its messages once a minute, at its login's own second. The count is
     `shift-count.ts` (the facts of a review in `shift-review-facts.ts`), what follows from the counted `packages/shared/src/wb/shift-numbers.ts`.
-    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`.
+    `teamChatterNumbers` and `accountShiftNumbers` are made of it and of `work`. A Workboard tab that asks for `journal=1`
+    gets a colleague's closed shift as the figures for all visible pages and the comparison for the reader's team pages.
+    The document, the reads and the stream all filter the pages before summarizing. Personal and running shifts stay detailed.
+    A sales card gets the selected person's parts to count a fan once across shifts. A norm over a subset of models asks
+    by key for shifts that straddle the subset. At equal revision an exact row supersedes a summary and survives a replay.
   - The review of a closed shift is no kind: it costs a second, and a step of the lane may not. It is kept ready beside the rows
     (`shift_reviews`, 0517; `services/shift-review-ready.ts`), thirty days of them, made by the worker's `team.shift-reviews` with the very
     function that counts it on the spot, `computeShiftReview`. A late or deleted message makes it old in the step that takes its mark

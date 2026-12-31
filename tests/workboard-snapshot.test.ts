@@ -172,7 +172,6 @@ describe("the rows a page comes with", () => {
     const opener = workboardOpenerOf(page.me);
     // The rows are made once for a reader (they were for every address: 24 s of this file's 26, 27.12) and cut for each.
     const rowsAt = workboardRowsAt(request);
-    const rowsOf = (needs: readonly WbNeed[]) => rowsAt({ need: needs.map(wbNeedText) }) as unknown as WbRowsState;
 
     const menu = SCREENS.filter((screen) => screen.product === "workboard" && screen.deep !== true && screenVisible(screen, as.role) && (screen.when !== "leads" || opener.leads))
       .map((screen) => screenEntryPath(screen, as.role).slice("/workboard".length));
@@ -180,6 +179,7 @@ describe("the rows a page comes with", () => {
     const wrong: string[] = [];
     for (const address of new Set([...menu, ...FURTHER, ...(opener.leads ? OF_TEAMS : [])])) {
       const { path, search } = workboardAddressOf(`/workboard${address}`)!;
+      const rowsOf = (needs: readonly WbNeed[]) => rowsAt({ journal: "1", need: needs.map(wbNeedText) }, path) as unknown as WbRowsState;
       const { first, rest } = snapshotNeeds({ path, search }, viewer, KINDS, NOW);
       // `/shifts` and `/shifts/mine` lead to one another by an effect, which nothing here runs: the one that is drawn is opened.
       const url = !/^\/shifts(?:\/mine)?$/.test(path) ? address : opensOwnShifts(opener) ? `/shifts/mine?${search}` : `/shifts?mine=1&${search}`;

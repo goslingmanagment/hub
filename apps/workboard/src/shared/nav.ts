@@ -1,8 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import type { WorkboardNavResponse } from "@agency_hub_core/contracts";
 import { workboardNavBuilder, type WbNavAside } from "@agency_hub_core/shared";
 import type { MenuCountView } from "@agency_hub_core/ui/place";
 import { kernel } from "./hub.js";
+import { quietly } from "./quietly.js";
 import { useBuilt } from "./rows/useBuilt.js";
 import { useMe } from "./useMe.js";
 
@@ -13,6 +15,29 @@ import { useMe } from "./useMe.js";
 export const NAV_KEY = ["nav"] as const;
 /** How a person arranged «Сегодня»: the page comes with it, as with the menu. */
 export const homeKeyOf = (userId: number, preview: number | null) => ["workboard-home", userId, preview] as const;
+
+export const homeQuery = (id: number, preview: number | null) => queryOptions({
+  queryKey: homeKeyOf(id, preview),
+  queryFn: async ({ signal }) => {
+    const view = await kernel.accountHomePreferences({ signal });
+    if (view.userId !== id) throw new Error("Workboard login changed");
+    return view;
+  },
+});
+
+/** When the visit began elsewhere, the data for «Сегодня» is already in the tab but its arrangement is not. */
+export function useHomeAhead(id: number | undefined, preview: number | null) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (id === undefined) return;
+    const query = homeQuery(id, preview);
+    if (client.getQueryState(query.queryKey)) return;
+    return quietly([async () => {
+      if (!client.getQueryState(query.queryKey)) await client.prefetchQuery(query);
+      return true;
+    }], 1_500);
+  }, [client, id, preview]);
+}
 
 /** What of the menu no row has. */
 const asideOf = ({ ownName, learn, ruleFrom, ofapiEnabled }: WorkboardNavResponse): WbNavAside => ({ username: ownName, learn, ruleFrom, ofapiEnabled });

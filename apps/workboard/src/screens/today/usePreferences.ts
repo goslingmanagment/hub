@@ -5,7 +5,7 @@ import { toast } from "@agency_hub_core/ui";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { previewId } from "@/app/document";
 import { kernel } from "@/shared/hub";
-import { homeKeyOf } from "@/shared/nav";
+import { homeKeyOf, homeQuery } from "@/shared/nav";
 import { legacyHome } from "./legacyHome";
 
 const preview = previewId !== null;
@@ -23,12 +23,7 @@ export function usePreferences(id: number) {
   const client = useQueryClient();
   const [trial, setTrial] = useState<WorkboardHomePreferences | null>(null);
   const read = useQuery({
-    queryKey: homeKeyOf(id, previewId),
-    queryFn: async ({ signal }) => {
-      const view = await kernel.accountHomePreferences({ signal });
-      if (view.userId !== id) throw new Error("Workboard login changed");
-      return view;
-    },
+    ...homeQuery(id, previewId),
     refetchOnWindowFocus: "always",
   });
   const revision = read.data?.revision;

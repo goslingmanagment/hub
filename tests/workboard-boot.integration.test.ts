@@ -34,6 +34,7 @@ const SCREENS = [
 let testDb: StartedTestDatabase | null = null;
 let server: Awaited<ReturnType<typeof buildApiServer>> | null = null;
 let root = "";
+let chatterId: number;
 const cookies: Record<string, string> = {};
 /** What the page asked of the api itself, and the log's lines. */
 let inside: string[] = [];
@@ -76,6 +77,7 @@ beforeAll(async () => {
   const model = await createModel(db, { slug: "m-boot", name: "Boot" });
   const page = await createFanslyPage(db, { modelId: model.id, label: LIVE_PAGE });
   const user = await createUserAccount(app, { username: "boot-chatter", role: "chatter" }, { source: "cli" });
+  chatterId = user.id;
   await setUserPassword(app, { userId: user.id, password: PASSWORD }, { source: "cli" });
   await assignPageToUser(app, { userId: user.id, pageLabel: LIVE_PAGE }, { source: "cli" });
   const person = await insertPersonRow(db, {
@@ -143,6 +145,32 @@ describe("Workboard's page", () => {
     expect(logged).toEqual(["/workboard/"]);
   });
 
+  it("prepares a preview only through the owner's session and the selected chatter's grants", async (context) => {
+    if (!server) return context.skip();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const screen = `preview/${chatterId}/today`;
+    const { page, snapshot } = await opened("boot-owner", screen);
+    expect(page.headers["cache-control"]).toContain("no-store");
+    expect(snapshot).toMatchObject({
+      previewId: chatterId, me: { user: { id: chatterId, username: "boot-chatter", role: "chatter" } },
+      viewer: { userId: chatterId, role: "chatter", owner: false }, home: { userId: chatterId },
+    });
+    for (const [path, part] of [["auth/me", snapshot.me], ["workboard/nav", snapshot.nav], ["account/home-preferences", snapshot.home]] as const) {
+      const expected = await get("boot-owner", "/api/v1/" + path, { "x-workboard-preview": String(chatterId) });
+      expect(expected.statusCode).toBe(200);
+      expect(timeless(part)).toEqual(timeless(expected.json()));
+    }
+    const parts = snapshot.sets!.map((need) => `need=${encodeURIComponent(wbNeedText(need))}`).join("&");
+    const rows = await get("boot-owner", "/api/v1/workboard/rows?journal=1&" + parts, { "x-workboard-preview": String(chatterId) });
+    expect(rows.statusCode).toBe(200);
+    expect(snapshot.rows).toEqual(rows.json<{ rows: unknown[] }>().rows);
+    for (const who of ["boot-chatter", "boot-owner (narrow)", null]) {
+      expect((await get(who, "/workboard/" + screen)).body).not.toContain(WORKBOARD_SNAPSHOT_ID);
+    }
+    expect((await get("boot-owner", "/workboard/preview/99999999/today")).body).not.toContain(WORKBOARD_SNAPSHOT_ID);
+  });
+
   it("stays the build's file for a frame, a preview, a HEAD, a prefetch and nobody signed in", async (context) => {
     if (!server) return context.skip();
     inside = [];
@@ -190,7 +218,7 @@ describe("Workboard's page", () => {
       for (const screen of SCREENS) {
         const { snapshot } = await opened(who, screen);
         const parts = snapshot.sets!.map((need) => `need=${encodeURIComponent(wbNeedText(need))}`).join("&");
-        const rows = (await get(who, `/api/v1/workboard/rows?${parts}`)).json<{ rows: unknown[]; cursor: string; rights: string; sets: WbNeed[] }>();
+        const rows = (await get(who, `/api/v1/workboard/rows?journal=1&${parts}`)).json<{ rows: unknown[]; cursor: string; rights: string; sets: WbNeed[] }>();
         seen += rows.rows.length;
         expect(snapshot, `${who} ${screen}`).toMatchObject({ rows: rows.rows, cursor: rows.cursor, rights: rows.rights, sets: rows.sets });
         expect(timeless([snapshot.me, snapshot.nav]), `${who} ${screen}`).toEqual(timeless(own));

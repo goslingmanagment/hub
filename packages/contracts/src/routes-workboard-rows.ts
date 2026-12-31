@@ -47,7 +47,11 @@ const healthSchema = z.object({
 });
 
 /** `narrow`: what ChatGoose's frame beside a chat is made of, the same whatever chat is open. */
-const scopeQuery = { scope: z.enum(WB_SCOPES).default("all") };
+const scopeQuery = {
+  scope: z.enum(WB_SCOPES).default("all"),
+  /** This tab can read journal summaries of peers' closed shifts. Retire the opt-in at the next WB_SCHEMA change. */
+  journal: z.literal("1").optional(),
+};
 
 const needText = z.string().min(1).max(4_000);
 
@@ -97,6 +101,7 @@ export const workboardStreamQuerySchema = z.object({
   epoch: z.string().max(100).optional(),
   /** `rights`, `schema` and `build` of the rows the reader holds: another one now, and they are told so first. */
   rights: z.string().max(64).optional(),
+  cut: z.string().max(96).optional(),
   schema: z.coerce.number().int().min(0).optional(),
   build: z.string().max(64).optional(),
   /** The JSON form alone: seconds to wait for something to say. */

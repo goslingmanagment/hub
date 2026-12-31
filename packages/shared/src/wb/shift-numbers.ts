@@ -128,7 +128,7 @@ export function goingNumbers({ paceMinutes: _now, ...part }: ShiftNumbersRow): S
 }
 
 /** The part at `now`. Pure. */
-export function goingNumbersAt(part: ShiftNumbersRow, startedAt: number, now: number): ShiftNumbersRow {
+export function goingNumbersAt<T extends Pick<ShownShiftNumbers, "paceSeries">>(part: T, startedAt: number, now: number): T & { paceMinutes: number } {
   const paceMinutes = shiftPulseMinutes(startedAt, now);
   const series = part.paceSeries ?? [];
   const empty = Math.max(0, Math.ceil(paceMinutes / PACE_BUCKET_MINUTES) - series.length);
@@ -270,7 +270,10 @@ export type ShiftNumbersShown = ShiftQuality & PaceCounts & Pick<ShownShiftNumbe
 
 /** A shift's quality, pace and replies, without the full timeline. Pure. */
 export function shownNumbersOf(row: ShiftNumbersRow, workedMinutes: number): ShiftNumbersShown {
-  const numbers = numbersOf([{ workedMinutes, row }]);
+  return shownShift(numbersOf([{ workedMinutes, row }]));
+}
+
+export function shownShift(numbers: ShownShiftNumbers): ShiftNumbersShown {
   const { messages, paceMessages, paceMinutes, replies, repliesWithinHour } = numbers;
   return { ...shiftQualityOf(numbers), messages, paceMessages, paceMinutes, replies, repliesWithinHour };
 }

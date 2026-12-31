@@ -58,7 +58,7 @@ export interface WbRowsAnswer extends WbRowsState {
  * arranged by it: no row holds it. `rest` — the parts the page brings after them, in its second script.
  */
 export type WbSnapshot<Me = unknown, Nav = unknown, Home = unknown> =
-  | (WbRowsState & { v: 1; me: Me; nav: Nav; home?: Home; rest?: WbNeed[] })
+  | (WbRowsState & { v: 1; me: Me; nav: Nav; previewId?: number; home?: Home; rest?: WbNeed[] })
   /** Nobody is signed in: the way to the sign-in needs no request. */
   | { v: 1; me: null; build: string };
 

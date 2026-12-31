@@ -3,7 +3,7 @@ import type { TeamShiftQuality } from "./builders/teamShiftSales.ts";
 import type { PeopleLogins } from "./people-logins.ts";
 import { netOf, type RuleFrom } from "./sale-credit.ts";
 import { perHour, type shiftSalesWindow, type ShiftMoney, type ShiftTotals, type TeamShiftsMoney, type WithoutShiftCredit } from "./shift-money.ts";
-import { averageShiftQuality, shiftPaceTotals, shiftReviewMedian, shownNumbersOf, type PaceCounts, type PeriodQuality, type ShiftNumbersRow } from "./shift-numbers.ts";
+import { averageShiftQuality, shiftPaceTotals, shiftReviewMedian, shownNumbersOf, type PaceCounts, type PeriodQuality, type ShiftNumbersRow, type ShiftNumbersShown } from "./shift-numbers.ts";
 import { workKeyOf, type ComputedWork } from "./work.ts";
 
 /**
@@ -33,7 +33,7 @@ export interface PeopleWindow {
     logins: PeopleLogins;
   };
   /** Each current shift's numbers, by `workKeyOf`; null — none fresh. */
-  numbers: ReadonlyMap<string, { row: ShiftNumbersRow | null }>;
+  numbers: ReadonlyMap<string, { row: ShiftNumbersRow | null; shown?: ShiftNumbersShown }>;
   /** Everyone's work on the reader's pages over the last TEAM_NOW_DAYS days and more. */
   recent: ReadonlyMap<number, { work: readonly ComputedWork[] }>;
 }
@@ -150,8 +150,9 @@ export function currentShiftsOf(window: PeopleWindow, logins: ReadonlySet<number
 /** A shift's numbers from the window's (none is kept of one going on: they are up to now); `live` — counted now for this answer. Pure. */
 export function storedQualityOf(window: PeopleWindow, shift: ShiftMoney, live?: ReadonlyMap<string, ShiftNumbersRow>): TeamShiftQuality {
   const key = workKeyOf(shift.userId, shift.work.startedAt);
-  const row = window.numbers.get(key)?.row ?? null;
-  if (row !== null) return { status: shift.work.ongoing ? "live" : "stored", value: shownNumbersOf(row, shift.work.workedMinutes) };
+  const known = window.numbers.get(key);
+  const value = known?.shown ?? (known?.row && shownNumbersOf(known.row, shift.work.workedMinutes));
+  if (value) return { status: shift.work.ongoing ? "live" : "stored", value };
   const counted = live?.get(key);
   if (counted !== undefined) return { status: "live", value: shownNumbersOf(counted, shift.work.workedMinutes) };
   return { status: "pending", value: null };

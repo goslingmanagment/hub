@@ -29,7 +29,7 @@ const PAUSES_MS = [SECOND, 2 * SECOND, 5 * SECOND, 15 * SECOND] as const;
 const SLEPT_MS = 5 * SECOND;
 
 /** What the reader holds, as the stream asks. */
-export type FeedAt = Pick<RowsBase, "cursor" | "epoch" | "rights" | "schema" | "build">;
+export type FeedAt = Pick<RowsBase, "cursor" | "epoch" | "rights" | "schema" | "build" | "cut">;
 
 export interface FeedPort {
   /** Settles when Hub has ended the stream or `signal` cut it; throws when it did not open or broke. */

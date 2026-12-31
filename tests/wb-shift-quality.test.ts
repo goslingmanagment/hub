@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  accountShiftNumbersBuilder, goingNumbers, goingNumbersAt, shiftPaceBuckets, shiftPulseMinutes, teamChatterNumbersBuilder, teamPersonSalesBuilder, wbBuild, WbRowSet, workKeyOf,
-  WB_MONEY_RULE_KEY, type ShiftNumbersRow, type WbBuilder, type WbKindName, type WbViewer, type WbWorkDoc, type WireRow,
+  accountShiftNumbersBuilder, averageOnPages, goingNumbers, journalOfShift, goingNumbersAt, shiftPaceBuckets, shiftPulseMinutes, teamChatterNumbersBuilder, teamJournalNumbersBuilder, teamPersonSalesBuilder, wbBuild, WbRowSet, workKeyOf,
+  WB_MONEY_RULE_KEY, type ShiftNumbersRow, type WbBuilder, type WbKindName, type WbViewer, type WbWorkDoc, type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
+import type { WbChangedRow } from "@agency_hub_core/db";
+import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
 import { nextCount } from "../apps/runtime/src/workboard/kinds/shiftQuality.ts";
 
 // A shift's numbers in a row: what the clock alone adds to a shift going on is the reader's, the next count comes at the
@@ -96,6 +98,93 @@ function answer<Query, Answer>(builder: WbBuilder<Query, Answer>, query: Query, 
   return built.value;
 }
 
+describe("colleagues in the journal", () => {
+  const who = { ...viewer, role: "chatter", pages: new Set([1, 2, 3]), teamPages: new Set([1, 2]), ledPages: new Set<number>(), cardLogins: new Set<number>() };
+  const counted = {
+    1: part({ replyDelays: [1, 7, 9], textMessages: 8, aiUnedited: 1 }),
+    2: part({ replyDelays: [3], textMessages: 2, aiUnedited: 2 }),
+    3: part({ replyDelays: [500], waitingAtEnd: 3 }),
+    4: part({ replyDelays: [900], messages: 900 }),
+  };
+  const [work, figures] = shift(3, 30, 0, 200, counted);
+  const event: WbChangedRow = {
+    kind: "shiftQuality", key: figures!.i, pageId: null, userId: 3, day: figures!.d!, rev: 7, lane: "work", deleted: false, gone: null,
+    audience: { pages: [1, 2, 3, 4], logins: [3] }, doc: figures!.x, ownerDoc: null,
+  };
+  const read = (who: WbViewer, journal: boolean, row = event) => changeFor(row, { viewer: who, only: null, journal }, new Set(["shiftQuality"]));
+
+  it("uses the full visible journal and one median across just the team's pages, without sending the fan sets", () => {
+    const [full, brief] = [false, true].map((journal) => read(who, journal));
+    expect(brief).toMatchObject({
+      x: { journal: { messages: 30, replyMedianSeconds: 7 }, team: { replyMedianSeconds: 5, aiUneditedShare: 0.3, unansweredAtEnd: 2 } },
+    });
+    expect(brief).not.toHaveProperty("x.byPage");
+    expect(brief).not.toHaveProperty("x.journal.writtenFans");
+    const build = (row: WireChange) => {
+      const set = new WbRowSet();
+      set.load([{ kind: "work" }, { kind: "shiftQuality" }], [work!, row]);
+      const now = new Date(at(460));
+      return [wbBuild(teamJournalNumbersBuilder, set, {}, who, now), wbBuild(accountShiftNumbersBuilder, set, { days: 3 }, who, now)];
+    };
+    expect(build(brief!)).toEqual(build(full!));
+    expect(read({ ...who, teamLogins: new Set() }, true)).toMatchObject({ x: { team: null } });
+  });
+
+  it("hydrates a selected shift at equal revision, stays exact on replay and requests it again after a newer summary", () => {
+    const owner = { ...who, owner: true, role: "owner", pages: null };
+    const [full, brief] = [false, true].map((journal) => read(owner, journal)!);
+    const rows = new WbRowSet();
+    rows.load([{ kind: "work" }, { kind: "shiftQuality" }], [work!, brief!]);
+    const now = new Date(at(460));
+    const key = { kind: "shiftQuality" as const, keys: [event.key] };
+    const exact = () => wbBuild(teamChatterNumbersBuilder, rows, {}, owner, now);
+    const journal = () => wbBuild(teamJournalNumbersBuilder, rows, {}, owner, now);
+    const expected = journal();
+    expect(expected).toMatchObject({ ok: true, value: { chatters: [{ shifts: [{ numbers: { messages: 930 } }] }] } });
+    expect(exact()).toEqual({ ok: false, needs: [key] });
+    rows.load([key], [full!]);
+    rows.apply([brief!]);
+    expect(journal()).toEqual(expected);
+    expect(exact()).toMatchObject({ ok: true, value: { chatters: [{ week: { fansWritten: 1 } }] } });
+    rows.apply([{ ...brief!, r: 8 }]);
+    rows.load([key], [full!]);
+    expect(exact()).toEqual({ ok: false, needs: [key] });
+    rows.apply([{ k: "shiftQuality", i: event.key, r: 9, del: 1 }]);
+    expect(exact()).toMatchObject({ ok: true, value: { chatters: [] } });
+  });
+
+  it("asks for the parts only of a shift split across the newcomer's and other pages", () => {
+    const rows = new WbRowSet();
+    const [more, total] = shift(3, 30, -240, -100, { 1: part() });
+    const covered = read(who, true, { ...event, key: total!.i, doc: total!.x })!;
+    const brief = read(who, true)!;
+    rows.load([{ kind: "work" }, { kind: "shiftQuality" }], [work!, more!, brief, covered]);
+    const now = new Date(at(460));
+    const build = (pages: number[], holds = true) => wbBuild({
+      operation: "teamNewcomers",
+      build: (source) => averageOnPages(source, { from: at(-500), to: +now, now: +now, pages: new Set(pages) }, () => holds),
+    }, rows, {}, who, now);
+    expect(build([1, 2, 3])).toMatchObject({ ok: true, value: { people: 1 } });
+    expect(build([1, 2], false)).toMatchObject({ ok: true, value: null });
+    expect(build([4])).toMatchObject({ ok: true, value: null });
+    const key = { kind: "shiftQuality" as const, keys: [event.key] };
+    expect(build([1, 2])).toEqual({ ok: false, needs: [key] });
+    rows.load([key], [read(who, false)!]);
+    expect(build([1, 2])).toMatchObject({ ok: true, value: { people: 1, replyMedianSeconds: 33 } });
+  });
+
+  it("retains the page parts for a working shift, an own login and an older tab", () => {
+    const ongoing = { ...event, doc: { byPage: { 1: goingNumbers(part()) } } };
+    expect(read(who, true, ongoing)).toEqual(read(who, false, ongoing));
+    expect(read(who, false)).toHaveProperty("x.byPage");
+    const own = { ...who, ownLogins: new Set([3]) };
+    expect(read(own, true)).toEqual(read(own, false));
+    for (const one of [{ ...who, cardLogins: new Set([2]) }, { ...who, owner: true }]) {
+      expect(read(one, true)).toHaveProperty("x.journal");
+    }
+  });
+});
+
 describe("a person's own numbers", () => {
   it("are of every login of theirs, a closed one too, beside their team's average; a shift going on is in no average", () => {
     const { period, team, shifts, daily } = answer(accountShiftNumbersBuilder, { days: 3, groupBy: "day" }, 460);
@@ -108,6 +197,19 @@ describe("a person's own numbers", () => {
 });
 
 describe("the team's numbers", () => {
+  it("joins the journal to an overnight shift on its report date while the public totals keep the midpoint rule", () => {
+    const rows = new WbRowSet();
+    rows.load([{ kind: "work" }, { kind: "shiftQuality" }], shift(2, 20, 180, 660, { 1: part({ ppvSent: 3, paceMessages: 16 }) }));
+    const first = { from: iso(-1_080), to: iso(360) };
+    const next = { from: iso(360), to: iso(1_800) };
+    const now = new Date(at(1_900));
+    expect(wbBuild(teamJournalNumbersBuilder, rows, first, viewer, now)).toMatchObject({
+      ok: true, value: { chatters: [{ shifts: [{ userId: 2, startedAt: iso(180), numbers: { ppvSent: 3, paceMessages: 16 } }] }] },
+    });
+    expect(wbBuild(teamChatterNumbersBuilder, rows, first, viewer, now)).toMatchObject({ ok: true, value: { chatters: [] } });
+    expect(wbBuild(teamChatterNumbersBuilder, rows, next, viewer, now)).toMatchObject({ ok: true, value: { chatters: [{ week: { shifts: 1 } }] } });
+  });
+
   it("are one line a person, on the reader's pages alone", () => {
     const { chatters } = answer(teamChatterNumbersBuilder, {}, 460);
     expect(chatters.map((one) => [one.userId, one.userIds, one.week.shifts])).toEqual([[2, [2, 1], 3], [3, [3], 1]]);
@@ -125,14 +227,20 @@ describe("whom a person wrote to in a period", () => {
     const [first, second] = [
       shift(1, 20, 0, 200, { 1: part({ writtenFans: ["1:7", "1:8"], paidFans: ["1:7"] }) }), shift(2, 20, 400, null, { 1: goingNumbers(part({ writtenFans: ["1:7", "1:9"] })) }),
     ];
-    const fansOf = (given: WireRow[]) => {
+    const fansOf = (given: WireRow[], fill?: WireRow) => {
       const rows = new WbRowSet();
       rows.load((["work", "shiftQuality", "sale", "page", "dayPage"] satisfies WbKindName[]).map((kind) => ({ kind })), [rule, ...given]);
+      if (fill) rows.load([{ kind: "shiftQuality", keys: [fill.i] }], [fill]);
       const owner = { owner: true, pages: null } as unknown as WbViewer;
       const built = wbBuild(teamPersonSalesBuilder, rows, { userId: 2, from: "2026-12-01", to: "2026-12-02", alone: true }, owner, new Date(at(460)));
       return built.ok ? built.value : built;
     };
     expect(fansOf([...first, ...second])).toEqual({ shifts: 2, sales: [], fans: { written: 3, paid: 1 } });
+    const info = first[1]!;
+    const summary = { ...info, x: journalOfShift(info.x as { byPage: Record<string, ShiftNumbersRow> }, 1, viewer) } as WireRow;
+    const initial = [first[0]!, summary, ...second];
+    expect(fansOf(initial)).toEqual({ ok: false, needs: [{ kind: "shiftQuality", keys: [info.i] }] });
+    expect(fansOf(initial, info)).toEqual(fansOf([...first, ...second]));
     expect(fansOf([...first, second[0]!])).toEqual({ shifts: 2, sales: [], fans: null });
   });
 });

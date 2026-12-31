@@ -1,5 +1,5 @@
 import {
-  parseWbCursor, WB_KIND_LANES, WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
+  isWbShiftSummary, parseWbCursor, WB_KIND_LANES, WbRowSet, wbDaysOutside, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
 } from "@agency_hub_core/shared";
 import { daysInRange } from "@agency_hub_core/look/moscow";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
@@ -39,17 +39,21 @@ const periodSale = (need: WbNeed) => need.kind === "sale" && wbPeriodRead(need);
 const longTeamHistory = ({ kind, days, users, keys }: WbNeed) =>
   kind === "shiftQuality" && !users && !keys && !!days && daysInRange(days.from, days.to) > 14;
 
-type PeriodRead = { budget: number; needs: WbNeed[] };
+const SHARE_MS = 2 * SECOND;
+type PeriodRead = { needs: WbNeed[]; start: number; budget: number };
 
-/** Reuse the usual page, user and day checks for scheduling only. This set never enters the store. */
-function outsidePending(gaps: WbNeed[], pending: Iterable<PeriodRead>): WbNeed[] {
-  const planned = new WbRowSet();
-  for (const { needs } of pending) planned.load(needs, []);
-  return planned.missingDays(gaps);
+/** A slow response can still arrive. Nobody should wait for it past the original deadline. */
+async function waitUntil(reads: Iterable<Promise<void>>, until: number) {
+  const left = until - performance.now();
+  if (left <= 0) return;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((done) => { timeout = setTimeout(done, left); });
+  await Promise.race([Promise.allSettled(reads), deadline]);
+  clearTimeout(timeout);
 }
 
-/** The requests for these parts. The lists are megabytes: nothing else waits behind one. */
-function walksOf(needs: readonly WbNeed[], separateTeam = false): string[][] {
+/** A screen can use or retry each batch independently of its neighbours. */
+function batchesOf(needs: readonly WbNeed[], separateTeam = false): WbNeed[][] {
   const lists = needs.filter(wbPulsePageRead);
   // An empty week may need a card outside the period. Do not make the figures wait behind
   // that unbounded report read, or collapse the entire period back to small portions.
@@ -58,27 +62,33 @@ function walksOf(needs: readonly WbNeed[], separateTeam = false): string[][] {
   if (separateTeam || rest.some(periodSale)) {
     const period = rest.filter(wbPeriodRead);
     // Keep an entire team's quality rows off the critical path to the sales chart.
-    // Personal numbers and serial renewals can stay in a single request.
     if (separateTeam) {
-      batches.push(period.filter(({ kind }) => kind !== "shiftQuality"), period.filter(({ kind }) => kind === "shiftQuality"));
+      const first = period.filter((need) => !longTeamHistory(need));
+      const team = period.filter(longTeamHistory);
+      // A team period covers the person's own days too. Schedule it first so the chart can
+      // request just the remaining days and retry its own part if the team read fails.
+      if (first.some(({ kind, users }) => kind === "shiftQuality" && users)) batches.push(team, first);
+      else batches.push(first, team);
     } else batches.push(period);
     batches.push(rest.filter((need) => !wbPeriodRead(need)));
   } else batches.push(rest);
-  if (!lists.length) return batches.flatMap(wbNeedQueries);
+  if (!lists.length) return batches.filter((batch) => batch.length);
   const lanes = Array.from({ length: LISTS_AT_ONCE }, (_, lane) => lists.filter((_need, i) => i % LISTS_AT_ONCE === lane));
-  return [...batches, ...lanes].flatMap(wbNeedQueries);
+  return [...batches, ...lanes].filter((batch) => batch.length);
 }
 
 /** The memory was replaced, or something was taken from the reader, after the answer was asked for: it may bring back what is gone. */
 class Outlived extends Error {}
 
-const sameScope = (base: RowsBase, answer: WbRowsAnswer) =>
-  base.epoch === answer.epoch && base.rights === answer.rights && base.schema === answer.schema;
+// At an unchanged revision the row may still have different fields under a new wire cut.
+const sameScope = (base: RowsBase, answer: Pick<RowsBase, "epoch" | "rights" | "schema" | "cut">) =>
+  base.epoch === answer.epoch && base.rights === answer.rights && base.schema === answer.schema && base.cut === answer.cut;
 
 interface Part {
   need: WbNeed;
   /** Answers on the screen that wait for it. */
   holders: number;
+  started?: number;
   state: "asked" | "failed" | "absent";
   error: Error | null;
   attempts: number;
@@ -120,6 +130,12 @@ export class RowLoader {
     const held = needs.map((need) => {
       const text = wbNeedText(need);
       let part = this.parts.get(text);
+      // A remount can share an active request, but must be able to leave a stalled one behind.
+      if (part?.state === "asked" && part.holders === 0 && part.started !== undefined
+          && wbPeriodRead(need) && performance.now() - part.started >= SHARE_MS) {
+        this.forget(part);
+        part = undefined;
+      }
       if (part === undefined) {
         part = { need, holders: 0, state: "asked", error: null, attempts: 0 };
         this.parts.set(text, part);
@@ -210,7 +226,7 @@ export class RowLoader {
           }
           // The screen can discover its questions only after the new rows have been rendered.
           // Yield a task to its effects before asking for another megabyte.
-          if (answer.more && !this.interactive.size && !this.periods.size) {
+          if (answer.more && !this.interactive.size) {
             await new Promise<void>((resume) => setTimeout(resume, 0));
             if (this.walk !== walk || store.era !== era) return false;
           }
@@ -236,18 +252,13 @@ export class RowLoader {
   /** One budget across quick switches. A longer team read gets time to finish both
    * parts before the background tier asks for much of the same month again. */
   private async yieldToPeriod(walk: number): Promise<void> {
-    const start = performance.now();
+    const began = performance.now();
     while (this.walk === walk && this.periods.size) {
-      const budget = Math.max(...Array.from(this.periods.values(), (read) => read.budget));
-      const left = start + budget - performance.now();
-      if (left <= 0) {
-        this.periods.clear();
-        return;
-      }
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<void>((resume) => { timeout = setTimeout(resume, left); });
-      await Promise.race([Promise.allSettled(this.periods.keys()), deadline]);
-      clearTimeout(timeout);
+      const now = performance.now();
+      const until = (read: PeriodRead) => Math.min(read.start, began) + read.budget;
+      const active = [...this.periods].filter(([, read]) => until(read) > now);
+      if (!active.length) return;
+      await waitUntil(active.map(([run]) => run), Math.max(...active.map(([, read]) => until(read))));
     }
   }
 
@@ -275,7 +286,7 @@ export class RowLoader {
         const base = first.base ??= baseOf(answer);
         // Even a continuation runs under today's grants. Never finish a replacement with a different viewer's rows.
         const lost = this.dropIfLost(answer, era);
-        if (!sameScope(base, answer) || base.cut !== answer.cut) throw new Outlived();
+        if (!sameScope(base, answer)) throw new Outlived();
         rows.load(answer.sets, joined(answer), answer.list);
         if (lost) {
           store.replace(base, rows);
@@ -299,12 +310,12 @@ export class RowLoader {
       const needs = missing(rows, base.viewer).filter((need) => !asked.has(wbNeedText(need)));
       if (needs.length === 0) break;
       for (const need of needs) asked.set(wbNeedText(need), need);
-      for (const need of walksOf(rows.missingDays(needs))) await take({ need });
+      for (const need of batchesOf(rows.missingDays(needs)).flatMap(wbNeedQueries)) await take({ need });
     }
     if (this.walk !== walk || store.era !== era) throw new Outlived();
     this.clear();
     for (const [text, need] of asked) {
-      if (!isWhole(rows, need)) this.parts.set(text, { need, holders: 0, state: "absent", error: null, attempts: 0 });
+      if (!isWhole(rows, need) && !waitingForDetail(rows, need)) this.parts.set(text, { need, holders: 0, state: "absent", error: null, attempts: 0 });
     }
     this.version += 1;
     this.nothing = null;
@@ -329,8 +340,10 @@ export class RowLoader {
   private background(query: RowsQuery): RowsQuery {
     let room = Math.min(1_800, WB_NEEDS_TEXT_MAX - (query.more?.length ?? 0));
     const held: string[] = [];
-    for (const need of this.options.store.source.heldDays()) {
-      if (!wbPeriodRead(need)) continue;
+    // Plan the held ranges against an empty set to fold overlapping and adjacent
+    // periods without changing the coverage used by any on-screen answer.
+    const heldPeriods = this.options.store.source.heldDays().filter(wbPeriodRead);
+    for (const need of new WbRowSet().missingDays(heldPeriods)) {
       const text = wbNeedText(need);
       room -= encodeURIComponent(text).length + "held=&".length;
       if (room < 0 || held.length >= 30) break;
@@ -372,27 +385,40 @@ export class RowLoader {
    * revision. During replacement the stream itself waits for us. Never advance its cursor.
    */
   private async updatesTo(base: RowsBase, answer: WbRowsAnswer, era: number, replacing: boolean): Promise<WireChange[] | undefined> {
-    if (!answer.sets.some(({ kind }) => WB_KIND_LANES[kind] === "work") &&
+    if (!answer.changes && !answer.sets.some(({ kind }) => WB_KIND_LANES[kind] === "work") &&
         !answer.rows.some(({ k }) => WB_KIND_LANES[k] === "work")) return;
-    // A row at an unchanged revision can have different fields under a new wire cut.
-    if (base.cut !== answer.cut) {
-      if (!replacing) this.options.onOther();
-      throw new Outlived();
-    }
     const work = parseWbCursor(answer.readAt ?? answer.cursor)!.work;
     if (work <= parseWbCursor(base.cursor)!.work) return;
     const { store } = this.options;
-    const walk = this.walk;
-    let next: WbRowsAnswer;
+    // Starting a background tier is not a change of memory. A live frame can win
+    // even if the HTTP copy stalls. A replacement has no independent stream yet.
+    const caughtUp = () => !replacing && store.era === era && store.base && sameScope(base, store.base)
+      && parseWbCursor(store.base.cursor)!.work >= work;
+    const reply = this.workChanges(base, work);
+    let unwatch: (() => void) | undefined;
+    let next: WbRowsAnswer | null;
     try {
-      next = await this.workChanges(base, work);
+      next = replacing ? await reply : await Promise.race([reply, new Promise<null>((done) => {
+        unwatch = store.watch({
+          kinds: () => new Set(), followsCursor: () => true,
+          wake: () => { if (store.era !== era || caughtUp()) done(null); },
+        });
+      })]);
     } catch (error) {
-      // The stream may have delivered the entire update while its HTTP copy was on the way.
-      if (!replacing && walk === this.walk && store.era === era && store.base && parseWbCursor(store.base.cursor)!.work >= work) return;
+      if (caughtUp()) return;
       throw error;
+    } finally {
+      unwatch?.();
     }
-    if (sameScope(base, next) && next.cut === answer.cut && next.changes && parseWbCursor(next.cursor)!.work >= work) {
-      return next.changes.filter(({ k }) => WB_KIND_LANES[k] === "work");
+    if (!next) {
+      // A later refusal still invalidates the old reader's data.
+      void reply.then((late) => this.current(late, era), () => undefined);
+      if (store.era !== era) throw new Outlived();
+      return;
+    }
+    if (sameScope(base, next)) {
+      if (caughtUp()) return;
+      if (next.changes && parseWbCursor(next.cursor)!.work >= work) return next.changes.filter(({ k }) => WB_KIND_LANES[k] === "work");
     }
     // Access changed or the gap is too large to close. Rebuild the memory in one step.
     if (store.era === era) {
@@ -431,6 +457,25 @@ export class RowLoader {
     return true;
   }
 
+  /** A saved copy omits details by key. If the page has any, a newer report or
+   * order may have changed without changing its list card. Catch up both together. */
+  async resume(answer: WbRowsAnswer, era: number, expired: boolean): Promise<WireChange[] | null> {
+    // The deadline applies to the saved rows. A late reply can still revoke the page's grants.
+    if (!this.current(answer, era) || expired || answer.changes == null) return null;
+    const { store } = this.options;
+    const base = store.base!;
+    if (answer.build !== base.build) return null;
+    // A detail already in flight may arrive with an earlier revision, even if
+    // it was prefetched and no component is subscribed to it any more.
+    const hasDetail = (rows: Pick<RowStore, "version">) => rows.version("customDetail") || rows.version("report");
+    if (!hasDetail(store) && ![...this.coming].some(hasDetail)
+        && ![...this.parts.values()].some(({ need, state }) => state === "asked" && (need.kind === "customDetail" || need.kind === "report"))) {
+      return answer.changes;
+    }
+    const extra = await this.updatesTo(base, answer, era, false);
+    return extra ? [...answer.changes, ...extra] : answer.changes;
+  }
+
   /** A side read must still belong to this memory. */
   current(answer: WbRowsAnswer, era: number): boolean {
     const { store, onOther } = this.options;
@@ -463,31 +508,60 @@ export class RowLoader {
     this.flushing = true;
     queueMicrotask(() => {
       this.flushing = false;
-      const parts: Part[] = [];
+      const parts = new Map<string, Part>();
       for (const [text, part] of this.queue) {
         if ([...this.coming].some((coming) => isWhole(coming, part.need))) continue;
         this.queue.delete(text);
         if (isWhole(this.options.store.source, part.need)) this.parts.delete(text);
-        else parts.push(part);
+        else parts.set(text, part);
       }
-      if (!parts.length) return;
-      const requested = parts.map((part) => part.need);
+      if (!parts.size) return;
+      const requested = Array.from(parts.values(), (part) => part.need);
       const gaps = this.options.store.source.missingDays(requested);
-      const separate = gaps.some(longTeamHistory) && gaps.some(periodSale);
-      const deferred = separate && this.periods.size > 0;
-      const first = deferred ? outsidePending(gaps, this.periods.values()) : gaps;
-      const run = this.fetch(parts, requested, walksOf(first, separate), deferred);
-      if (parts.some(({ need }) => need.kind === "pulse")) {
-        this.interactive.add(run);
-        void run.finally(() => this.interactive.delete(run));
-      } else if (parts.some(({ need }) => wbPeriodRead(need) && need.days!.from !== need.days!.to)) {
-        this.periods.set(run, { budget: separate ? 2 * SECOND : SECOND, needs: first.filter(wbPeriodRead) });
-        void run.finally(() => this.periods.delete(run));
+      const separate = gaps.some(longTeamHistory) && (gaps.some(periodSale) || requested.some(({ kind, users }) => kind === "shiftQuality" && users));
+      const earlier = new Set(this.periods.keys());
+      for (const batch of batchesOf(requested, separate)) {
+        this.schedule(batch.map((need) => parts.get(wbNeedText(need))!), batch, separate, earlier);
       }
     });
   }
 
-  private async fetch(parts: readonly Part[], requested: WbNeed[], walks: string[][], deferred: boolean): Promise<void> {
+  private schedule(parts: Part[], requested: WbNeed[], separate: boolean, earlier: ReadonlySet<Promise<void>>): void {
+    let first = this.options.store.source.missingDays(requested);
+    const now = performance.now();
+    for (const part of parts) part.started = now;
+    const pending: Promise<void>[] = [];
+    let until = now + SHARE_MS;
+    // Only wait on reads that actually supplied part of this batch's plan. A person's
+    // week, for example, cannot stand in for the team's comparison.
+    for (const [run, read] of this.periods) {
+      if (read.start + SHARE_MS <= now) continue;
+      // A short trip back must not queue behind an earlier month's read. Batches of this
+      // same turn share even a strict subrange. The deadline bounds both cases.
+      const gaps = first.flatMap((need) => {
+        if (!wbPeriodRead(need)) return [need];
+        const { from, to } = need.days!;
+        const shared = earlier.has(run) ? read.needs.filter(({ days }) =>
+          days && days.from >= from && days.to <= to) : read.needs;
+        return wbDaysOutside(shared, need);
+      });
+      if (gaps.length !== first.length || gaps.some((gap, i) => gap !== first[i])) {
+        pending.push(run);
+        until = Math.min(until, read.start + SHARE_MS);
+      }
+      first = gaps;
+    }
+    const run = this.fetch(parts, requested, first, pending, until);
+    if (requested.some(({ kind }) => kind === "pulse")) {
+      this.interactive.add(run);
+      void run.finally(() => this.interactive.delete(run));
+    } else if (requested.some((need) => wbPeriodRead(need) && need.days!.from !== need.days!.to)) {
+      this.periods.set(run, { needs: first.filter(wbPeriodRead), start: now, budget: separate ? SHARE_MS : SECOND });
+      void run.finally(() => this.periods.delete(run));
+    }
+  }
+
+  private async fetch(parts: Part[], requested: WbNeed[], first: WbNeed[], pending: Promise<void>[], until: number): Promise<void> {
     const { store } = this.options;
     const era = store.era;
     let failure: unknown = null;
@@ -499,30 +573,44 @@ export class RowLoader {
         failure ??= error;
       }
     };
-    await Promise.all(walks.map(read));
-    // A week could still be coming, fail, or finish without some of its days. No promise
-    // constitutes coverage. Recover every remaining gap against the actual store.
-    if (deferred && failure === null && store.era === era && parts.some((part) => this.parts.get(wbNeedText(part.need)) === part)) {
-      await Promise.all(walksOf(store.source.missingDays(requested.filter(wbPeriodRead))).map(read));
+    let asked = parts;
+    await Promise.all(wbNeedQueries(first).map(read));
+    const needed = (part: Part) => part.holders > 0 && this.parts.get(wbNeedText(part.need)) === part && !isWhole(store.source, part.need);
+    if (pending.length && failure === null && store.era === era && parts.some(needed)) {
+      // Let a healthy week finish. A stuck HTTP read must not hold the monthly chart
+      // until the transport's two-minute timeout. Only actual, complete days count.
+      await waitUntil(pending, until);
+      if (store.era === era) {
+        asked = parts.filter(needed);
+        const missing = store.source.missingDays(asked.map((part) => part.need));
+        await Promise.all(wbNeedQueries(missing).map(read));
+      }
     }
     for (const part of parts) {
       const text = wbNeedText(part.need);
       // The memory was replaced meanwhile, and with it every question.
       if (this.parts.get(text) !== part) continue;
+      const superseded = failure === null && waitingForDetail(store.source, part.need);
       // After a screen closes, trimming can evict days of its read. Do not mark those absent for a later visit.
-      if (isWhole(store.source, part.need) || (part.holders === 0 && (failure !== null || part.need.days))) {
+      if (part.holders === 0 || isWhole(store.source, part.need)) {
         this.parts.delete(text);
-      } else if (failure === null) {
+      } else if (store.era !== era || !asked.includes(part)) {
+        // A screen came back while another screen's gap was being read. Its part was never refused.
+        this.enqueue(text, part);
+      } else if (superseded && part.attempts === 0) {
+        // The stream passed the keyed read. Ask once now, then use the usual backoff if it happens again.
+        part.attempts += 1;
+        this.enqueue(text, part);
+      } else if (failure === null && !superseded) {
         // Asked for and not to be had from the rows: nobody asks again.
         part.state = "absent";
         part.error = null;
       } else if (failure instanceof Outlived) {
-        if (store.era !== era) this.enqueue(text, part);
         // Everything is being read anew (`onOther`), and brings this too: until then the same answer would come again.
-        else part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[0]);
+        part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[0]);
       } else {
         part.state = "failed";
-        part.error = errorOf(failure);
+        part.error = errorOf(failure ?? "Смена обновилась, загружаем детали ещё раз");
         part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[Math.min(part.attempts, AGAIN_MS.length - 1)]);
         part.attempts += 1;
       }
@@ -542,6 +630,10 @@ export class RowLoader {
 }
 
 const errorOf = (failure: unknown) => (failure instanceof Error ? failure : new Error(String(failure)));
+
+function waitingForDetail(rows: Pick<WbRowSet, "read">, { kind, keys }: WbNeed): boolean {
+  return kind === "shiftQuality" && !!keys && !!rows.read(kind, { keys }, "resident")?.some(isWbShiftSummary);
+}
 
 function isWhole(rows: Pick<WbRowSet, "read">, { kind, ...where }: WbNeed): boolean {
   return rows.read(kind, where) !== null;

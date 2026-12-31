@@ -53,8 +53,8 @@ async function held(who: string, headers: Record<string, string> = {}) {
   const response = await get(who, `${ROWS}?tier=1`, headers);
   expect(response.statusCode, response.body).toBe(200);
   const answer = response.json<WbRowsAnswer>();
-  const { cursor, epoch, rights, schema, build } = answer;
-  return { answer, from: { cursor, epoch, rights, schema, build } };
+  const { cursor, epoch, rights, schema, build, cut } = answer;
+  return { answer, from: { cursor, epoch, rights, schema, build, cut } };
 }
 
 type From = Awaited<ReturnType<typeof held>>["from"];
@@ -265,6 +265,7 @@ describe("Workboard's rows on the wire", () => {
     expect(await said({ epoch: "another" })).toEqual([{ t: "resync", why: "epoch" }]);
     // Of a database that was put back to an earlier moment.
     expect(await said({ cursor: "c:999999.w:999999" })).toEqual([{ t: "resync", why: "epoch" }]);
+    expect(await said({ cut: "another" })).toEqual([{ t: "resync", why: "kinds" }]);
     expect(await said({ rights: "another" })).toEqual([{ t: "resync", why: "rights" }]);
     expect(await said({ schema: 999 })).toMatchObject([{ t: "upgrade", compatible: false }]);
     expect((await asked("boss", { ...from, schema: 999, rights: "another" })).map((event) => event.t)).toEqual(["revoke", "hello", "upgrade"]);

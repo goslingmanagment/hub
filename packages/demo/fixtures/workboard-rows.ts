@@ -1,6 +1,6 @@
 import type { KernelOperationResponse, WorkboardSnapshot } from "@agency_hub_core/contracts";
 import {
-  packViewer, parseWbNeed, unpackViewer, WB_KIND_LANES, wbBuild, WbRowSet, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState,
+  journalOfShift, packViewer, parseWbNeed, salesCardLogins, unpackViewer, WB_KIND_LANES, wbBuild, WbRowSet, wbNeedText, type WbBuilder, type WbCursor, type WbEvent, type WbHealth, type WbKindName, type WbNeed, type WbRowsState, type WbShiftQualityDoc,
   type WireChange, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -182,29 +182,36 @@ function healthOf({ rows, now }: DemoRequest): WbHealth {
 }
 
 /** The rows as this reader has them at this moment, for any number of cuts: a cut costs a hundredth of making them. */
-function rowsAt(request: DemoRequest): (needs: readonly WbNeed[]) => WbRowsState {
+function rowsAt(request: DemoRequest): (needs: readonly WbNeed[], journal: boolean, path: string) => WbRowsState {
   const have = new WbRowSet();
   have.load((Object.keys(KINDS) as WbKindName[]).map((kind) => ({ kind })), rowsOf(request));
-  return (needs) => {
+  const viewer = viewerOf(request);
+  const reader = unpackViewer(viewer);
+  return (needs, journal, path) => {
     const found = needs.map((need) => ({ need, rows: have.read(need.kind, need) }));
     const rows = new Map(found.flatMap((part) => part.rows ?? []).map((row) => [nameOf(row), row]));
+    const details = new Set(needs.flatMap((need) => need.kind === "shiftQuality" ? need.keys ?? [] : []));
+    const all = [...rows.values()];
+    const selected = salesCardLogins(path, all);
+    const visible = all.map((row): WireRow =>
+      journal && row.k === "shiftQuality" && row.u !== undefined && !reader.ownLogins.has(row.u) && !selected.has(row.u) && !details.has(row.i)
+        ? { ...row, x: journalOfShift(row.x as WbShiftQualityDoc, row.u, reader) } : row);
     return {
-      schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer: viewerOf(request), rights: request.role,
-      rows: [...rows.values()], sets: found.filter((part) => part.rows !== null).map(({ need }) => need),
+      schema: 1, build: "demo", cut: "demo", epoch: EPOCH, cursor: cursorNow(), now: request.now.toISOString(), viewer, rights: request.role,
+      rows: visible, sets: found.filter((part) => part.rows !== null).map(({ need }) => need),
       absent: found.filter((part) => part.rows === null).map(({ need }) => need), health: healthOf(request),
     };
   };
 }
-const stateOf = (request: DemoRequest, needs: readonly WbNeed[]): WbRowsState => rowsAt(request)(needs);
 
 const EVERYTHING = (Object.keys(WB_KIND_LANES) as WbKindName[]).map((kind): WbNeed => ({ kind }));
 
 /** What the page comes with. */
-export function workboardSnapshot(request: DemoRequest): WorkboardSnapshot {
+export function workboardSnapshot(request: DemoRequest, path = ""): WorkboardSnapshot {
   const nav = answerOf(workboardLiveHandlers, "workboardNav", request)!;
   const kinds = request.rows === "part" ? FRAME : Object.keys(KINDS) as WbKindName[];
   const home = request.role !== "owner" ? { home: answerOf(todayHandlers, "accountHomePreferences", request)! } : {};
-  return { v: 1, me: meOf(request), nav, ...home, ...stateOf(request, kinds.map((kind) => ({ kind }))) };
+  return { v: 1, me: meOf(request), nav, ...home, ...rowsAt(request)(kinds.map((kind) => ({ kind })), true, path) };
 }
 
 /** Hub's word that it is here, every few seconds (the plugin's timer). */
@@ -216,8 +223,8 @@ export function workboardBeat(request: DemoRequest): WbEvent {
 /** The answers of `workboardRows` to one reader at one moment, however many it asks for: its rows are made once. */
 export function workboardRowsAt(request: DemoRequest) {
   let made: ReturnType<typeof rowsAt> | undefined;
-  const cut = (needs: readonly WbNeed[]) => (made ??= rowsAt(request))(needs);
-  return (query: DemoRequest["query"]): KernelOperationResponse<"workboardRows"> | DemoReply => {
+  return (query: DemoRequest["query"], path = ""): KernelOperationResponse<"workboardRows"> | DemoReply => {
+    const cut = (needs: readonly WbNeed[]) => (made ??= rowsAt(request))(needs, query.journal === "1", path);
     // These rows follow the clock and the cookies without another revision: none kept from a visit before is to be gone on from.
     if (query.since !== undefined) return { ...cut([]), more: null, changes: null };
     const asked = [query.need ?? []].flat().map((text) => parseWbNeed(text));

@@ -31,7 +31,8 @@
  * за смену») — never `week.*` or `composed.reply / messages`.
  */
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { askAhead } from "@/shared/rows/ahead";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { teamPeopleSummaryBuilder, teamPersonSalesBuilder, teamPersonShiftsBuilder, type PaceCounts, type PersonShifts } from "@agency_hub_core/shared";
 import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
@@ -430,6 +431,12 @@ function shiftOf(shift: CardShift): PersonShift {
 export function usePersonCard(userId: number, period: ResolvedPeriod, page: string | null, login?: KnownLogin): PersonCard {
   const { isOwner } = useMe();
   const read = usePersonShifts(userId, period, page);
+  // While the work card is open, fetch only this person's shifts needed to count unique fans in Sales.
+  const { from, to } = periodWindow(period) ?? {};
+  const ready = !!read.data;
+  useEffect(() => {
+    if (ready && from && to) askAhead(teamPersonSalesBuilder, { userId, from, to, alone: true });
+  }, [ready, userId, from, to]);
   const spend = useAiSpend(period, isOwner && login === undefined);
   const { data } = read;
   const missing = read.isError && hubErrorStatus(read.error) === 404;

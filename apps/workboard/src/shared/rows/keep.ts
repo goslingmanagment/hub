@@ -19,7 +19,8 @@ const OF = "x-rows-of";
 const KEPT_MAX_MS = 7 * 86_400_000;
 
 // Older tabs could evict days before a continuation certified them. Never restore such a copy.
-const COPY_VERSION = 2;
+// A previous build would read a journal summary as a full set of pages.
+const COPY_VERSION = 3;
 /** The reader, their rights, the revisions, and everything a row's shape and words depend on but its own revision. */
 const keyOf = ({ epoch, schema, cut, rights, viewer }: RowsBase) => JSON.stringify([COPY_VERSION, viewer.userId, rights, epoch, schema, cut, WB_ASKED_KINDS]);
 
@@ -45,7 +46,7 @@ export class RowsKeeper {
     /** Calls back once nobody needs the machine; at once when the tab may not live that long. */
     private readonly idle: (then: () => void) => void,
     /** Opening storage can overlap startup. Decoding thousands of rows waits for the screen. */
-    private readonly painted?: Promise<void>,
+    readonly painted?: Promise<void>,
   ) {}
 
   /** The place of these rows, and the copy in it; another reader's is erased. */

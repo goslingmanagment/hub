@@ -14,6 +14,8 @@ const alone: typeof numbers = { ...numbers, build: (rows, query, viewer, now) =>
 export function useOwnNumbers(query: WbAccountShiftNumbersQuery | null, withTeam = true): Answered<AccountShiftNumbersResponse> {
   // The previous period contributes only personal deltas. Its team average is never shown.
   const read = useAnswer(withTeam ? numbers : alone, query);
-  const own = useBuilt(alone, withTeam && read.isPending ? query : null);
-  return own.state === "here" ? { ...read, data: own.value, error: null, isPending: false, isError: false } : read;
+  const own = useBuilt(alone, withTeam && read.data === undefined ? query : null);
+  if (own.state !== "here") return read;
+  // Preserve the comparison's error and retry, alongside the complete personal figures.
+  return read.isError ? { ...read, data: own.value } : { ...read, data: own.value, isPending: false };
 }

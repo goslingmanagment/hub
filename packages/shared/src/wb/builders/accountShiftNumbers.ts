@@ -3,7 +3,7 @@ import { lastDaysOf, ownShiftsWindow, ownWindowHoldsDay, ownWorkDay } from "../o
 import {
   averageShiftQuality, numbersOf, shiftQualityOf, type PeriodQuality, type ShiftQuality, type ShownShiftNumbers,
 } from "../shift-numbers.ts";
-import { shiftsWithNumbers, teamAverageOf, type NumberedShift } from "../shift-quality.ts";
+import { shiftsWithNumbers, teamComparison, type NumberedShift } from "../shift-quality.ts";
 import { middleOfWork, type ComputedWork } from "../work.ts";
 
 export interface WbAccountShiftNumbersQuery {
@@ -74,14 +74,12 @@ export const accountShiftNumbersBuilder: WbBuilder<WbAccountShiftNumbersQuery, W
     // A report day's night begins before its midnight and ends after the next.
     const near = { from: start - DAY_MS, to: Math.min(end + DAY_MS, now.getTime()), now: now.getTime() };
     const own = shiftsWithNumbers(rows, { ...near, pages: null, users: [...viewer.ownLogins] }).filter(holds);
-    const team = viewer.teamPages.size === 0 ? [] : shiftsWithNumbers(rows, { ...near, pages: viewer.teamPages })
-      .filter((one) => viewer.teamLogins.has(one.userId) && !one.work.ongoing && holds(one));
     return {
       ...ownNumbersOf(own, query.groupBy === "day" ? ownWorkDay : null),
       from: from.toISOString(),
       to: to.toISOString(),
       personId: viewer.personId,
-      team: teamAverageOf(team, (one) => one.personId),
+      team: viewer.teamPages.size === 0 ? null : teamComparison(rows, { ...near, pages: viewer.teamPages }, viewer, holds),
       serverNow: now.toISOString(),
     };
   },
