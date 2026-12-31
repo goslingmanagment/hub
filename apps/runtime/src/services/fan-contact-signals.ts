@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { PULSE_TALK_DAYS, type ContactFragment, type ContactRecord, type DialogueBranch, type PulseChat, type PulseFacts, type PulseTask } from "@agency_hub_core/db";
 import type { ContactBranch, ContactEntry, ContactReading, ContactSignal, ContactWork, WbViewer } from "@agency_hub_core/shared";
 import { branchAttention, readContext } from "./fan-contact-context.ts";
-import { conversationSignals, excerpt, isQuestion, iso, toLine } from "./fan-contact-conversation.ts";
+import { conversationSignals, excerpt, isQuestion, iso, nextExchangeExpiry, toLine } from "./fan-contact-conversation.ts";
 import { readDates } from "./fan-contact-dates.ts";
 import { readTopics } from "./fan-contact-topics.ts";
 import { DAY, ms } from "./fan-pulse-metrics.ts";
@@ -41,7 +41,7 @@ function fingerprint(facts: unknown) {
 
 /** Facts of the personal conversation. No money, order in a sales queue or name participates in this reading.
  * Retain only the union of excerpts the indicators actually use. */
-export function contactSignals(input: ContactInput, now: number): ContactSignal {
+export function contactSignals(input: ContactInput, now: number): { signal: ContactSignal; checkBy: number } {
   const all = input.fragments.filter((one) => one[1] <= now).map(toLine);
   const lookback = (input.lookback ?? []).filter((one) => one[1] < now - PULSE_TALK_DAYS * DAY && one[1] >= now - 365 * DAY).map(toLine);
   const lines = all.filter((l) => l.side === "fan" || l.side === "us");
@@ -64,7 +64,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   }
   readContext(c, lookback, result);
   readDates(c, lookback, input, result);
-  readTopics(c, result);
+  const topicChange = readTopics(c, result);
   evidence(result, keep);
   result.lines = [...lookback, ...all].filter((l) => keep.has(l.ref)).map(excerpt);
   // A new broadcast must not undo the reader's bookmark. An actual change in
@@ -73,7 +73,7 @@ export function contactSignals(input: ContactInput, now: number): ContactSignal 
   result.signature = fingerprint([
     shown.filter((l) => l.side !== "mass" && l.side !== "auto"), facts,
   ]);
-  return result;
+  return { signal: result, checkBy: Math.min(topicChange, nextExchangeExpiry(c)) };
 }
 
 export type ContactPeer = ContactBranch & { page: number };

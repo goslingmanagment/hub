@@ -12,7 +12,7 @@ const now = Date.parse(asOf);
 const line = (ref: string, hours: number, side: ContactFragment[2], text: string, media = 0, reply: string | null = null): ContactFragment =>
   [ref, now - hours * 3_600_000, side, side === "us" ? "team" : null, text, media, reply];
 const read = (fragments: ContactFragment[], more: Partial<ContactInput> = {}, work: ContactWork = {}): ContactReading => ({
-  ...contactSignals({ fragments, events: [], complete: true, task: { lastTask: null }, custom: false, ...more }, now), work,
+  ...contactSignals({ fragments, events: [], complete: true, task: { lastTask: null }, custom: false, ...more }, now).signal, work,
 });
 const board = { asOf, page: { pageLabel: "test" } } as PulseBoard;
 const row = (member = 1, priority = 1) => ({

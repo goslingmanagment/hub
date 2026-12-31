@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
+  pulseBusyPagesAt, pulseChatAt, pulseContactsAt, pulseOperationAt, type ContactFragment, type PulseChat, type PulseFacts, type PulseMember, type PulseSentEvent,
 } from "@agency_hub_core/db";
 import { millsFromDollars, pulseAccessAt, pulsePriority, pulseQueuesOf, pulseRecentConversation, wbCanonicalJson, type WbPulseDoc, type WbViewer } from "@agency_hub_core/shared";
 
@@ -166,6 +166,64 @@ describe("a fan's row", () => {
     expect(before.doc.fan).toMatchObject({ shift: false, nextCheck: new Date(due).toISOString() });
     expect(before.dueAt).toEqual(new Date(due));
     expect(get(due).doc.fan).toMatchObject({ shift: false, lane: "check", reconnect: false, contact: { stage: "backlog" } });
+  });
+
+  const withEvidence = (older: ContactFragment[]): NonNullable<FanReading["evidence"]> => ({
+    older, lookback: [], entries: [], extended: undefined, branches: [],
+  });
+
+  it("wakes when a related topic drops below the score threshold on the exact day", () => {
+    const due = NOW + 2 * MINUTE;
+    const evidence = withEvidence([
+      ["meal", due - 56 * DAY, "fan", null, "I cook pasta", 0, null],
+      ["exam", NOW - DAY, "fan", null, "I have an exam", 0, null],
+    ]);
+    const one = reading([fan(NOW - DAY)], {}, { evidence });
+    const read = (t: number) => fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(t));
+    const before = read(due - 1);
+    expect(before.doc.reading?.signal.related?.[0]?.ref).toBe("meal");
+    expect(read(due).doc.reading?.signal.related).toBeUndefined();
+    expect(before.dueAt).toEqual(new Date(due));
+  });
+
+  it("revisits a topic when its evidence expires despite no change to the exchange count", () => {
+    const boundary = NOW + 5 * MINUTE;
+    const evidence = withEvidence([["exam", boundary - 16 * DAY, "fan", null, "I have an exam", 0, null]]);
+    const one = reading([fan(NOW - 2 * DAY)], {}, { evidence });
+    const read = (t: number) => fanRowOf(1, one, { hands: HANDS, live: new Set() }, new Date(t));
+    const atEdge = read(boundary);
+    const after = read(boundary + 1);
+    expect(atEdge.doc.reading?.signal.topic?.ref).toBe("exam");
+    expect(after.doc.reading?.signal.topic).toBeUndefined();
+    expect(atEdge.doc.reading?.signal.exchanges).toEqual(after.doc.reading?.signal.exchanges);
+    expect(read(NOW).dueAt).toEqual(new Date(boundary + 1));
+  });
+
+  it("expires the exchange count when an old line leaves the window without a new message", () => {
+    const around = { hands: HANDS, live: new Set<string>() };
+    const boundary = NOW + 4 * MINUTE;
+    const evidence = withEvidence([
+      ["expired", NOW - 91 * DAY, "fan", null, "Old line", 0, null],
+      ["first", boundary - 90 * DAY, "fan", null, "First line", 0, null],
+      ["second", boundary + HOUR - 90 * DAY, "fan", null, "Another line", 0, null],
+    ]);
+    const one = reading([fan(NOW - 2 * DAY)], {}, { evidence });
+    const read = (t: number) => fanRowOf(1, one, around, new Date(t));
+    const atEdge = read(boundary);
+    const after = read(boundary + 1);
+    expect(atEdge.doc.reading?.signal.exchanges?.fanTexts).toBe(2);
+    expect(after.doc.reading?.signal.exchanges?.fanTexts).toBe(1);
+    expect(after.doc.reading!.signal.signature).not.toBe(atEdge.doc.reading!.signal.signature);
+    expect(read(NOW).dueAt).toEqual(new Date(boundary + 1));
+    expect(atEdge.dueAt).toEqual(new Date(boundary + 1));
+    expect(after.dueAt).toEqual(new Date(boundary + HOUR + 1));
+
+    const leaseUntil = NOW + MINUTE;
+    const leased = reading([...talked(at("08T12:00:00")), team(at("08T13:00:00"))], {
+      queue: { name: "Goal", leaseUntil, lease: { login: ANNA, by: "Anna" }, assignee: { login: BOB, by: "Bob" } },
+    }, { evidence });
+    expect(fanRowOf(1, leased, around, new Date(NOW)).dueAt).toEqual(new Date(leaseUntil));
+    expect(fanRowOf(1, leased, around, new Date(leaseUntil)).dueAt).toEqual(new Date(boundary + 1));
   });
 
   it("reads beyond a busy chat's short tail before declaring a gap or omitting its contacts", async () => {
