@@ -97,7 +97,7 @@ export const INCIDENT_KIND_WORDS = {
   stream_failed_threshold: "Сбор падает 3 раза подряд",
   ofapi_auth: "OnlyFans API: доступ отклонён",
   ofapi_binding_conflict: "OnlyFans API: конфликт привязки",
-  ofapi_low_credit: "Мало кредитов OnlyFans API",
+  ofapi_low_credit: "Оплата и кредиты OnlyFans API",
   ofapi_webhook_silence: "События OnlyFans API замолчали",
   ofapi_burn_rate: "Кредиты сгорают необычно быстро",
   db_disk_usage: "База: мало места",

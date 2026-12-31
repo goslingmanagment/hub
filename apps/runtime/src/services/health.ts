@@ -13,6 +13,7 @@ import type { AppContext } from "../bootstrap.ts";
 import { listCompatibleClientSdks } from "./compatible-client-sdks.ts";
 import { listConnectionStatuses } from "./connections.ts";
 import { loadEffectiveConfig } from "./effective-config.ts";
+import { OFAPI_SUBSCRIPTION_PAST_DUE, OFAPI_SUBSCRIPTION_SUMMARY } from "./ofapi-lifecycle-contract.ts";
 import { PUBLIC_RUNTIME_CAPABILITIES } from "./public-capabilities.ts";
 import { getSyncStatusSnapshot, type SyncDomainBlockStatus } from "./sync-status.ts";
 import { readSyncPageStatuses } from "../sync/inspect.ts";
@@ -355,6 +356,13 @@ export async function getPublicSyncHealth(
     ).length;
     const issues: string[] = [];
 
+    // The failed request may sit under a webhook or a physical-attempt summary.
+    // Keep the cause visible between retries, without losing the other issues.
+    const subscriptionPastDue = blocks.some((block) =>
+      block.tasks?.some((task) => task.state !== "paused" && task.error?.code === OFAPI_SUBSCRIPTION_PAST_DUE)
+    );
+    if (subscriptionPastDue) issues.push(OFAPI_SUBSCRIPTION_PAST_DUE);
+
     if (connectionBlock?.statusReason?.code === "ofapi_auth") {
       issues.push("connection:ofapi_auth");
     }
@@ -404,7 +412,7 @@ export async function getPublicSyncHealth(
       failedStreams,
       stalledStreams,
       pendingStreams,
-      lastErrorSummary: firstFailedTaskSummary(hiddenFailedTaskEntries) ??
+      lastErrorSummary: subscriptionPastDue ? OFAPI_SUBSCRIPTION_SUMMARY : firstFailedTaskSummary(hiddenFailedTaskEntries) ??
         firstErrorSummary(blocks) ??
         (hasOfapiConnection ? null : connection?.lastSyncError ?? null),
       issues,

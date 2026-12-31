@@ -1,6 +1,7 @@
 import { redactSensitiveText, sanitizeError } from "@agency_hub_core/shared";
 
-import { OfapiApiError } from "../ofapi.ts";
+import { OfapiApiError, ofapiSubscriptionPastDue } from "../ofapi.ts";
+import { OFAPI_SUBSCRIPTION_PAST_DUE, OFAPI_SUBSCRIPTION_SUMMARY } from "../ofapi-lifecycle-contract.ts";
 
 const MAX_SYNC_ERROR_SUMMARY_CHARS = 1024;
 // DP 7: the provider's own words about a rejection are a fact
@@ -92,13 +93,15 @@ export function buildNormalizedSyncError(
     fallbackMessage: ({ name }) => `${name} while ${action}`,
   });
 
+  const pastDue = source instanceof OfapiApiError && ofapiSubscriptionPastDue(source);
+  const summary = pastDue ? OFAPI_SUBSCRIPTION_SUMMARY : sanitized.message;
   return {
-    summary: sanitized.message,
+    summary,
     error: {
       type: sanitized.name,
-      summary: sanitized.message,
+      summary,
       endpoint,
-      code: sanitized.code,
+      code: pastDue ? OFAPI_SUBSCRIPTION_PAST_DUE : sanitized.code,
       truncated: sanitized.truncated,
       originalMessageLength: sanitized.originalMessageLength,
       responseSnippet: resolveResponseSnippet(source),

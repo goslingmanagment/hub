@@ -166,6 +166,8 @@ const LINES: Readonly<Record<string, string>> = {
   "🚨 Stream sync failed": "🚨 Сбор потока не удался",
   "🚨 OFAPI account auth needs attention": "🚨 OnlyFans API: вход аккаунта требует внимания",
   "🚨 OFAPI credit balance low": "🚨 OnlyFans API: мало кредитов",
+  "🚨 OnlyFans API subscription past due — check open invoices in Billing":
+    "🚨 Просрочена оплата подписки OnlyFans API. Проверьте счета в разделе Billing",
   "🚨 OFAPI account claimed by two pages": "🚨 OnlyFans API: аккаунт привязан к двум страницам",
   "🚨 Wall posts stopped on a page: the platform refused it; posts wait until the owner turns it on":
     "🚨 Посты на стене страницы остановлены: площадка отказала. Посты ждут, пока владелец не включит публикацию",
@@ -200,6 +202,7 @@ const LINES: Readonly<Record<string, string>> = {
   "Proxy assigned; Fansly egress restored": "Прокси назначен, выход к Fansly восстановлен",
   "OFAPI account auth recovered": "OnlyFans API: вход аккаунта восстановлен",
   "OFAPI credit balance recovered": "OnlyFans API: кредитов снова достаточно",
+  "OnlyFans API accepted a page request again": "OnlyFans API снова принял запрос данных страницы",
   "OFAPI credit burn rate back to normal": "OnlyFans API: кредиты снова сгорают как обычно",
   "Disk runway back above the critical threshold (7 days); usage latches unaffected":
     "Запас диска снова больше критического порога (7 дней); оповещения о заполнении не затронуты",

@@ -1,5 +1,10 @@
 import { asRecord } from "./ofapi-payloads.ts";
 
+/** An overdue subscription can block all page reads while the credit balance is healthy. */
+export const OFAPI_SUBSCRIPTION_PAST_DUE = "ofapi_subscription_past_due";
+export const OFAPI_SUBSCRIPTION_SUMMARY =
+  "OnlyFans API returned 402. The subscription payment is past due. Check the open invoices in Billing.";
+
 export const OFAPI_ACCOUNT_HEALTH_EVENT_TYPES = [
   "accounts.connected", "accounts.reconnected", "accounts.disconnected",
   "accounts.session_expired", "accounts.authentication_failed",

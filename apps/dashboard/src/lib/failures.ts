@@ -278,6 +278,13 @@ export function failureWords(item: Pick<NotificationsIncidentItem, "kind" | "inc
     case "ofapi_binding_conflict":
       return says("Аккаунт OnlyFans API привязан не так, как ждёт Hub.", "Посмотрите OnlyFans API.", page === null ? OFAPI : pageCollection(page));
     case "ofapi_low_credit":
+      if (tail === "ofapi_subscription_past_due") {
+        return {
+          ...says("Провайдер отклоняет запросы данных страниц. Баланс кредитов не показывает состояние подписки.",
+            "Проверьте неоплаченные счета в разделе Billing сервиса OnlyFans API.", OFAPI),
+          title: "Просрочена оплата подписки OnlyFans API",
+        };
+      }
       return says("Кредитов OnlyFans API осталось мало.", "Посмотрите OnlyFans API.", OFAPI);
     case "ofapi_webhook_silence":
       return says("События OnlyFans API давно не приходят.", "Посмотрите OnlyFans API.", OFAPI);
