@@ -172,7 +172,7 @@ export class RowLoader {
       try {
         let era = store.era;
         if (store.base && this.periods.size) {
-          await this.yieldToPeriod();
+          await this.yieldToPeriod(walk);
           if (this.walk !== walk || store.era !== era) return false;
         }
         for await (const answer of this.portions({ tier: "1" }, { background: true })) {
@@ -193,7 +193,7 @@ export class RowLoader {
             if (this.walk !== walk || store.era !== era) return false;
           }
           if (answer.more && this.periods.size) {
-            await this.yieldToPeriod();
+            await this.yieldToPeriod(walk);
             if (this.walk !== walk || store.era !== era) return false;
           }
           while (answer.more && this.interactive.size) {
@@ -211,17 +211,20 @@ export class RowLoader {
     }
   }
 
-  /** Let the foreground read finish and then skip the intervals it brought. A stalled request
-   * must not keep the tab from warming up: after a second the tier may overlap it. */
-  private async yieldToPeriod(): Promise<void> {
-    const given = [...this.periods];
+  /** A switch to a month can start while we wait for the week. Both share one second
+   * before the background walk may overlap a slow foreground read. */
+  private async yieldToPeriod(walk: number): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      Promise.allSettled(given),
-      new Promise<void>((resume) => { timeout = setTimeout(resume, SECOND); }),
-    ]);
+    const deadline = new Promise<"timeout">((resume) => { timeout = setTimeout(() => resume("timeout"), SECOND); });
+    while (this.walk === walk && this.periods.size) {
+      const given = [...this.periods];
+      if (await Promise.race([Promise.allSettled(given), deadline]) === "timeout") {
+        // Do not wait for the same stalled read again on the next portion.
+        for (const period of given) this.periods.delete(period);
+        break;
+      }
+    }
     clearTimeout(timeout);
-    for (const period of given) this.periods.delete(period);
   }
 
   private setNothing(nothing: NonNullable<RowLoader["nothing"]>): void {

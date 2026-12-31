@@ -251,6 +251,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     asked for the period with nothing beside it: thirty days open at once and are compared with nothing until the days before
     them are the rule's too. What no row knows (a review, a conversation, the lists
     of «Фаны», «Обучение», settings) is an ordinary query; which change asks for it again is one table, `shared/rows/signals.ts`.
+    The tab opens its saved copy during startup, decodes it after the first paint and checks changes with Hub.
+    The background walk starts later. Before another portion it gives the foreground periods one second in
+    total, including a month opened while the week is loading, then skips the days the tab has received.
     For overlapping periods the tab asks for missing days, protecting the whole requested period from eviction
     through its last portion even if the screen closes. A continuation reports its actual snapshot in `readAt`
     when it differs from the walk's first cursor. If a read outruns the stream, the tab joins intervening work
