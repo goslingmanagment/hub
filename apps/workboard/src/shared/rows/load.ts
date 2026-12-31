@@ -1,6 +1,7 @@
 import {
   parseWbCursor, WB_KIND_LANES, WbRowSet, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
 } from "@agency_hub_core/shared";
+import { daysInRange } from "@agency_hub_core/look/moscow";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
 
 /**
@@ -33,15 +34,36 @@ const joined = ({ rows, updates }: Portion) => updates?.length ? [...rows, ...up
 
 /** So many walks through the lists of «Пульс» side by side: a screen of several pages waits for them all. */
 const LISTS_AT_ONCE = 3;
+const periodSale = (need: WbNeed) => need.kind === "sale" && wbPeriodRead(need);
+/** A team history longer than two weeks can outweigh the whole sales chart. */
+const longTeamHistory = ({ kind, days, users, keys }: WbNeed) =>
+  kind === "shiftQuality" && !users && !keys && !!days && daysInRange(days.from, days.to) > 14;
+
+type PeriodRead = { budget: number; needs: WbNeed[] };
+
+/** Reuse the usual page, user and day checks for scheduling only. This set never enters the store. */
+function outsidePending(gaps: WbNeed[], pending: Iterable<PeriodRead>): WbNeed[] {
+  const planned = new WbRowSet();
+  for (const { needs } of pending) planned.load(needs, []);
+  return planned.missingDays(gaps);
+}
+
 /** The requests for these parts. The lists are megabytes: nothing else waits behind one. */
-function walksOf(needs: readonly WbNeed[]): string[][] {
+function walksOf(needs: readonly WbNeed[], separateTeam = false): string[][] {
   const lists = needs.filter(wbPulsePageRead);
   // An empty week may need a card outside the period. Do not make the figures wait behind
   // that unbounded report read, or collapse the entire period back to small portions.
   const rest = needs.filter((need) => !wbPulsePageRead(need));
-  const batches = rest.some((need) => need.kind === "sale" && wbPeriodRead(need))
-    ? [rest.filter(wbPeriodRead), rest.filter((need) => !wbPeriodRead(need))]
-    : [rest];
+  const batches: WbNeed[][] = [];
+  if (separateTeam || rest.some(periodSale)) {
+    const period = rest.filter(wbPeriodRead);
+    // Keep an entire team's quality rows off the critical path to the sales chart.
+    // Personal numbers and serial renewals can stay in a single request.
+    if (separateTeam) {
+      batches.push(period.filter(({ kind }) => kind !== "shiftQuality"), period.filter(({ kind }) => kind === "shiftQuality"));
+    } else batches.push(period);
+    batches.push(rest.filter((need) => !wbPeriodRead(need)));
+  } else batches.push(rest);
   if (!lists.length) return batches.flatMap(wbNeedQueries);
   const lanes = Array.from({ length: LISTS_AT_ONCE }, (_, lane) => lists.filter((_need, i) => i % LISTS_AT_ONCE === lane));
   return [...batches, ...lanes].flatMap(wbNeedQueries);
@@ -77,7 +99,7 @@ export class RowLoader {
   private flushing = false;
   /** A background tier may yield its next portion to the parts the open desk is waiting for. */
   private readonly interactive = new Set<Promise<void>>();
-  private readonly periods = new Set<Promise<void>>();
+  private readonly periods = new Map<Promise<void>, PeriodRead>();
   private readonly catchingUp = new WeakMap<RowsBase, { work: number; reply: Promise<WbRowsAnswer> }>();
   /** The parts that are on their way without having been asked for: whoever lacks one of them waits for it. */
   private readonly coming = new Set<WbRowSet>();
@@ -211,20 +233,22 @@ export class RowLoader {
     }
   }
 
-  /** A switch to a month can start while we wait for the week. Both share one second
-   * before the background walk may overlap a slow foreground read. */
+  /** One budget across quick switches. A longer team read gets time to finish both
+   * parts before the background tier asks for much of the same month again. */
   private async yieldToPeriod(walk: number): Promise<void> {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<"timeout">((resume) => { timeout = setTimeout(() => resume("timeout"), SECOND); });
+    const start = performance.now();
     while (this.walk === walk && this.periods.size) {
-      const given = [...this.periods];
-      if (await Promise.race([Promise.allSettled(given), deadline]) === "timeout") {
-        // Do not wait for the same stalled read again on the next portion.
-        for (const period of given) this.periods.delete(period);
-        break;
+      const budget = Math.max(...Array.from(this.periods.values(), (read) => read.budget));
+      const left = start + budget - performance.now();
+      if (left <= 0) {
+        this.periods.clear();
+        return;
       }
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<void>((resume) => { timeout = setTimeout(resume, left); });
+      await Promise.race([Promise.allSettled(this.periods.keys()), deadline]);
+      clearTimeout(timeout);
     }
-    clearTimeout(timeout);
   }
 
   private setNothing(nothing: NonNullable<RowLoader["nothing"]>): void {
@@ -447,31 +471,40 @@ export class RowLoader {
         else parts.push(part);
       }
       if (!parts.length) return;
-      const run = this.fetch(parts);
+      const requested = parts.map((part) => part.need);
+      const gaps = this.options.store.source.missingDays(requested);
+      const separate = gaps.some(longTeamHistory) && gaps.some(periodSale);
+      const deferred = separate && this.periods.size > 0;
+      const first = deferred ? outsidePending(gaps, this.periods.values()) : gaps;
+      const run = this.fetch(parts, requested, walksOf(first, separate), deferred);
       if (parts.some(({ need }) => need.kind === "pulse")) {
         this.interactive.add(run);
         void run.finally(() => this.interactive.delete(run));
       } else if (parts.some(({ need }) => wbPeriodRead(need) && need.days!.from !== need.days!.to)) {
-        this.periods.add(run);
+        this.periods.set(run, { budget: separate ? 2 * SECOND : SECOND, needs: first.filter(wbPeriodRead) });
         void run.finally(() => this.periods.delete(run));
       }
     });
   }
 
-  private async fetch(parts: readonly Part[]): Promise<void> {
+  private async fetch(parts: readonly Part[], requested: WbNeed[], walks: string[][], deferred: boolean): Promise<void> {
     const { store } = this.options;
     const era = store.era;
     let failure: unknown = null;
     // The days already here count towards the answer too. Hold them even if the screen closes mid-read.
-    const requested = parts.map((part) => part.need);
-    const gaps = store.source.missingDays(requested);
-    await Promise.all(walksOf(gaps).map(async (need) => {
+    const read = async (need: string[]) => {
       try {
         for await (const answer of this.portions({ need }, { parts: requested })) this.take(answer, era);
       } catch (error) {
         failure ??= error;
       }
-    }));
+    };
+    await Promise.all(walks.map(read));
+    // A week could still be coming, fail, or finish without some of its days. No promise
+    // constitutes coverage. Recover every remaining gap against the actual store.
+    if (deferred && failure === null && store.era === era && parts.some((part) => this.parts.get(wbNeedText(part.need)) === part)) {
+      await Promise.all(walksOf(store.source.missingDays(requested.filter(wbPeriodRead))).map(read));
+    }
     for (const part of parts) {
       const text = wbNeedText(part.need);
       // The memory was replaced meanwhile, and with it every question.
