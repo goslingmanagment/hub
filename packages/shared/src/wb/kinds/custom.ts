@@ -91,6 +91,11 @@ export interface WbCustomDoc extends WbCustomOrder {
 /** The day of every order that has not ended: later than any other, so one window of days takes them all. */
 export const WB_CUSTOM_LIVE_DAY = "9999-12-31";
 
+/** Both the handover and the contact desk read only orders that have not ended. */
+export const liveOrdersOn = (pages: Iterable<number>) => ({
+  pages: [...pages], days: { from: WB_CUSTOM_LIVE_DAY, to: WB_CUSTOM_LIVE_DAY },
+});
+
 export interface WbCustomPayment {
   transactionRef: string;
   kind: string;

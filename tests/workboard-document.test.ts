@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import Fastify, { type FastifyPluginCallback, type FastifyRequest } from "../apps/runtime/node_modules/fastify/fastify.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as Db from "@agency_hub_core/db";
 import type * as AuthModule from "../apps/runtime/src/services/auth.ts";
 
 interface Rows {
@@ -20,6 +21,10 @@ vi.mock("../apps/runtime/src/services/auth.ts", async (original) => ({
     if (reads.principal instanceof Error) throw reads.principal;
     return reads.principal;
   },
+}));
+vi.mock("@agency_hub_core/db", async (original) => ({
+  ...await original<typeof Db>(),
+  readWbAccess: async () => ({ mark: "initial", expired: new Set() }),
 }));
 vi.mock("../apps/runtime/src/workboard/reader.ts", () => ({ wbReaderOf: async () => ({}) }));
 vi.mock("../apps/runtime/src/workboard/snapshot.ts", () => ({ readSnapshotRows: () => reads.rows() }));

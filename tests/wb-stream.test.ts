@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  accountShiftJournalBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, parseWbNeed, teamJournalNumbersBuilder, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  accountShiftJournalBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, ownStatsFromRows, parseWbNeed, teamJournalNumbersBuilder, teamShiftSalesBuilder, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
   type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -31,6 +31,25 @@ const DEL = { k: "page", i: "10", r: 7, del: 1 };
 
 describe("what a changed row is to a reader", () => {
   const all = new Set<WbKindName>(["page"]);
+  it.each([false, true])("sends a former page's share without its fan, journal=%s", (journal) => {
+    const fan = { ref: "42", displayName: "Example", username: "example", alias: null };
+    const sale = row({
+      kind: "sale", audience: { pages: [10], logins: [3] },
+      doc: { fan, at: "2026-12-11T00:00:00Z", home: { kind: "shift", shares: [{ userId: 3, mills: 42, workRef: null }] },
+        reports: [], claims: [], decision: null, reversal: { own: [], others: { fanName: fan.displayName } } },
+    });
+    const read = (one: WbViewer) => changeFor(sale, { viewer: one, only: null, journal }, new Set(["sale"]));
+    expect(read(viewer())).toMatchObject({ x: { fan: { ref: "42" } } });
+    const mine = read(viewer({ pages: new Set(), assignedPages: new Set() })) as WireRow<"sale">;
+    expect(mine.x.home?.shares[0]?.mills).toBe(42);
+    expect(mine.x.fan).toBeNull();
+    if (!journal) {
+      expect(mine.x).toMatchObject({ reversal: { fanName: null } });
+      expect(read(viewer())).toMatchObject({ x: { reversal: { fanName: fan.displayName } } });
+    }
+    expect(read(viewer({ pages: new Set(), assignedPages: new Set(), ownLogins: new Set([5]) }))).toBeNull();
+  });
+
   const told = (changed: WbChangedRow, one: WbViewer, only: readonly WbNeed[] | null = null, kinds = all) => changeFor(changed, { viewer: one, only }, kinds);
 
   it("the row itself for whoever sees it, nothing for anybody else, a deletion for whoever saw it", () => {
@@ -133,6 +152,131 @@ describe("the parts", () => {
     expect(journal).toMatchObject({ ok: true, value: expect.any(Object) });
     // The part needed for the previous month's credits is only the reader's own work.
     expect(rows.read("work", { users: [4], days: { from: "2026-11-04", to: "2026-11-07" } })).toBeNull();
+  });
+
+  it.each(["chatter", "lead", "dual"])("opens both months of a personal journal and its team's fortnight for a %s", (role) => {
+    const now = new Date("2027-02-20T12:00Z");
+    const one = viewer({
+      role: role === "lead" ? "team_lead" : "chatter", ledPages: new Set(role === "dual" ? [10] : []), teamPages: new Set([10]),
+    });
+    const set = new WbRowSet();
+    set.load(tierNeeds(one, new Map(kinds).set("sale", serving("2026-11-02")), now, true), [
+      { k: "ledgerPay", i: "mirrored", r: 1, x: { mirrored: { from: "2026-09-01", to: "2027-02-20" } } },
+      { k: "reportCard", i: "s", u: 2, d: "2027-02-20", r: 1, x: { userIds: [2, 3], enabledSince: null } },
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [2, 3].map((userId) => ({ userId, username: String(userId), personId: 20, displayName: null, firstAt: null })),
+      } },
+    ] as WireRow[]);
+    for (const days of [30, 31]) {
+      expect(wbBuild(accountShiftJournalBuilder, set, { days }, one, now)).toMatchObject({ ok: true, value: expect.any(Object) });
+    }
+    const before = wbBuild({ operation: "own", build: ownStatsFromRows }, set, { days: 30, until: "2027-01-21", alone: true }, one, now);
+    expect(before).toMatchObject({ ok: true, value: expect.any(Object) });
+    for (const period of [{ days: 14, until: "2027-02-19" }, { days: 15 }]) {
+      const team = wbBuild(teamShiftSalesBuilder, set, { ...period, with: "numbers" }, one, now);
+      expect(team).toMatchObject({ ok: true, value: expect.any(Object) });
+    }
+  });
+
+  it.each([null, "3:2026-12-11T01:00:00Z"])("counts a delivered share on the same day over 7, 14 and 30 days, holding work %s", (workRef) => {
+    const now = new Date("2027-01-03T11:00:00Z");
+    const one = viewer();
+    const set = new WbRowSet();
+    const day = "2027-01-02";
+    const sold = "2026-12-11";
+    set.load(tierNeeds(one, new Map(kinds).set("sale", serving("2026-11-02")), now, true), [
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [2, 3].map((userId) => ({ userId, username: String(userId), personId: 20, displayName: null, firstAt: null })),
+      } },
+      { k: "sale", i: "1", d: sold, p: 10, r: 1, x: {
+        at: sold + "T02:00:00Z", pageLabel: "page", platform: "example", kind: "tip", netMills: 12345, fan: null,
+        home: { kind: "shift", shares: [{ userId: 3, counted: day, mills: 12345, workRef }] },
+      } },
+    ] as WireRow[]);
+    for (const days of [7, 14, 30]) {
+      const stats = wbBuild({ operation: "own", build: ownStatsFromRows }, set, { days, alone: true }, one, now);
+      expect(stats).toMatchObject({ ok: true, value: { totals: { salesNetMills: 12345 },
+        daily: expect.arrayContaining([expect.objectContaining({ date: day, salesNetMills: 12345 })]) } });
+    }
+  });
+
+  it("counts a delivered sale in the same week when viewed separately or as the comparison", () => {
+    const now = new Date("2026-12-29T11:00:00Z");
+    const one = viewer();
+    const set = new WbRowSet();
+    const sold = "2026-12-12";
+    const day = "2026-12-14";
+    const start = "2026-12-12T11:00:00Z";
+    const work = (at: string) => {
+      const end = new Date(Date.parse(at) + 4 * 3_600_000).toISOString();
+      return { k: "work", i: "2:" + Date.parse(at), u: 2, d: at.slice(0, 10), r: 1, x: {
+        username: "two", personId: 20, kind: "shift", startedAt: at, endedAt: end, workedMinutes: 240,
+        pauses: [], lastInputAt: end, lastBeatAt: end, silentFrom: null, holdsSales: true,
+        pages: [{ id: 10, label: "page", messages: 12, activeMinutes: 180, salesSince: at }],
+      } };
+    };
+    set.load(tierNeeds(one, new Map(kinds).set("sale", serving("2026-11-02")), now, true), [
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [{ userId: 2, username: "two", personId: 20, displayName: null, firstAt: "2026-09-11T00:00:00Z" }],
+      } },
+      { k: "sale", i: "1", d: sold, p: 10, r: 1, x: {
+        at: sold + "T13:00:00Z", pageLabel: "page", platform: "example", kind: "tip", netMills: 12345, fan: null,
+        home: { kind: "shift", shares: [{ userId: 2, counted: day, mills: 12345, workRef: "2:" + start }] },
+      } },
+      work(start), work("2026-12-14T07:00:00Z"), work("2026-12-16T07:00:00Z"),
+    ] as WireRow[]);
+    const stats = (until: string) => wbBuild({ operation: "own", build: ownStatsFromRows }, set, { days: 7, until }, one, now);
+    expect(stats("2026-12-20")).toMatchObject({ ok: true, value: { totals: { salesNetMills: 12345 } } });
+    expect(stats("2026-12-27")).toMatchObject({ ok: true, value: { previous: { salesNetMills: 12345 } } });
+    const team = wbBuild(teamShiftSalesBuilder, set, { days: 7, until: "2026-12-27" }, one, now);
+    expect(team).toMatchObject({ ok: true, value: { chatters: [{ previous: { salesNetMills: 12345 } }] } });
+    // The grid still lists a person who only worked the previous week, even without the comparison figures.
+    const grid = wbBuild(teamShiftSalesBuilder, set, { days: 7, until: "2026-12-28", alone: true }, one, now);
+    expect(grid).toMatchObject({ ok: true, value: { chatters: [{ userId: 2, shifts: 0, previous: null }] } });
+  });
+
+  it.each(["2027-01-08", "2026-11-09"])("reads a backdated report and defers an old rule overlap for %s", (sold) => {
+    const now = new Date("2027-01-20T11:00:00Z");
+    const one = viewer();
+    const day = "2027-01-02";
+    const set = new WbRowSet();
+    set.load(tierNeeds(one, new Map(kinds).set("sale", serving("2026-11-02")), now, true), [
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [2, 3].map((userId) => ({ userId, username: String(userId), personId: 20, displayName: null, firstAt: null })),
+      } },
+      { k: "sale", i: "1", d: sold, p: 10, r: 1, x: {
+        at: sold + "T01:00:00Z", pageLabel: "page", platform: "example", kind: "tip", netMills: 12345, fan: null,
+        home: { kind: "shift", shares: [{ userId: 3, day, mills: 12345, workRef: null }] },
+      } },
+    ] as WireRow[]);
+    for (const until of [day, "2027-01-10"]) {
+      const stats = wbBuild({ operation: "own", build: ownStatsFromRows }, set, { days: 14, until, alone: true }, one, now);
+      expect(stats).toMatchObject({ ok: true, value: sold === "2026-11-09" ? null : { totals: { salesNetMills: 12345 } } });
+    }
+  });
+
+  it.each(["2027-01-15", "2027-05-01"])("also covers the previous 30 days once credit can reach them on %s", (at) => {
+    const now = new Date(at + "T12:00:00Z");
+    const until = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const one = viewer();
+    const rows = new WbRowSet();
+    rows.load(tierNeeds(one, new Map(kinds).set("sale", serving("2026-11-02")), now, true), [
+      { k: "dayPage", i: "rule", r: 1, x: {
+        is: "rule", ruleFrom: "2026-11-09", knownSince: null,
+        logins: [2, 3].map((userId) => ({ userId, username: String(userId), personId: 20, displayName: null, firstAt: null })),
+      } },
+    ] as WireRow[]);
+    const stats = wbBuild({ operation: "own", build: ownStatsFromRows }, rows, { days: 30, until, alone: true }, one, now);
+    expect(stats).toMatchObject({ ok: true, value: expect.any(Object) });
+    expect(wbBuild(accountShiftNumbersBuilder, rows, { days: 30, until, groupBy: "day" }, one, now).ok).toBe(true);
+    // A personal period must not certify the team's history, but the team journal can open on its week.
+    const team = wbBuild(teamShiftSalesBuilder, rows, { days: 7, alone: true, with: "numbers" }, one, now);
+    expect(team).toMatchObject({ ok: true, value: expect.any(Object) });
+    expect(rows.read("sale", { days: { from: "2026-11-02", to: at } })).toBeNull();
   });
 
   it("holds the team's recent details, of colleagues' reports only the last days' cards", () => {

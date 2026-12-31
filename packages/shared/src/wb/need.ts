@@ -10,7 +10,8 @@ export function wbNeedText({ kind, keys, pages, users, days }: WbNeed): string {
     kind,
     ...(keys === undefined ? [] : [`keys=${keys.map(keyText).join(",")}`]),
     ...(pages === undefined ? [] : [`pages=${pages.join(",")}`]),
-    ...(users === undefined ? [] : [`users=${users.join(",")}`]),
+    // Another word for a sale: a Hub that knows no holders must refuse the question, not answer that there are no sales.
+    ...(users === undefined ? [] : [`${kind === "sale" ? "holders" : "users"}=${users.join(",")}`]),
     ...(days === undefined ? [] : [`days=${days.from}..${days.to}`]),
   ].join(";");
 }
@@ -27,7 +28,9 @@ export function parseWbNeed(text: string): WbNeed | null {
   const need: WbNeed = { kind: kind as WbKindName };
   for (const condition of conditions) {
     const at = condition.indexOf("=");
-    const name = condition.slice(0, at);
+    const field = condition.slice(0, at);
+    // Older tabs can echo users in a continuation. Treat both spellings as one field, including duplicate checks.
+    const name = kind === "sale" && field === "holders" ? "users" : field;
     const value = condition.slice(at + 1);
     if (at < 0 || Object.hasOwn(need, name)) return null;
     if (name === "keys") {

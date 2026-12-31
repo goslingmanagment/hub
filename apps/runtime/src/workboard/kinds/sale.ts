@@ -124,16 +124,20 @@ export const saleKind: WbKind<SaleDoc, SaleOwnerDoc | null> = {
   allKeys: (db) => idsIn(db, sql`select t.id from transactions t where ${STANDING_SALE} and ${SINCE_RULE}`),
   forViewer({ doc, ownerDoc, pageId }, viewer): WbSaleDoc {
     // How a sale was settled is for its page's lead and for whoever has a part in it; to the rest of the page it says whose it is.
-    const leads = viewer.role !== "chatter" && (viewer.pages === null || viewer.pages.has(pageId!));
+    const page = viewer.pages === null || viewer.pages.has(pageId!);
+    const leads = viewer.role !== "chatter" && page;
     const inside = leads || partOf(doc, viewer);
     const { reversal } = doc;
+    const status = reversal === null || !inside ? null
+      : leads ? reversal.whole : reversal.own.find((one) => one.personId === viewer.personId)?.status ?? reversal.others;
     return {
       ...doc,
+      // A person keeps a share from an old page, not access to the fan who bought it.
+      fan: page ? doc.fan : null,
       decision: doc.decision === null ? null : { ...doc.decision, inside: inside ? doc.decision.inside : null, note: ownerDoc?.note ?? null },
       claims: doc.claims.map((claim) => (inside ? claim : { ...claim, inside: null })),
       reports: doc.reports.map((report) => (inside ? report : { ...report, inside: null })),
-      reversal: reversal === null || !inside ? null
-        : leads ? reversal.whole : reversal.own.find((one) => one.personId === viewer.personId)?.status ?? reversal.others,
+      reversal: status === null || page ? status : { ...status, fanName: null },
       pot: ownerDoc?.pot ?? null,
     };
   },

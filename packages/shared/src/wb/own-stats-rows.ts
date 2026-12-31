@@ -1,6 +1,6 @@
 import { moscowDayOfMs } from "../time.ts";
 import type { WbShiftDoc } from "./kinds/shift.ts";
-import { creditedSales, moneyRuleOf, periodByRule, type PeriodAlone, type SaleOfRows } from "./money-rows.ts";
+import { creditedSales, moneyRuleOf, needsOldSettlement, periodByRule, type PeriodAlone, type SaleOfRows } from "./money-rows.ts";
 import { ownCreditsOf, ownStatsOf, statsWindow, type OwnStats, type WrittenBy } from "./own-stats.ts";
 import type { WbRowSource } from "./rows.ts";
 import { ruledWork } from "./sale-credit.ts";
@@ -17,9 +17,8 @@ const DAY_MS = 86_400_000;
  */
 export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until?: string | undefined } & PeriodAlone, viewer: WbViewer, now: Date): OwnStats | null {
   const { from, to, previousFrom } = statsWindow({ ...query, now });
-  // A day more on each side, so a shift the window's edge cuts is whole. Alone too it is read with the days before it: a
-  // report may count a sale of weeks ago.
-  const read = { from: previousFrom.getTime() - DAY_MS, to: Math.min(now.getTime(), to.getTime() + DAY_MS) };
+  // Streaks include the preceding period even when no comparison is shown. Keep shifts at both edges whole.
+  const read = { from: previousFrom.getTime() - WORK_LONGEST_MS, to: Math.min(now.getTime(), to.getTime() + DAY_MS) };
   const known = moneyRuleOf(rows);
   if (known === null) return null;
   const { rule } = known;
@@ -29,7 +28,9 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
     .sort((a, b) => a.work.startedAt - b.work.startedAt || logins.indexOf(a.userId) - logins.indexOf(b.userId));
   if (!works.every(({ work }) => (query.alone && work.endedAt <= from.getTime()) || ruledWork(rule, work))) return null;
 
-  const sales = creditedSales(rows, rule, read.from, read.to);
+  // Credits are indexed by report date too. A single period has no need of the preceding period's sales.
+  const sales = creditedSales(rows, rule, (query.alone ? from : previousFrom).getTime() - DAY_MS, read.to, now, viewer.ownLogins);
+  if (needsOldSettlement(rule, sales, query.alone ? +from : +previousFrom)) return null;
   const { credits, withoutShift } = ownCreditsOf({ rule, userId: viewer.userId, userIds: viewer.ownLogins, works, sales, logins: known.logins });
   const wrote = writtenOf(rows, { from: from.getTime(), to: to.getTime() }, logins);
   const own = pagesOfOwn(rows, { ...read, sales }, viewer, wrote);
@@ -39,7 +40,7 @@ export function ownStatsFromRows(rows: WbRowSource, query: { days: number; until
     userId: viewer.userId, username: known.logins.usernameOf(viewer.userId), days: query.days, until: query.until, now, rule,
     activitySince: firsts.length === 0 ? null : new Date(Math.min(...firsts.map((first) => first.getTime()))),
     works: works.map(({ userId, work }) => ({ userId, work, sales: credits.get(work) ?? [] })),
-    withoutShift,
+    withoutShift: query.alone ? withoutShift.filter(({ day }) => day >= moscowDayOfMs(from.getTime())) : withoutShift,
     // Two people count one sale by the old rule alone.
     together: new Map(),
     detailPageIds: viewer.assignedPages,
@@ -80,10 +81,10 @@ function pagesOfOwn(
       if (platform !== undefined) platformOf.set(label, platform);
     }
   }
-  const theirs = read.sales.filter(({ home }) => home.shares.some((share) => viewer.ownLogins.has(share.userId)));
-  for (const { p, x } of theirs.length === 0 ? [] : rows.of("sale", { keys: theirs.map(({ sale }) => String(sale.transactionId)) })) {
-    pages.add(p!);
-    platformOf.set(x.pageLabel, x.platform);
+  for (const { sale, home, platform } of read.sales) {
+    if (!home.shares.some((share) => viewer.ownLogins.has(share.userId))) continue;
+    pages.add(sale.pageId);
+    platformOf.set(sale.pageLabel, platform);
   }
   return { pages, platformOf };
 }

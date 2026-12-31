@@ -1,3 +1,4 @@
+import { WB_MONEY_RULE_KEY } from "./kinds/dayPage.ts";
 import type { WbKindName, WireChange, WireRow } from "./types.ts";
 
 /** A journal row answers a range. A read of that shift by key asks for its full visible parts. */
@@ -9,9 +10,29 @@ export function isWbShiftSummary(row: WireRow | undefined): boolean {
 export interface WbWhere {
   keys?: readonly string[];
   pages?: readonly number[];
+  /** A sale matches any user with a share, even when two of the person's logins share one sale. */
   users?: readonly number[];
-  /** Moscow days, both ends in. */
+  /** Moscow days, both ends in. A sale belongs to its purchase day and every dated credit. */
   days?: { from: string; to: string };
+}
+
+/** A sale has no single row user. Its shares determine its place in every personal read. */
+function usersOf(row: WireRow): readonly number[] {
+  if (row.k === "sale") return (row as WireRow<"sale">).x.home?.shares.map(({ userId }) => userId) ?? [];
+  return row.u === undefined ? [] : [row.u];
+}
+
+/** A report can count a share weeks after the purchase. Keep the row until its last day is evicted. */
+function daysOf(row: WireRow): string[] {
+  const days = row.d === undefined ? [] : [row.d];
+  if (row.k === "sale") {
+    for (const share of (row as WireRow<"sale">).x.home?.shares ?? []) {
+      const day = share.day ?? share.counted;
+      if (day !== undefined && !days.includes(day)) days.push(day);
+    }
+    if (days.length > 1) days.sort();
+  }
+  return days;
 }
 
 const PERIOD_KINDS = new Set<WbKindName>(["work", "sale", "shift", "shiftQuality", "reportCard", "ledgerReport"]);
@@ -48,7 +69,9 @@ interface Kept {
   gone: Map<string, number>;
   /** Keep only the revision of an evicted row until neither a late answer nor the stream can undo a move. */
   evicted?: Map<string, number>;
+  /** One slot per row in the eviction order, plus the earlier dates of a split or deferred sale. */
   byDay: Map<string, Set<string>>;
+  earlier?: Map<string, Set<string>>;
   byPage: Map<number, Set<string>>;
   /** An earlier read must not add a missing key after the complete page arrived. */
   through?: Map<number, number>;
@@ -240,10 +263,20 @@ export class WbRowSet {
     return planned;
   }
 
-  /** For the next background portion. Never count an in-flight interval, or keys, as a complete day. */
-  heldDays(): WbNeed[] {
-    return [...this.kinds].flatMap(([kind, kept]) =>
-      kept.whole.flatMap((part) => part.days && part.days.from !== part.days.to ? [{ kind, ...part }] : []));
+  /** Completed questions for the next background portion. Give periods the address space first.
+   * Neither loose rows nor keyed reads (except the rule itself) ever stand for a set. */
+  heldForTier(): WbNeed[] {
+    const ranges: WbNeed[] = [];
+    const exact: WbNeed[] = [];
+    for (const [kind, kept] of this.kinds) {
+      if (kind === "dayPage" && kept.asked.has(WB_MONEY_RULE_KEY)) exact.push({ kind, keys: [WB_MONEY_RULE_KEY] });
+      if (covered(kept.whole, {})) exact.push({ kind });
+      for (const part of kept.whole) {
+        if (part.days && part.days.from !== part.days.to) ranges.push({ kind, ...part });
+      }
+    }
+    // Merge adjacent or overlapping days without changing what the live tab can answer.
+    return [...new WbRowSet().missingDays(ranges), ...exact];
   }
 
   /** The rows of the part; null — the part is not here whole. */
@@ -261,17 +294,22 @@ export class WbRowSet {
         return null;
       }
     }
-    return this.candidates(kept, where).filter((row): row is WireRow<K> => matches(row, where));
+    return this.candidates(kept, where).filter((row): row is WireRow<K> => wbMatches(row, where));
   }
 
   /** The smallest list the conditions name. */
   private candidates(kept: Kept, where: WbWhere): readonly WireRow[] {
     const rows = (keys: Iterable<string>) => [...keys].flatMap((key) => kept.rows.get(key) ?? []);
     if (where.keys !== undefined) return rows(new Set(where.keys));
-    if (where.users !== undefined) return where.users.flatMap((user) => rows(kept.byUser.get(user) ?? []));
+    // A split can belong to two of the requested logins. Count that sale once.
+    if (where.users !== undefined) return rows(new Set(where.users.flatMap((user) => [...(kept.byUser.get(user) ?? [])])));
     if (where.days !== undefined) {
       const { from, to } = where.days;
-      return [...kept.byDay].flatMap(([day, keys]) => (day >= from && day <= to ? rows(keys) : []));
+      const selected = new Set<string>();
+      for (const index of kept.earlier ? [kept.byDay, kept.earlier] : [kept.byDay]) {
+        for (const [day, keys] of index) if (day >= from && day <= to) for (const key of keys) selected.add(key);
+      }
+      return rows(selected);
     }
     if (where.pages !== undefined) return where.pages.flatMap((page) => rows(kept.byPage.get(page) ?? []));
     return [...kept.rows.values()];
@@ -279,9 +317,12 @@ export class WbRowSet {
 
   private placesOf(kept: Kept, row: WireRow): [Map<string | number, Set<string>>, string | number][] {
     const places: [Map<string | number, Set<string>>, string | number][] = [];
-    if (row.d !== undefined) places.push([kept.byDay as Map<string | number, Set<string>>, row.d]);
+    const days = daysOf(row);
+    const last = days.pop();
+    if (last !== undefined) places.push([kept.byDay as Map<string | number, Set<string>>, last]);
+    for (const day of days) places.push([(kept.earlier ??= new Map()) as Map<string | number, Set<string>>, day]);
     if (row.p !== undefined) places.push([kept.byPage as Map<string | number, Set<string>>, row.p]);
-    if (row.u !== undefined) places.push([kept.byUser as Map<string | number, Set<string>>, row.u]);
+    for (const user of usersOf(row)) places.push([kept.byUser as Map<string | number, Set<string>>, user]);
     return places;
   }
 
@@ -291,10 +332,10 @@ export class WbRowSet {
   }
 }
 
-function matches(row: WireRow, where: WbWhere): boolean {
-  return (where.pages === undefined || (row.p !== undefined && where.pages.includes(row.p)))
-    && (where.users === undefined || (row.u !== undefined && where.users.includes(row.u)))
-    && (where.days === undefined || (row.d !== undefined && row.d >= where.days.from && row.d <= where.days.to));
+export function wbMatches(row: WireRow, { pages, users, days }: WbWhere): boolean {
+  return (pages === undefined || (row.p !== undefined && pages.includes(row.p)))
+    && (users === undefined || usersOf(row).some((user) => users.includes(user)))
+    && (days === undefined || daysOf(row).some((day) => day >= days.from && day <= days.to));
 }
 
 function sameScope(a: WbWhere, b: WbWhere): boolean {
@@ -311,7 +352,7 @@ function widerFirst(a: WbWhere, b: WbWhere): number {
 
 /** Missing days of this exact scope. Keep the original question for keys or an unbroken range. */
 export function wbDaysOutside(whole: readonly WbNeed[], need: WbNeed): WbNeed[] {
-  if (!wbPeriodRead(need)) return [need];
+  if (!need.days || need.keys) return [need];
   const gaps = uncovered(whole.filter((part) => part.kind === need.kind && part.days && !part.keys), need);
   // Like missingDays, cap fragmentation of a request and its continuation.
   return gaps.length > 3 ? [need] : gaps;

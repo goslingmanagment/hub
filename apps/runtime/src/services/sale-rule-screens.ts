@@ -1,15 +1,15 @@
 import {
-  SALE_FACTS_FIX_FROM, isTransactionHandle, listHandinSalesByIds, listShiftRows, readSaleRuleSwitch,
+  SALE_FACTS_FIX_FROM, isTransactionHandle, listReportSalesOutside, listHandinSalesByIds, listShiftRows, readSaleRuleSwitch,
   type Database, type SaleHomeRow, type SaleRuleSwitch, type ShiftSale,
 } from "@agency_hub_core/db";
-import type { CreditedHome } from "@agency_hub_core/shared";
+import { RULED_SALES_LEAD_MS, WORK_LONGEST_MS, moscowDayStartMs, oldShiftCounts, ruledWork, workHoldsShiftSale, type CreditedHome } from "@agency_hub_core/shared";
 
-import { moscowDayOf } from "./chatter-shifts.ts";
+import { moscowDayOf, readPeopleWork } from "./chatter-shifts.ts";
 import { plainReads, type AnswerReads } from "./one-answer.ts";
 import { computeSaleHomes, saleHomeRowOf, workPiecesOf } from "./sale-homes.ts";
 import { SALE_HOME_KINDS, SALE_RULE, isTeamHiddenSaleHome, type SaleHomeKind } from "./sale-rule.ts";
 import {
-  LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, reportDateOfSale, shareDayOf, shareDeliveriesOf, shareDeliveryKey,
+  LOGINS_ALONE, countedLinesOf, datedByReport, peopleLoginsOf, readPeopleLogins, reportDateOfSale, shareDayOf, shareDeliveriesOf, shareDeliveryKey,
   type CountedLine, type PeopleLogins, type ShareHolding,
 } from "./share-days.ts";
 
@@ -237,6 +237,49 @@ async function computeHomesNow(db: Database, input: { from: Date; to: Date; now:
   return { homes, coveredIds, counted, logins: computed.logins };
 }
 
+/** Credit days can lie on either side of the purchase. Only a current report or a decision
+ * can bring in a receipt outside the ordinary span. The home still decides whether it counts. */
+export async function extraReportSales(db: Database, input: {
+  rule: ScreensRule;
+  pageIds: "all" | readonly number[];
+  from: number;
+  to: number;
+  fromDay: string;
+  toDay: string;
+  users?: readonly number[];
+  now: Date;
+}): Promise<ShiftSale[]> {
+  const { rule, now } = input;
+  const additional = await listReportSalesOutside(db, {
+    pageIds: input.pageIds, since: new Date(moscowDayStartMs(rule.from)), from: new Date(input.from), to: new Date(input.to),
+    fromDay: input.fromDay, toDay: input.toDay, users: input.users, now,
+  });
+  return omitOldShiftSales(db, { rule, now }, additional);
+}
+
+/** Settle the part of a period's receipts that can lie beyond its read of shifts. */
+export async function omitOldShiftSales(db: Database, { rule, now }: { rule: ScreensRule; now: Date }, additional: ShiftSale[]): Promise<ShiftSale[]> {
+  // Only purchases in the first hours of the rule can belong to a shift still counted the old way.
+  // Read just the holders around the switch, never the gap between a receipt and its report.
+  const edge = moscowDayStartMs(rule.from);
+  const crossing = additional.filter((sale) => +sale.occurredAt >= edge && +sale.occurredAt < edge + WORK_LONGEST_MS);
+  if (!crossing.length) return additional;
+  // Work on another page can extend a shift past midnight and change its report day.
+  const [people, writers, logins] = await Promise.all([
+    readPeopleWork(db, { from: new Date(edge - WORK_LONGEST_MS), to: new Date(Math.min(+now, edge + 2 * WORK_LONGEST_MS)), pages: "all", now }),
+    plainReads(db, isTransactionHandle(db)).lastWriters(crossing),
+    readPeopleLogins(db),
+  ]);
+  const taken = new Set<number>();
+  for (const sale of crossing) {
+    const holders = [...people].flatMap(([userId, person]) => person.work
+      .filter((work) => work.kind === "shift" && workHoldsShiftSale(work, sale))
+      .map((work) => ({ userId, startedAt: work.startedAt, ruled: ruledWork(rule, work) })));
+    if (oldShiftCounts(holders, writers.get(sale.transactionId) ?? null, logins.personOf)) taken.add(sale.transactionId);
+  }
+  return additional.filter((sale) => !taken.has(sale.transactionId));
+}
+
 /**
  * The homes of `sales` (theirs alone, whatever else the window has): stored, and computed now from where
  * `salesToCompute` says (the whole of them on a live stand).
@@ -254,7 +297,6 @@ export async function readScreenHomes(
   const facts = new Map<number, HomeFacts>();
   if (input.sales.length === 0) return homes;
   const wanted = new Set(input.sales.map((sale) => sale.transactionId));
-  const last = Math.max(...input.sales.map((sale) => sale.occurredAt.getTime()));
   if (!input.live) {
     // A stored home that gives the owner a share is from before the owner's logins took none (2026-11-12): computed again.
     const owners = await reads.owners();
@@ -272,15 +314,30 @@ export async function readScreenHomes(
     await withShareDays(db, reads, homes, facts);
     return homes;
   }
-  const computed = await computeHomesNow(db, {
-    from: new Date(from), to: new Date(Math.max(input.now.getTime(), last + 1)), now: input.now, only: wanted, reads,
-  });
-  for (const [id, one] of computed.homes) {
-    homes.set(id, one.home);
-    facts.set(id, one);
+  // A delayed credit can bring a single old purchase into a recent period. Never compute the
+  // whole gap. Each range still has the rule's full work window on both sides (readRuleTeamSales).
+  const spans: Array<{ start: number; last: number }> = [];
+  for (const at of input.sales.map((sale) => +sale.occurredAt).filter((at) => at >= from).sort((a, b) => a - b)) {
+    const current = spans.at(-1);
+    if (!current || at - current.last > RULED_SALES_LEAD_MS) spans.push({ start: at, last: at });
+    else current.last = at;
   }
-  // The computation read the reports of every sale of its window: only a stored home's sale outside it is read again.
-  await withShareDays(db, reads, homes, facts, computed);
+  const coveredIds = new Set<number>();
+  const counted = new Map<number, readonly CountedLine[]>();
+  let logins: PeopleLogins | undefined;
+  for (const { start, last } of spans) {
+    const end = last < +input.now - RULED_SALES_LEAD_MS ? last + DAY_MS : Math.max(+input.now, last + 1);
+    const computed = await computeHomesNow(db, { from: new Date(start), to: new Date(end), now: input.now, only: wanted, reads });
+    for (const [id, one] of computed.homes) {
+      homes.set(id, one.home);
+      facts.set(id, one);
+    }
+    for (const id of computed.coveredIds) coveredIds.add(id);
+    for (const [id, lines] of computed.counted) counted.set(id, lines);
+    logins ??= computed.logins;
+  }
+  // Reuse the report version read for each sale. Only the stored homes outside these spans need another read.
+  await withShareDays(db, reads, homes, facts, { coveredIds, counted, logins });
   return homes;
 }
 

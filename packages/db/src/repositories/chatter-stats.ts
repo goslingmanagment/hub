@@ -1,7 +1,9 @@
+import { moscowDayOfMs } from "@agency_hub_core/shared";
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
 import { wroteToFanSql } from "./shift-sql.ts";
+import { STANDING_SALE, salesReportedBetween } from "./sale-facts-cut.ts";
 
 const ids = (values: readonly number[]) => sql`${sql.param(values.map(String))}::bigint[]`;
 
@@ -125,6 +127,8 @@ export async function listPersonStatsPages(
   if (input.userIds.length === 0) return [];
   const from = input.from.toISOString();
   const salesFrom = (input.salesFrom ?? input.from).toISOString();
+  const firstDay = moscowDayOfMs((input.salesFrom ?? input.from).getTime());
+  const lastDay = moscowDayOfMs(input.to.getTime());
   const to = input.to.toISOString();
   const result = await db.execute<{ id: string | number; label: string; platform: string }>(sql`
     select p.id, p.label, p.platform
@@ -134,9 +138,14 @@ export async function listPersonStatsPages(
         where m.user_id = any(${ids(input.userIds)}) and m.minute >= ${from}::timestamptz and m.minute < ${to}::timestamptz
         union
         select h.page_id from sale_homes h
-        where h.occurred_at >= ${salesFrom}::timestamptz and h.occurred_at < ${to}::timestamptz
+        where h.occurred_at < ${to}::timestamptz
+          and h.occurred_at >= ${salesFrom}::timestamptz
           and exists (select 1 from jsonb_array_elements(h.shares) as s
             where (s ->> 'userId') ~ '^[0-9]{1,18}$' and (s ->> 'userId')::bigint = any(${ids(input.userIds)}))
+        union
+        -- A current delivery can already name a page before the hourly sale home catches up.
+        select t.platform_account_id from transactions t
+        where ${STANDING_SALE} and t.id in (${salesReportedBetween(firstDay, lastDay, input.userIds)})
       )
     order by p.id`);
   return result.rows.map((row) => ({ pageId: Number(row.id), label: row.label, platform: row.platform }));

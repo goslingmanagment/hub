@@ -209,15 +209,39 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     whose rows a request gets: a session its person's, «глазами чаттера» that chatter's, ChatGoose's device what the screens of
     its frame are made of (`scope=narrow`, `narrowNeeds`: one answer, under a megabyte), an agent key none. A row leaves the server
     by `wireOf` alone. An explicit period read can take up to 4,000 rows or 4 MB on its first answer. A background
-    `tier` can skip whole date ranges already received by the tab (`held`). This hint neither grants nor certifies
-    any rows. Only the server's completed sets count, for their original users and pages.
+    `tier` can skip ranges, complete kinds and the exact money rule already received by the tab (`held`). Only the server's
+    completed sets count, for their original users and pages. A holder's period never covers the team.
+    A journal with complete periods may take 4,000 rows or 2.4 MB in its first background answer. The first
+    screen and continuations keep their own budgets. A sale is found on its purchase day and on every day a share
+    was credited. The row has one key and is kept through its latest day. A change to the meaning of completed
+    ranges increments `READ_SCHEMA` in `workboard/moment.ts`, separate from stored row schemas.
+    Migration 0557 stores and indexes days and holders on the sale row. A personal tab requests its own journal
+    before the team's receipts. A single-period chart still reads the preceding work
+    for streaks. It counts only the sales and credits of the period shown. On the server, `extraReportSales` also
+    reads purchases outside the usual interval from current hand-ins and delivered decisions, then resolves the homes.
+    A delayed credit of a sale at the change of rule may need the old shift's settlement. The tab leaves it to Hub.
+    A gap longer than the rule's waiting period splits a live computation into separate spans, each with its own shifts.
+    The team's grid includes people from the preceding period even without comparison figures. Report cards alone
+    can read just the shifts of the period shown and their overlap.
+    «Зачтено отдельно» follows the credit day in each daily total and keeps the purchase time on the receipt.
+    Personal sales match any login in the credited shares (`sale;holders=…`), once per transaction, on disk and in the tab.
+    The separate field makes an older server reject the request before it can return a false zero. In journal mode
+    HTTP and the stream send only the fields used for counting and display after the usual permission checks.
+    The customs board reads open orders plus its rolling archive. Older orders are read by key.
     A new kind joins with one line in
     `workboard/depths.ts` (how much of it a tab holds from the start) or with its name in `WB_ASKED_KINDS`
     (`packages/shared/src/wb/types.ts`: nothing, a row is read by its key), and in `snapshot.ts` when a first screen shows it. A kind made of another's rows is whole no earlier than that one is, so a list
     says «Считаем» and is never a part of itself.
   - The stream is one per process (`workboard/stream.ts`): a notification only says «look», a reader's cursor and the changes are
-    of one snapshot, so a lost notification or connection costs time and no frame. Rights are read again every minute, when a
-    row of a person or a page changes, and at once when a sign-in ends (`wb_viewer`, 0506); whoever lost something is told so
+    of one snapshot, so a lost notification or connection costs time and no frame. The same snapshot reads the revision
+    of the grants and the latest time boundary crossed (`readWbAccess`, 0556). Count committed grant changes
+    once per transaction, independently of commit order. A page or rows request checks the mark from before
+    sign-in against that snapshot. A stream rechecks grants after a change in either lane or a minute passing.
+    Each frame checks the sessions and devices of its readers together, even after losing a login's wakeup
+    (`wb_viewer`, 0506). Ending one session leaves the other readers alone.
+    Only the viewer under check waits. Each holds at most one frame, then catches up from its cursor.
+    A mandatory check that fails transiently ends the connection for a fresh sign-in check before any more data.
+    Whoever lost something is told so
     (`revoke`), forgets every row they hold, for a row of several pages or people is named by none of them, and asks for the rows anew.
     Whoever has more keeps the screen, and what they type there, until the new rows are here. A tab that was away compares its
     rights with the first answer's itself (`wbLostBetween`, `packages/shared/src/wb/viewer.ts`, the one rule of what is a loss).

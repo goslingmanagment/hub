@@ -1,6 +1,6 @@
 import { moscowDayOfMs, shiftReportDay } from "../time.ts";
 import type { PeopleLogins } from "./people-logins.ts";
-import { middleOfWork, type ComputedWork } from "./work.ts";
+import { middleOfWork, WORK_LONGEST_MS, type ComputedWork } from "./work.ts";
 
 /**
  * Whom and what a sale's home credits: the one answer every screen counts by («Смены», a person's statistics, the shift
@@ -207,8 +207,14 @@ export function homeCredit<P extends CreditPiece>(input: {
     const piece = land.piece !== null && counts(land.piece) ? land.piece : null;
     // A share a report counted stays on the shift holding it only when that shift's report is the one; one a later
     // report counted is its person's money of that report's day, as `sale_homes` dates it (review 2026-12, P1-10).
-    if (share.counted !== undefined && !land.elsewhere && (piece === null || piece.work.kind !== "shift" || shiftReportDay(piece.work.startedAt, piece.work.endedAt) !== share.counted)) {
-      return { userId: share.userId, person: logins.personOf(share.userId), piece: null, elsewhere: false, day: share.counted, mills: share.mills };
+    // A named work can lie outside this read. A report even its longest possible shift could not own
+    // dates the share independently. Never infer this from a malformed or another person's reference.
+    const counted = share.counted;
+    const separate = counted !== undefined && (land.elsewhere
+      ? land.namedAt !== undefined && (counted < moscowDayOfMs(land.namedAt - WORK_LONGEST_MS) || counted > shiftReportDay(land.namedAt, land.namedAt + WORK_LONGEST_MS))
+      : piece === null || piece.work.kind !== "shift" || shiftReportDay(piece.work.startedAt, piece.work.endedAt) !== counted);
+    if (separate) {
+      return { userId: share.userId, person: logins.personOf(share.userId), piece: null, elsewhere: false, day: counted, mills: share.mills };
     }
     return { userId: share.userId, person: logins.personOf(share.userId), piece, elsewhere: land.elsewhere, day, mills: share.mills };
   });
@@ -232,7 +238,7 @@ export type LandedShare<P> =
   | { kind: "visit"; piece: P; elsewhere: false }
   | { kind: "holding_shift"; piece: P; elsewhere: false }
   | { kind: "sale_day"; piece: null; elsewhere: false }
-  | { kind: "unresolved"; piece: null; elsewhere: true };
+  | { kind: "unresolved"; piece: null; elsewhere: true; namedAt?: number };
 
 /**
  * Where a share lands — ONE pure rule shared by screens (`homeCredit`) and computed homes (`saleHomeRowOf`):
@@ -260,7 +266,7 @@ export function landShare<P extends CreditPiece>(
     const list = pieces.get(workUserId) ?? [];
     const named = list.find((piece) => piece.work.startedAt === start)
       ?? list.find((piece) => piece.work.startedAt <= start && start < piece.work.endedAt);
-    if (named === undefined) return { kind: "unresolved", piece: null, elsewhere: true };
+    if (named === undefined) return { kind: "unresolved", piece: null, elsewhere: true, namedAt: start };
     return { kind: named.work.kind, piece: named, elsewhere: false };
   }
   const at = { pageLabel: sale.pageLabel, at: sale.occurredAt.getTime() };

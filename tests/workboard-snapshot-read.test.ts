@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as Db from "@agency_hub_core/db";
-import { wbNeedText, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
+import { wbNeedText, type WbEvent, type WbNeed, type WbViewer } from "@agency_hub_core/shared";
 
 import { workboardAddressOf } from "../apps/runtime/src/workboard/screens.ts";
 import type * as Wire from "../apps/runtime/src/workboard/wire.ts";
@@ -10,6 +10,8 @@ import type * as Wire from "../apps/runtime/src/workboard/wire.ts";
 // brings, and that a database gone in the middle of it takes neither the page nor the process.
 
 const table = vi.hoisted(() => ({
+  access: false,
+  mark: "one",
   bytes: {} as Record<string, number>,
   docs: {} as Record<string, Record<string, unknown>>,
   ms: 0,
@@ -22,7 +24,7 @@ vi.mock("../apps/runtime/src/workboard/moment.ts", async () => {
   const kinds = new Map(WB_KINDS.map(({ kind, schema }) => [kind, { schema, filledFrom: "2026-01-01" }]));
   return { WB_SCHEMA: 1, readWbMoment: async () => ({
     kinds, cursor: "c:1.w:1", epoch: "1.1", health: {}, revs: { chat: 1, work: 1 },
-    lanes: { chat: { floorRev: 1 }, work: { floorRev: 0 } },
+    lanes: { chat: { floorRev: 1, appliedAt: new Date(), beatAt: new Date() }, work: { floorRev: 0, appliedAt: new Date(), beatAt: new Date() } },
   }) };
 });
 vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
@@ -33,9 +35,11 @@ vi.mock("../apps/runtime/src/workboard/wire.ts", async (original) => ({
 }));
 vi.mock("@agency_hub_core/db", async (original) => ({
   ...(await original<typeof Db>()),
+  readWbAccess: async (_: unknown, signed: Db.WbSignIn[]) => ({ mark: table.mark, expired: new Set(signed.filter((one) => one.session === 9)) }),
+  readWbQueues: async () => ({ chat: { marksSince: null, askedSince: null }, work: { marksSince: null, askedSince: null } }),
   readWbChanges: async (_: unknown, from: { chat: number; work: number }, _max: number, without: readonly string[]) => {
     expect(from).toEqual({ chat: 1, work: 0 });
-    return ["sale", "custom", "customDetail", "report"].filter((kind) => !without.includes(kind))
+    return ["sale", "custom", "customDetail", "report", ...(table.access ? ["person"] : [])].filter((kind) => !without.includes(kind))
       .map((kind) => ({ lane: "work", rev: 1, kind, key: "s", gone: null, audience: { all: true } }));
   },
   readWbKeys: async (_: unknown, { kind, keys }: WbNeed, after: string | null) => {
@@ -50,6 +54,7 @@ vi.mock("@agency_hub_core/db", async (original) => ({
     return keys.map((key) => ({ kind, key }));
   },
 }));
+const { WorkboardFeed } = await import("../apps/runtime/src/workboard/stream.ts");
 const { readRowsAnswer } = await import("../apps/runtime/src/workboard/portions.ts");
 const { readSnapshotRows } = await import("../apps/runtime/src/workboard/snapshot.ts");
 
@@ -69,7 +74,7 @@ const unheard: unknown[] = [];
 const hear = (reason: unknown) => { unheard.push(reason); };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T09:00:00Z") });
-  Object.assign(table, { bytes: {}, docs: {}, ms: 0, away: "", read: [], after: [] });
+  Object.assign(table, { access: false, mark: "one", bytes: {}, docs: {}, ms: 0, away: "", read: [], after: [] });
   unheard.length = 0;
   process.on("unhandledRejection", hear);
 });
@@ -78,7 +83,151 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("access changes on the stream", () => {
+  it.each(["removed", "unavailable", "retained", "other lane"])("checks access before the next frame when %s", async (mode) => {
+    table.access = mode !== "other lane";
+    const reader = { viewer, only: null };
+    const seen: WbEvent[] = [];
+    const check = vi.fn(async () => {
+      if (mode === "unavailable") throw new Error("offline");
+      if (mode === "removed" || mode === "other lane") return "refused" as const;
+      return reader;
+    });
+    const feed = new WorkboardFeed({
+      db: (app as { db: Db.Database }).db, connectionString: "", build: "b", logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    });
+    try {
+      const leave = await feed.join({
+        session: "s", logins: [1], reader, from: { cursor: "c:1.w:0", epoch: "1.1" }, brief: false,
+        check, tell: (event) => seen.push(event), end: () => undefined,
+      });
+      leave();
+      if (mode !== "retained") {
+        expect(seen.some((event) => event.t === "rows")).toBe(false);
+        if (mode === "unavailable") {
+          expect(seen.map(({ t }) => t)).toEqual(["bye"]);
+        } else expect(seen.at(-1)).toEqual({ t: "resync", why: "rights" });
+      } else {
+        expect(seen.some((event) => event.t === "rows")).toBe(true);
+      }
+      expect(check).toHaveBeenCalledTimes(1);
+    } finally {
+      await feed.drain();
+    }
+  });
+
+  it("allows another reader to join while the first one's grant is being checked", async () => {
+    table.access = true;
+    const reader = { viewer, only: null };
+    const seen: WbEvent[] = [];
+    let began!: () => void, finish!: () => void;
+    const started = new Promise<void>((ready) => { began = ready; });
+    const slow = new Promise<void>((ready) => { finish = ready; });
+    const feed = new WorkboardFeed({
+      db: (app as { db: Db.Database }).db, connectionString: "", build: "b", logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    });
+    const base = { session: "s", logins: [1], reader, brief: false, end: () => undefined };
+    const first = feed.join({
+      ...base, from: { cursor: "c:1.w:0", epoch: "1.1" },
+      check: async () => { began(); await slow; return reader; }, tell: (event) => seen.push(event),
+    });
+    try {
+      await started;
+      const second: WbEvent[] = [];
+      const next = feed.join({ ...base, from: {}, check: async () => reader, tell: (event) => second.push(event) });
+      await vi.waitFor(() => expect(second[0]?.t).toBe("hello"), { timeout: 500, interval: 5 });
+      expect(seen).toEqual([]);
+      finish();
+      const [leave, done] = await Promise.all([first, next]);
+      expect(seen.map((event) => event.t)).toEqual(["hello", "rows"]);
+      leave();
+      done();
+    } finally {
+      finish();
+      await feed.drain();
+    }
+  });
+
+  it("ties a stream to the grant at sign-in, even before the first row", async () => {
+    const feed = new WorkboardFeed({
+      db: (app as { db: Db.Database }).db, connectionString: "", build: "b", logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    });
+    try {
+      const open = async (mark: string, from: { cursor?: "c:1.w:0"; epoch?: string }) => {
+        const reader = { viewer, only: null, mark };
+        const check = vi.fn(async () => "refused" as const);
+        const seen: WbEvent[] = [];
+        const close = await feed.join({ session: "s", logins: [1], reader, from, brief: false, check, tell: (evt) => seen.push(evt), end: () => undefined });
+        close();
+        return [check.mock.calls.length, seen.at(-1)?.t];
+      };
+      expect(await open("one", { cursor: "c:1.w:0", epoch: "1.1" })).toEqual([0, "rows"]);
+      expect(await open("former", {})).toEqual([1, "resync"]);
+    } finally {
+      await feed.drain();
+    }
+  });
+
+  it("does not deliver a revoked session's first frame even if the notification never arrived", async () => {
+    const feed = new WorkboardFeed({
+      db: (app as { db: Db.Database }).db, connectionString: "", build: "b", logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    });
+    const check = vi.fn(async () => "signed_out" as const);
+    const open = async (session: number) => {
+      const reader = { viewer, only: null, mark: "one", signIn: { login: 1, session, device: null } };
+      const seen: WbEvent[] = [];
+      const leave = await feed.join({ session: String(session), logins: [1], reader, from: { cursor: "c:1.w:0", epoch: "1.1" },
+        brief: false, check, tell: (evt) => seen.push(evt), end: () => undefined });
+      leave();
+      return seen;
+    };
+    try {
+      const [ended, live] = await Promise.all([open(9), open(10)]);
+      expect(ended).toEqual([{ t: "revoke", what: "all" }]);
+      expect(live.at(-1)?.t).toBe("rows");
+      expect(check).not.toHaveBeenCalled();
+    } finally {
+      await feed.drain();
+    }
+  });
+
+  it("checks a committed grant change before any corresponding page row arrives", async () => {
+    const reader = { viewer, only: null };
+    const seen: WbEvent[] = [];
+    let revoked = false;
+    const check = vi.fn(async () => revoked ? "refused" as const : reader);
+    const feed = new WorkboardFeed({
+      db: (app as { db: Db.Database }).db, connectionString: "", build: "b", logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    });
+    const base = { session: "s", logins: [1], reader, brief: false, end: () => undefined };
+    try {
+      const first = await feed.join({ ...base, from: { cursor: "c:1.w:0", epoch: "1.1" }, check, tell: (event) => seen.push(event) });
+      const wake = async () => (await feed.join({ ...base, from: {}, check: async () => reader, tell: () => undefined }))();
+      await wake();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.t).toBe("rows");
+      revoked = true;
+      table.mark = "later";
+      await wake();
+      await vi.waitFor(() => expect(seen.at(-1)).toEqual({ t: "resync", why: "rights" }), { timeout: 500, interval: 5 });
+      expect(check).toHaveBeenCalledTimes(2);
+      first();
+    } finally {
+      await feed.drain();
+    }
+  });
+});
+
 describe("the rows of a page in two pieces", () => {
+  it("never loads rows for a grant that changed between sign-in and the snapshot", async () => {
+    const reader = { viewer, only: null, mark: "former" };
+    const now = new Date();
+    await expect(readRowsAnswer(app, reader, { need: "sale;keys=s" }, "b", now)).rejects.toMatchObject({ statusCode: 409 });
+    const address = workboardAddressOf("/workboard/customs")!;
+    await expect(readSnapshotRows(app, reader, address, "b", now, { first: +now + 250, rest: +now + 800 })).rejects.toMatchObject({ statusCode: 409 });
+    expect(table.read).toEqual([]);
+  });
+
   it("plans the same shift rows for a long range and its visible last 31 days", async () => {
     const reader = { ...viewer, owner: false, role: "chatter", teamPages: new Set([1]) };
     const of = async (from: string) => {
@@ -94,7 +243,8 @@ describe("the rows of a page in two pieces", () => {
 
   it("names what follows a whole first piece, and brings it", async () => {
     const { first, rest } = await read({ first: 250, rest: 800 });
-    expect([texts(first.sets), texts(first.rest)]).toEqual([FIRST, MENU]);
+    expect([first.sets.map(({ kind }) => kind), texts(first.rest)]).toEqual([FIRST, MENU]);
+    expect(first.sets).toContainEqual({ kind: "custom", days: { from: "2026-11-24", to: "9999-12-31" } });
     await rest!.over;
     expect(texts(rest!.soFar().sets)).toEqual(MENU);
     expect(table.read).toEqual([...FIRST, ...MENU]);
@@ -207,6 +357,17 @@ describe("the rows of a page in two pieces", () => {
     const personal = await ask({ ...sale, users: [1] });
     expect([personal.sets, personal.rows.map(({ i }) => i)]).toEqual([[sale, work], ["2", "1", "2"]]);
     expect((await ask(sale, [sale])).sets).toEqual([sale]);
+  });
+
+  it("skips an entire received kind and the rule only in the background without carrying over the old key", async () => {
+    const rule = "dayPage;keys=rule";
+    const needs = ["page", rule, "sale;holders=2;days=2026-12-01..2026-12-24"];
+    const more = Buffer.from(JSON.stringify({ tier: true, needs, after: "1", cursor: "c:1.w:1", epoch: "1.1" })).toString("base64url");
+    const held = ["page", rule, "sale;holders=3;days=2026-12-01..2026-12-24"];
+    const call = (query: { need?: string[]; more?: string }) => readRowsAnswer(app, { viewer, only: null }, { ...query, held }, "b", new Date());
+    const gap = await call({ more });
+    expect([texts(gap.sets), gap.rows.map(({ i }) => i), table.after]).toEqual([needs.slice(2), ["1", "2"], [null]]);
+    expect(texts((await call({ need: needs })).sets)).toEqual(needs);
   });
 
   it("enlarges explicit page reads only, never mixed continuations or a narrow reader", async () => {

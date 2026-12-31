@@ -1,6 +1,6 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, salesCardLogins, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
+  CUSTOM_CLOSED_DAYS, liveOrdersOn, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, salesCardLogins, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
   type WbKindName, type WbNeed, type WbRowsState, type WbSnapshotRest, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -9,7 +9,7 @@ import { dayBefore, ownReportNeeds, ownShiftsNeed, WB_LAST_DAY } from "./depths.
 import { readWbMoment } from "./moment.ts";
 import { emptyPortion, readPortion, wbRowsState, wholeOf, type WbLimits } from "./portions.ts";
 import type { WbReader } from "./reader.ts";
-import { inWbSnapshot } from "./rows-read.ts";
+import { inViewerSnapshot } from "./rows-read.ts";
 import { namesPeriod, workboardPeriodOf, type WorkboardAddress } from "./screens.ts";
 
 /**
@@ -88,7 +88,7 @@ const salesFrom = (window: { from: string }) => before(window.from, 9);
 /** What makes the person's own work of a window their journal, in two pieces: the small rows, and the sales with the cards of their reports. */
 const ownJournal = (viewer: WbViewer, window: { from: string; to: string }, reports = window): [WbNeed[], WbNeed[]] => [
   [MONEY_RULE, ...all("ledgerPay", "guide"), ...byDays([around(window)], ["shift"], own(viewer)), ...byDays([around(reports)], ["ledgerReport"])],
-  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"]), ...byDays([around(reports)], ["reportCard"], own(viewer))],
+  [...byDays([{ from: salesFrom(window), to: around(window).to }], ["sale"], own(viewer)), ...byDays([around(reports)], ["reportCard"], own(viewer))],
 ];
 
 /** What the teams' shifts of a window came to in money. */
@@ -156,7 +156,7 @@ const comparison = (viewer: WbViewer, window: { from: string; to: string }) => v
 
 const ownDay = ({ viewer, search }: Shown) => opensOwnDay({ role: viewer.role, leads: leads(viewer) }, search);
 
-/** «Сегодня» of the person: their period beside the one before it, and that one, by its sales alone, beside the works and the sales of its own. */
+/** Personal «Сегодня» draws both periods. Streaks need one more period of work. */
 function personalToday({ viewer, search, now }: Shown): WbNeed[] {
   const days = ownDayPeriod(search);
   const [window, compared] = [since(now, 2 * days - 1), since(now, 3 * days - 1)];
@@ -166,7 +166,6 @@ function personalToday({ viewer, search, now }: Shown): WbNeed[] {
     ...ownWork(viewer, now, window), ...WAITING, ...all("team"), ...(leads(viewer) ? byDays([since(now, 3)], ["work"]) : []),
     ...light, ...all("pot"), ...handedOver(viewer, now), ...heavy,
     ...byDays([{ from: around(compared).from, to: before(around(window).from, 1) }], ["work"], own(viewer)),
-    ...byDays([{ from: salesFrom(compared), to: before(salesFrom(window), 1) }], ["sale"]),
   ];
 }
 
@@ -191,7 +190,7 @@ function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
 
 /** «От прошлой смены» is in the colleagues' reports, the orders to give are of the person's own pages; the owner has neither. */
 const handedOver = (viewer: WbViewer, now: Date): WbNeed[] =>
-  (viewer.assignedPages === null ? [] : [{ kind: "custom", pages: [...viewer.assignedPages] }, ...byDays([since(now, 2)], ["reportCard"])]);
+  (viewer.assignedPages === null ? [] : [{ kind: "custom", ...liveOrdersOn(viewer.assignedPages) }, ...byDays([since(now, 2)], ["reportCard"])]);
 
 /** The linked short queue, or «На смену» of each page in the directory. All keys come from this reader's own figures. */
 function pulseQueues(rows: readonly WireRow[], search: URLSearchParams): WbNeed[] {
@@ -251,10 +250,10 @@ const SCREENS: readonly Screen[] = [
   { at: /^\/reactivation$/, needs: () => all("pulsePage", "source"), named: pulseQueues },
   {
     at: /^\/customs(?:\/([^/]+))?$/,
-    needs: ({ match, search }) => {
+    needs: ({ match, search, now }) => {
       const id = parseCustomOrderCode(match[1] ?? search.get("order") ?? "");
       const order = id === null ? [] : (["custom", "customDetail"] as const).map((kind) => ({ kind, keys: [String(id)] }));
-      return [...all("customBoard"), ...order, ...all("custom", "finding")];
+      return [...all("customBoard"), ...order, ...byDays([since(now, CUSTOM_CLOSED_DAYS)], ["custom"]), ...all("finding")];
     },
   },
   { at: /^\/team\/newcomers$/, limits: WEEKS, needs: ({ now }) => teamNumbers(since(now, NEWCOMER_NORM_DAYS)) },
@@ -297,7 +296,7 @@ export function readSnapshotRows(
   app: Pick<AppContext, "db">, reader: WbReader, address: WorkboardAddress, build: string, now: Date, until: { first: number; rest: number },
 ): Promise<SnapshotRows> {
   return new Promise((ready, failed) => {
-    const over = inWbSnapshot(app.db, async (tx) => {
+    const over = inViewerSnapshot(app.db, reader, async (tx) => {
       const moment = await readWbMoment(tx);
       const needs = snapshotNeeds(address, reader.viewer, moment.kinds, now);
       const read = await readPortion(tx, reader, moment, { needs: needs.first, after: null }, { ...(screenOf(address.path)?.limits ?? LIMITS), until: until.first }, {

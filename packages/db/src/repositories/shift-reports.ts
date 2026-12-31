@@ -4,7 +4,7 @@ import type { Database } from "../client.ts";
 import { isOwnerLogin } from "./chatter-activity.ts";
 import { listOnlyfansUnlockMatches } from "./onlyfans-unlocks.ts";
 import { saleWallSql } from "./purchase-target.ts";
-import { lastSentBefore, sendsBeforeSales } from "./sale-facts-cut.ts";
+import { STANDING_SALE, lastSentBefore, salesReportedBetween, sendsBeforeSales } from "./sale-facts-cut.ts";
 import type { SaleHomeShareRow } from "./sale-homes.ts";
 
 // The sales of a shift and their facts (Chat Memory week 4). The draft shift
@@ -82,6 +82,28 @@ async function readShiftSales(db: Database, input: ShiftSalesInput, withHomes: b
       ${fans}
     order by t.occurred_at, t.id`);
   return result.rows;
+}
+
+/** Purchases outside a screen's ordinary read, named in a current report or a decision delivery of its days. */
+export async function listReportSalesOutside(
+  db: Database,
+  input: { pageIds: "all" | readonly number[]; since: Date; from: Date; to: Date; now: Date; fromDay: string; toDay: string; users?: readonly number[] | undefined },
+): Promise<ShiftSale[]> {
+  if ((input.from <= input.since && input.to >= input.now) || input.pageIds.length === 0) return [];
+  const pages = input.pageIds === "all" ? sql`true` : sql`t.platform_account_id = any(${sql.param(input.pageIds.map(String))}::bigint[])`;
+  const result = await db.execute<ShiftSaleRow>(sql`
+    select t.id, t.platform_account_id as page_id, p.label, p.platform, t.fan_id, f.platform_user_id as fan_ref,
+      coalesce(f.display_name, f.username) as fan_name, t.canonical_type::text as kind, t.gross_amount_mills as gross,
+      t.creator_net_amount_mills as net, t.occurred_at
+    from transactions t
+    join pages p on p.id = t.platform_account_id
+    left join fans f on f.id = t.fan_id
+    where ${pages} and ${STANDING_SALE}
+      and t.occurred_at >= ${input.since.toISOString()}::timestamptz and t.occurred_at < ${input.now.toISOString()}::timestamptz
+      and (t.occurred_at < ${input.from.toISOString()}::timestamptz or t.occurred_at >= ${input.to.toISOString()}::timestamptz)
+      and t.id in (${salesReportedBetween(input.fromDay, input.toDay, input.users)})
+    order by t.occurred_at, t.id`);
+  return result.rows.map(shiftSaleOf);
 }
 
 const shiftSaleOf = (row: ShiftSaleRow): ShiftSale => ({

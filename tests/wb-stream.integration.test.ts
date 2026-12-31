@@ -347,11 +347,14 @@ describe("Workboard's rows on the wire", () => {
     const anna = await listen("anna", (await held("anna")).from);
     const bella = await listen("bella", (await held("bella")).from);
     await q("delete from user_page_assignments where user_id = $1", [users.anna]);
-    await rename("mia-1");
+    // The change of grant itself must wake the feed before any projected row moves.
     const [{ id }] = (await q("select id from pages where label = 'mia-1'")).rows as [{ id: unknown }];
     expect(await anna.until("revoke")).toEqual({ t: "revoke", what: { pages: [Number(id)] } });
+    await rename("mia-1");
     expect(await anna.until("resync")).toEqual({ t: "resync", why: "rights" });
     await anna.over();
+    expect(anna.events.some((event) => event.t === "rows" && event.changes.some((change) =>
+      change.k === "page" && change.i === String(id) && !("del" in change)))).toBe(false);
     expect(labels((await held("anna")).answer)).toEqual([]);
 
     // Signed out in another tab of the same browser.
