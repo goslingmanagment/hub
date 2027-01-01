@@ -1,5 +1,5 @@
 import {
-  isWbShiftSummary, parseWbCursor, WB_KIND_LANES, WbRowSet, wbDaysOutside, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
+  isWbPulseRoster, isWbShiftSummary, parseWbCursor, WB_KIND_LANES, WbRowSet, wbDaysOutside, wbLostBetween, wbNeedQueries, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbPageRead, type WbRowsAnswer, type WbViewer, type WireChange,
 } from "@agency_hub_core/shared";
 import { daysInRange } from "@agency_hub_core/look/moscow";
 import { baseOf, type RowsBase, type RowStore } from "./store.js";
@@ -17,6 +17,9 @@ const ROUNDS_MAX = 8;
 export interface RowsQuery {
   tier?: "1";
   held?: string[];
+  pulseRoster?: "1";
+  pulseThrough?: number;
+  pulseBuild?: string;
   need?: string[];
   more?: string;
   /** What changed after it, of the rows of a visit before; with what else they are of. */
@@ -50,6 +53,14 @@ async function waitUntil(reads: Iterable<Promise<void>>, until: number) {
   const deadline = new Promise<void>((done) => { timeout = setTimeout(done, left); });
   await Promise.race([Promise.allSettled(reads), deadline]);
   clearTimeout(timeout);
+}
+
+/** One identity for the same keys, even when a later reader needs their conversation
+ * analysis too. Only request the lighter projection if every Pulse reader accepts it. */
+function queriesOf(needs: readonly WbNeed[]): RowsQuery[] {
+  const pulse = needs.filter((part) => part.kind === "pulse");
+  const roster = pulse.length > 0 && pulse.every((part) => part.roster);
+  return wbNeedQueries(needs).map((need) => roster ? { need, pulseRoster: "1" } : { need });
 }
 
 /** A screen can use or retry each batch independently of its neighbours. */
@@ -104,6 +115,8 @@ export interface LoaderOptions {
 }
 
 export class RowLoader {
+  // A tab survives compatible upgrades. Key the build by the actual row, even across partial or keyed reads.
+  private readonly rosterBuild = new WeakMap<WireChange, string>();
   private readonly parts = new Map<string, Part>();
   private readonly queue = new Map<string, Part>();
   private flushing = false;
@@ -140,6 +153,9 @@ export class RowLoader {
         part = { need, holders: 0, state: "asked", error: null, attempts: 0 };
         this.parts.set(text, part);
         this.enqueue(text, part);
+      } else if (part.need.roster && !need.roster) {
+        // Before dispatch, one full read. In flight, let the roster land and ask only for the missing readings.
+        part.need = need;
       }
       part.holders += 1;
       return part;
@@ -307,10 +323,13 @@ export class RowLoader {
     }
     const base = first.base!;
     for (let round = 0; round < ROUNDS_MAX; round += 1) {
-      const needs = missing(rows, base.viewer).filter((need) => !asked.has(wbNeedText(need)));
+      const needs = missing(rows, base.viewer).filter((need) => {
+        const previous = asked.get(wbNeedText(need));
+        return !previous || (previous.roster && !need.roster);
+      });
       if (needs.length === 0) break;
       for (const need of needs) asked.set(wbNeedText(need), need);
-      for (const need of batchesOf(rows.missingDays(needs)).flatMap(wbNeedQueries)) await take({ need });
+      for (const query of batchesOf(rows.missingDays(needs)).flatMap(queriesOf)) await take(query);
     }
     if (this.walk !== walk || store.era !== era) throw new Outlived();
     this.clear();
@@ -349,6 +368,33 @@ export class RowLoader {
     return held.length ? { ...query, held } : query;
   }
 
+  /** Hold immutable rows across this request only. A changed or missing key costs a
+   * full read. Never join different revisions, or carry a reading across readers. */
+  private async withRoster(query: RowsQuery, part: WbNeed, era: number): Promise<WbRowsAnswer> {
+    const { ask, store } = this.options;
+    const pulseThrough = store.source.pulseThrough(part.pages![0]!);
+    if (pulseThrough === undefined) return ask(query);
+    const rows = store.source.read("pulse", { ...part, roster: true });
+    const roster = rows?.find(isWbPulseRoster);
+    if (!rows || !roster) return ask(query);
+    const buildOf = (row: WireChange) => this.rosterBuild.get(row) ?? store.base?.build;
+    const pulseBuild = buildOf(roster);
+    if (!pulseBuild || rows.some((row) => row.r <= pulseThrough && buildOf(row) !== pulseBuild)) return ask(query);
+    const answer = await ask({ ...query, pulseThrough, pulseBuild });
+    if (!answer.readings) return answer;
+    if (!this.current(answer, era)) throw new Outlived();
+    if (answer.build !== pulseBuild) return ask(query);
+    const held = new Map(rows.map((row) => [row.i, row]));
+    const filled = [...answer.rows];
+    for (const { i, r, reading } of answer.readings) {
+      const row = held.get(i);
+      if (!row || row.r !== r || (reading === null) !== (row.x.reading === undefined)) return ask(query);
+      filled.push(reading === null ? row : { ...row, x: { ...row.x, reading } });
+    }
+    const { readings: _, ...rest } = answer;
+    return { ...rest, rows: filled };
+  }
+
   private async *portions(
     first: RowsQuery,
     { background, parts, replacement }: { background?: boolean; parts?: readonly WbNeed[]; replacement?: Replacement },
@@ -360,16 +406,23 @@ export class RowLoader {
       while (query !== null) {
         const { store, ask } = this.options;
         const { era } = store;
-        const answer: WbRowsAnswer = await ask(background ? this.background(query) : query);
+        const part = parts?.length === 1 ? parts[0] : undefined;
+        const answer: WbRowsAnswer = part && !part.roster && wbPulsePageRead(part) && first.need?.[0] === wbNeedText(part)
+          ? await this.withRoster(query, part, era)
+          : await ask(background ? this.background(query) : query);
         const base = replacement ? replacement.base : store.base;
         const updates = base && store.era === era && sameScope(base, answer)
           ? await this.updatesTo(base, answer, era, !!replacement)
           : undefined;
         // Sets name only finished pages. Remember earlier portions too, without advancing the stream's cursor.
-        for (const row of answer.rows) if (row.k === "pulse" && !("del" in row)) seen.add(row.i);
+        for (const row of answer.rows) {
+          if (row.k !== "pulse" || "del" in row) continue;
+          seen.add(row.i);
+          this.rosterBuild.set(row, answer.build);
+        }
         const through = answer.sets.some(wbPulsePageRead) ? parseWbCursor(answer.cursor)?.chat : undefined;
         yield { ...answer, ...(updates && { updates }), ...(through !== undefined && { list: { kind: "pulse", through, seen } }) };
-        query = answer.more === null ? null : { more: answer.more };
+        query = answer.more === null ? null : { more: answer.more, ...(first.pulseRoster && { pulseRoster: first.pulseRoster }) };
       }
     } finally {
       release();
@@ -563,15 +616,15 @@ export class RowLoader {
     const era = store.era;
     let failure: unknown = null;
     // The days already here count towards the answer too. Hold them even if the screen closes mid-read.
-    const read = async (need: string[]) => {
+    const read = async (query: RowsQuery) => {
       try {
-        for await (const answer of this.portions({ need }, { parts: requested })) this.take(answer, era);
+        for await (const answer of this.portions(query, { parts: requested })) this.take(answer, era);
       } catch (error) {
         failure ??= error;
       }
     };
     let asked = parts;
-    await Promise.all(wbNeedQueries(first).map(read));
+    await Promise.all(queriesOf(first).map(read));
     const needed = (part: Part) => part.holders > 0 && this.parts.get(wbNeedText(part.need)) === part && !isWhole(store.source, part.need);
     if (pending.length && failure === null && store.era === era && parts.some(needed)) {
       // Let a healthy week finish. A stuck HTTP read must not hold the monthly chart
@@ -580,10 +633,10 @@ export class RowLoader {
       if (store.era === era) {
         asked = parts.filter(needed);
         const missing = store.source.missingDays(asked.map((part) => part.need));
-        await Promise.all(wbNeedQueries(missing).map(read));
+        await Promise.all(queriesOf(missing).map(read));
       }
     }
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       const text = wbNeedText(part.need);
       // The memory was replaced meanwhile, and with it every question.
       if (this.parts.get(text) !== part) continue;
@@ -591,8 +644,8 @@ export class RowLoader {
       // After a screen closes, trimming can evict days of its read. Do not mark those absent for a later visit.
       if (part.holders === 0 || isWhole(store.source, part.need)) {
         this.parts.delete(text);
-      } else if (store.era !== era || !asked.includes(part)) {
-        // A screen came back while another screen's gap was being read. Its part was never refused.
+      } else if (store.era !== era || !asked.includes(part) || (requested[index]?.roster && !part.need.roster)) {
+        // A late reader can need more than the dispatched projection. Its part was never refused.
         this.enqueue(text, part);
       } else if (superseded && part.attempts === 0) {
         // The stream passed the keyed read. Ask once now, then use the usual backoff if it happens again.
@@ -607,7 +660,7 @@ export class RowLoader {
         part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[0]);
       } else {
         part.state = "failed";
-        part.error = errorOf(failure ?? "Смена обновилась, загружаем детали ещё раз");
+        part.error = errorOf(failure ?? (part.need.kind === "pulse" ? "Список обновился, загружаем детали ещё раз" : "Смена обновилась, загружаем детали ещё раз"));
         part.timer = setTimeout(() => this.again(text, part), AGAIN_MS[Math.min(part.attempts, AGAIN_MS.length - 1)]);
         part.attempts += 1;
       }
@@ -628,7 +681,10 @@ export class RowLoader {
 
 const errorOf = (failure: unknown) => (failure instanceof Error ? failure : new Error(String(failure)));
 
-function waitingForDetail(rows: Pick<WbRowSet, "read">, { kind, keys }: WbNeed): boolean {
+function waitingForDetail(rows: Pick<WbRowSet, "read">, { kind, keys, ...where }: WbNeed): boolean {
+  if (kind === "pulse" && !where.roster) {
+    return !!rows.read(kind, keys ? { ...where, keys } : where, "resident")?.some(isWbPulseRoster);
+  }
   return kind === "shiftQuality" && !!keys && !!rows.read(kind, { keys }, "resident")?.some(isWbShiftSummary);
 }
 

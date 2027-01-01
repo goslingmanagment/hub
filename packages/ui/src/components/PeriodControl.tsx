@@ -22,9 +22,9 @@ const SERIES_MS = 350;
 const SETTLED_MS = 220;
 
 /**
- * The period picked here, ahead of `value`: the app draws a whole screen of it before it comes back, and until then the
- * dates and the next press go by the pick. A quick series of steps is one move over several weeks: the first is sent at
- * once, the ones after it together, so the weeks passed over are not asked for.
+ * Count arrow presses from the last pick, even while the screen is still opening a week.
+ * Send the first step at once and later steps together, skipping the weeks passed over.
+ * Only the screen's committed period may label its figures or mark a segment as selected.
  */
 function usePicked(value: PeriodSpec, onChange: (spec: PeriodSpec) => void) {
   const [picked, setPicked] = useState<PeriodSpec | null>(null);
@@ -42,7 +42,7 @@ function usePicked(value: PeriodSpec, onChange: (spec: PeriodSpec) => void) {
     startTransition(() => setPicked(null));
   }
   return {
-    shown: picked ?? value,
+    pending: picked,
     pick(spec: PeriodSpec) {
       window.clearTimeout(timer.current);
       setPicked(spec);
@@ -68,7 +68,7 @@ function usePicked(value: PeriodSpec, onChange: (spec: PeriodSpec) => void) {
  * The dates are always written («2–8 нояб.»), never a bare «Неделя». The arrows
  * step whole weeks and stop at the current one.
  */
-export function PeriodControl({ value: given, today, onChange, onAhead, className }: {
+export function PeriodControl({ value, today, onChange, onAhead, className }: {
   value: PeriodSpec;
   /** Today in Moscow (`moscowToday()`): the end of every period. */
   today: MoscowDay;
@@ -77,24 +77,29 @@ export function PeriodControl({ value: given, today, onChange, onAhead, classNam
   onAhead?: ((spec: PeriodSpec) => void) | undefined;
   className?: string;
 }) {
-  const { shown: value, pick: change, step } = usePicked(given, onChange);
+  const { pending, pick: change, step } = usePicked(value, onChange);
+  // A preset in flight does not change the week the arrows are beside.
+  const cursor = pending?.kind === "week" ? pending : value;
   const resolved = resolvePeriod(value, today);
   const mode = modeOf(value);
+  const requested = pending ? modeOf(pending) : null;
   const [customOpen, setCustomOpen] = useState(false);
   const customAnchor = useRef<HTMLDivElement>(null);
-  const atCurrentWeek = value.kind === "week" && value.monday >= mondayOf(today);
+  const atCurrentWeek = cursor.kind === "week" && cursor.monday >= mondayOf(today);
 
   function specOf(next: Exclude<Mode, "range">): PeriodSpec {
+    // Reselecting the visible preset cancels a pending switch, even on a past week.
+    if (next === mode) return value;
     return next === "week" ? { kind: "week", monday: mondayOf(today) } : { kind: "days", days: next === "14" ? 14 : 30 };
   }
   /** What an arrow listens to besides its press. */
   const ahead = (spec: () => PeriodSpec) => (onAhead ? { onMouseEnter: () => onAhead(spec()), onFocus: () => onAhead(spec()) } : {});
 
   return (
-    <div className={["ui-period", className].filter(Boolean).join(" ")} role="group" aria-label="Период">
+    <div className={["ui-period", className].filter(Boolean).join(" ")} role="group" aria-label="Период" aria-busy={pending !== null || undefined}>
       <div className="ui-period__dates">
         {value.kind === "week" && (
-          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => step(stepWeek(value, -1, today))} {...ahead(() => stepWeek(value, -1, today))}>
+          <button type="button" className="ui-period__arrow" aria-label="Неделя раньше" title="Неделя раньше" onClick={() => step(stepWeek(cursor, -1, today))} {...ahead(() => stepWeek(cursor, -1, today))}>
             <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
           </button>
         )}
@@ -113,20 +118,24 @@ export function PeriodControl({ value: given, today, onChange, onAhead, classNam
             aria-label="Неделя позже"
             title={atCurrentWeek ? "Это текущая неделя" : "Неделя позже"}
             disabled={atCurrentWeek}
-            onClick={() => step(stepWeek(value, 1, today))}
-            {...ahead(() => stepWeek(value, 1, today))}
+            onClick={() => step(stepWeek(cursor, 1, today))}
+            {...ahead(() => stepWeek(cursor, 1, today))}
           >
             <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
           </button>
+        )}
+        {pending?.kind === "week" && value.kind === "week" && (
+          <span className="ui-period__coming" aria-hidden>→ {resolvePeriod(pending, today).label}</span>
         )}
       </div>
       <div ref={customAnchor}>
         <Segmented<Mode>
           label="Длина периода"
           value={mode}
+          pending={requested}
           onChange={(next) => (next === "range" ? setCustomOpen(true) : change(specOf(next)))}
           onAhead={(next) => { if (next !== "range") onAhead?.(specOf(next)); }}
-          reselect={["range"]}
+          reselect={requested !== null && requested !== mode ? ["range", mode] : ["range"]}
           options={[
             { value: "week", label: "Неделя" },
             { value: "14", label: "14 дней" },

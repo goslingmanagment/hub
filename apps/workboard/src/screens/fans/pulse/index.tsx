@@ -206,7 +206,7 @@ function Page({
 }) {
   const pageLabel = page.pageLabel;
   const queue = requestedQueue(params);
-  const desk = usePulseDesk(pageLabel, user, queue, params.has("member"));
+  const desk = usePulseDesk(pageLabel, user, queue);
   useEffect(() => {
     document.title = "@" + page.account + " — Реактивация — Workboard";
     window.scrollTo(0, 0);
@@ -245,7 +245,7 @@ function Page({
       <div className="fp-desk">
         {data && groups ? (
           <Board key={pageLabel} params={params} view={view} board={data} unmarked={groups} mask={mask} user={user}
-            onSearch={desk.onSearch} retry={desk.error ? refresh : undefined} />
+            retry={desk.error ? refresh : undefined} />
         ) : (
           <div className="fp-blank" role="status" aria-busy={desk.pending}>
             {denied ? <>Доступ к странице изменился<button onClick={refresh}>Повторить</button></>
@@ -286,11 +286,10 @@ const requestedQueue = (params: URLSearchParams) => options.find((opt) => params
 const defaultSort = (view: Collection): Sort =>
   view === "tips" ? "tip" : view === "written" ? "author" : view === "upcoming" || view === "pause" ? "due" : "priority";
 
-function Board({ params, view, board, unmarked, mask, user, retry, onSearch }: {
+function Board({ params, view, board, unmarked, mask, user, retry }: {
   params: URLSearchParams; view: Collection; board: PulseBoard; unmarked: Collections; mask: boolean; user: number;
   /** The whole list did not come. */
   retry: (() => void) | undefined;
-  onSearch: (() => void) | undefined;
 }) {
   const [, setParams] = useSearchParams();
   const { isOwner } = useMe();
@@ -509,7 +508,6 @@ function Board({ params, view, board, unmarked, mask, user, retry, onSearch }: {
               <input
                 aria-label="Поиск по списку"
                 placeholder={mask ? "Имена скрыты" : "Фан, тема, # или ссылка"}
-                onFocus={onSearch}
                 title={mask ? undefined : "Поиск по фану, чаттеру, теме, месту в рейтинге или ссылке на чат"}
                 disabled={mask}
                 value={mask ? "" : query}

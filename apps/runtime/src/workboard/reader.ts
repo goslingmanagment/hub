@@ -21,14 +21,19 @@ export interface WbReader {
   journal?: boolean;
 }
 
+/** Also used for the extension's legacy reads, which have no row transport scope. */
+export function wbSignInOf(principal: HumanAuthPrincipal): WbSignIn {
+  return {
+    login: principal.previewOwnerId ?? principal.user.id, session: principal.authSessionId ?? null,
+    device: principal.deviceTokenId ?? principal.narrowDeviceTokenId ?? null,
+  };
+}
+
 /**
  * Whoever asks for the rows, by the rights they have at this moment. Refused: a device token that asks for everything (403).
  */
 export async function wbReaderOf(app: AppContext, principal: HumanAuthPrincipal, { scope, journal }: { scope: WbScope; journal?: "1" | undefined }, mark?: string): Promise<WbReader> {
-  const signIn = {
-    login: principal.previewOwnerId ?? principal.user.id, session: principal.authSessionId ?? null,
-    device: principal.deviceTokenId ?? principal.narrowDeviceTokenId ?? null,
-  };
+  const signIn = wbSignInOf(principal);
   if (scope === "all") {
     if (principal.authMethod !== "session") throw new ForbiddenError("A device token reads the rows with scope=narrow");
     return { mark, signIn, viewer: await wbViewerOf(app, principal), only: null, journal: journal === "1" };

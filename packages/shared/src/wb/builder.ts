@@ -71,6 +71,9 @@ function together(needs: readonly WbNeed[]): WbNeed[] {
     for (const key of need.keys) known.add(key);
     keys.set(need.kind, known);
     return false;
-  }).map(({ kind, pages, users, days }) => ({ kind, ...(pages ? { pages } : {}), ...(users ? { users } : {}), ...(days ? { days } : {}) }));
-  return [...parts, ...[...keys].map(([kind, asked]) => ({ kind, keys: [...asked] }))];
+  }).map(({ kind, pages, users, days, roster }) => ({ kind, ...(roster && { roster }), ...(pages ? { pages } : {}), ...(users ? { users } : {}), ...(days ? { days } : {}) }));
+  const roster = !needs.some((part) => part.kind === "pulse" && part.keys && !part.roster);
+  return [...parts, ...[...keys].map(([kind, asked]): WbNeed => ({
+    kind, keys: [...asked], ...(kind === "pulse" && roster && { roster: true }),
+  }))];
 }

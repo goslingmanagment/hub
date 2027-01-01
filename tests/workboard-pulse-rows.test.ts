@@ -46,7 +46,7 @@ it.each(["owner", "chatter"] as const)("never counts a partial page as whole for
   };
   const set = directory([[candidate.x.member, full.value.rows[0]!.rank!]]);
   const byKey = { kind: "pulse" as const, keys: [candidate.i] };
-  expect(shift(set)).toEqual({ ok: false, needs: [byKey] });
+  expect(shift(set)).toEqual({ ok: false, needs: [{ ...byKey, roster: true }] });
   set.load([byKey], [candidate]);
   expect(shift(set)).toMatchObject({ ok: true, value: { rows: full.value.rows } });
   const short = shift(set);
@@ -59,6 +59,24 @@ it.each(["owner", "chatter"] as const)("never counts a partial page as whole for
   expect(desk(set)).toEqual(desk(original));
   expect(shift(set)).toMatchObject({ ok: true, value: null });
   expect(wbBuild(fanPulseListBuilder, set, { pageLabel }, viewer, now)).toEqual(wbBuild(fanPulseListBuilder, original, { pageLabel }, viewer, now));
+
+  // A complete roster is not a complete conversation view. Through protects deletions,
+  // but must allow a full response to fill the missing reading at an unchanged revision.
+  const roster = directory([]);
+  const through = Math.max(...fans.map((row) => row.r));
+  const list = { kind: "pulse" as const, through, seen: new Set(fans.map((row) => row.i)) };
+  const brief = fans.map((row) => row.x.reading ? { ...row, x: { ...row.x, reading: null } } : row);
+  expect(wbBuild(fanPulseListBuilder, roster, { pageLabel }, viewer, now)).toEqual({ ok: false, needs: [{ ...need, roster: true }] });
+  roster.load([need], brief, list);
+  expect(lines(roster)).toEqual(lines(original));
+  expect(wbBuild(fanPulseListBuilder, roster, { pageLabel }, viewer, now)).toEqual(wbBuild(fanPulseListBuilder, original, { pageLabel }, viewer, now));
+  expect(desk(roster).ok).toBe(false);
+  roster.load([need], fans, list);
+  roster.apply(brief);
+  expect(desk(roster)).toEqual(desk(original));
+  roster.apply([{ k: "pulse", i: candidate.i, r: through + 1, del: 1 }]);
+  roster.load([need], fans, list);
+  expect(roster.read("pulse", byKey)).toEqual([]);
 
   const empty = directory([]);
   expect(shift(empty)).toMatchObject({ ok: true, value: { rows: [] } });

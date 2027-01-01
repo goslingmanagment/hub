@@ -28,7 +28,7 @@ function useHistory(p: Person, user: number, canRead: boolean, focus: string | u
   const { row, board } = p;
   const { pageLabel } = board.page;
   return useInfiniteQuery({
-    queryKey: ["contactHistory", user, pageLabel, row.member, row.tail, row.version, focus, p.basis],
+    queryKey: ["contactHistory", user, pageLabel, row.member, row.tail, row.version, row.lastKind, focus, p.basis],
     queryFn: ({ pageParam, signal }) => kernel.fanPulseHistory({
       params: { pageLabel, member: String(row.member) },
       query: { contact: "1", ...(pageParam ? { before: pageParam } : focus ? { focus } : {}) },

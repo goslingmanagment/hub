@@ -29,11 +29,11 @@ export const pulseEveryoneOf = ({ fans, chats, visibleChats }: WbPulseStanding) 
 const compare = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
 /** A fan as the lists have them at `at`: what the clock and their presence add to the row. */
-function fanOf({ x: { score, last: _, reading: _reading, contact, otherContact, ...fan } }: WireRow<"pulse">, rank: number | null, seen: Readonly<Record<string, string>>, at: number): WbPulseFan {
+function fanOf({ x: { score, last, reading: _reading, contact, otherContact, ...fan } }: WireRow<"pulse">, rank: number | null, seen: Readonly<Record<string, string>>, at: number): WbPulseFan {
   const seenAt = seen[fan.member] ?? null;
   const access = pulseAccessAt(fan.access, seenAt, at);
   return {
-    ...fan, ...(contact && { contact }), ...(otherContact && { otherContact }),
+    ...fan, ...(last && { lastKind: last.kind }), ...(contact && { contact }), ...(otherContact && { otherContact }),
     rank, seenAt, access, priority: pulsePriority({ score, ...fan, contact, otherContact, access }, seenAt, at),
   };
 }
@@ -43,14 +43,14 @@ export function pulseNamedOf(rows: WbRowSource, page: WireRow<"page">, named: re
   if (named.length === 0) return [];
   const seen = rows.one("presence", page.i)?.x ?? {};
   const ranks = new Map(named);
-  return rows.of("pulse", { keys: named.map(([member]) => `${page.i}:${member}`) }).map((row) => fanOf(row, ranks.get(row.x.member) ?? null, seen, at))
+  return rows.of("pulse", { roster: true, keys: named.map(([member]) => `${page.i}:${member}`) }).map((row) => fanOf(row, ranks.get(row.x.member) ?? null, seen, at))
     .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0));
 }
 
 /** The page's fans as the list has them at `at`: the active ones by what they spent, then the legacy ones. */
 export function pulseFansOf(rows: WbRowSource, page: WireRow<"page">, board: WbPulsePageDoc, at: number): WbPulseFan[] {
   const seen = rows.one("presence", page.i)?.x ?? {};
-  const fans = [...rows.of("pulse", { pages: [Number(page.i)] })]
+  const fans = [...rows.of("pulse", { roster: true, pages: [Number(page.i)] })]
     .sort((left, right) => right.x.grossMills - left.x.grossMills || compare(left.x.ref, right.x.ref) || left.x.member - right.x.member);
   const placed = (legacy: boolean, skipped: readonly number[]) => {
     const taken = new Set(skipped);

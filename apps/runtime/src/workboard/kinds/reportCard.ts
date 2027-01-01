@@ -1,10 +1,22 @@
 import { listStoredWbKeys, readWbRows } from "@agency_hub_core/db";
 
 import { reportCardRowFor, reportCardRowOf, type ReportCardRow } from "../../services/shift-report-row.ts";
+import { immutable } from "../documents.ts";
 import type { WbKind } from "../kind.ts";
 import { pack, unpack, type Packed } from "../packed.ts";
 import { REPORTS_SINCE } from "../report-keys.ts";
 import type { StoredReport } from "./report.ts";
+
+// The same immutable input is read in several journals. Unpack it once, never reuse a viewer's card.
+const inputs = new WeakMap<Packed<ReportCardRow>, ReportCardRow>();
+function cardInput(doc: Packed<ReportCardRow>): ReportCardRow {
+  if (!Object.isFrozen(doc)) return unpack(doc);
+  const found = inputs.get(doc);
+  if (found) return found;
+  const row = immutable(unpack(doc));
+  inputs.set(doc, row);
+  return row;
+}
 
 /**
  * What the lists of shifts say of each and its report. Made of the report's row and of nothing else, so it changes when
@@ -24,5 +36,5 @@ export const reportCardKind: WbKind<Packed<ReportCardRow>, null> = {
     });
   },
   allKeys: (db) => listStoredWbKeys(db, "report"),
-  forViewer: (row, viewer) => reportCardRowFor(unpack(row.doc), viewer),
+  forViewer: (row, viewer) => reportCardRowFor(cardInput(row.doc), viewer),
 };

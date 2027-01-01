@@ -4,6 +4,7 @@ import type { WbViewer } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
 import { customLeads } from "../services/custom-orders/index.ts";
+import { ledPhasesOf } from "../services/custom-orders/leaders.ts";
 import { reactivationAccess } from "../services/fan-sources.ts";
 import { chatTeamOf, colleaguesOf, ledPagesFor, pagesOfModels, personOfLogin, teamFactsFor, teamPagesFor, teamsOfPerson } from "../services/teams.ts";
 
@@ -35,6 +36,7 @@ export async function wbViewerOf(app: AppContext, principal: HumanAuthPrincipal)
     owner,
     personId,
     pages: reads === undefined ? null : new Set(reads),
+    customPhases: ledPhasesOf(facts, userId),
     customsPages: owner || leads.some((lead) => lead.userId === userId) ? null : new Set([...reads ?? [], ...customs]),
     reportUsers: new Set([userId, ...loginsOfLed(facts, ledPages, personId)]),
     ledPages,

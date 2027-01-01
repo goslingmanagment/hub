@@ -1,14 +1,20 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { customOrderCode, linkedCustomOrder } from "@agency_hub_core/shared";
+import { orderLink } from "@/shared/rows/ahead";
 import { consoleHref } from "@/shared/links";
 import "./waiting.css";
+
+function insideLink(link: string) {
+  const order = linkedCustomOrder(link);
+  return order === null ? { to: link.slice("/workboard".length) || "/" } : orderLink(customOrderCode(order));
+}
 
 /** A matter's link: Workboard's own (`/workboard/…`) inside the app, the console's by a page load. */
 export function goLink(link: string, children: ReactNode): ReactNode {
   if (link.startsWith("/workboard/") || link === "/workboard") {
-    const inside = link.slice("/workboard".length) || "/";
-    return <Link to={inside} className="wt-go">{children}</Link>;
+    return <Link {...insideLink(link)} className="wt-go">{children}</Link>;
   }
   return <a href={consoleHref(link)} className="wt-go">{children}</a>;
 }
@@ -37,8 +43,7 @@ export function lineLink(link: string, label: ReactNode): ReactNode {
 /** A line's title as its link: the title's own ink with a quiet line under it, Workboard's own inside the app. */
 export function titleLink(link: string, children: ReactNode): ReactNode {
   if (link.startsWith("/workboard/") || link === "/workboard") {
-    const inside = link.slice("/workboard".length) || "/";
-    return <Link to={inside} className="wt-link">{children}</Link>;
+    return <Link {...insideLink(link)} className="wt-link">{children}</Link>;
   }
   return <a href={consoleHref(link)} className="wt-link">{children}</a>;
 }

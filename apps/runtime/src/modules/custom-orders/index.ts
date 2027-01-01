@@ -61,7 +61,7 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
   server.get("/api/v1/custom-orders", { schema: routeSchemas.customOrdersBoard }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    const board = await fromRows(appContext, principal, customOrdersBoardBuilder, request.query);
+    const board = await fromRows(appContext, principal, customOrdersBoardBuilder, request.query, { mark: request.wbViewerMark });
     if (board === null) throw boardPageNotFound(request.query.pageLabel);
     return board;
   });
@@ -70,13 +70,13 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
   server.get("/api/v1/custom-orders/done", { schema: routeSchemas.customOrdersDone }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return fromRows(appContext, principal, customOrdersDoneBuilder, request.query);
+    return fromRows(appContext, principal, customOrdersDoneBuilder, request.query, { mark: request.wbViewerMark });
   });
 
   server.get("/api/v1/custom-orders/findings", { schema: routeSchemas.customFindingsList }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    return fromRows(appContext, principal, customFindingsListBuilder, {});
+    return fromRows(appContext, principal, customFindingsListBuilder, {}, { mark: request.wbViewerMark });
   });
 
   server.get("/api/v1/custom-orders/changes", { schema: routeSchemas.customOrderChanges }, async (request) => {
@@ -97,7 +97,7 @@ export function registerCustomOrderRoutes(server: ApiServer, ctx: ApiModuleConte
   server.get("/api/v1/custom-orders/:code", { schema: routeSchemas.customOrder }, async (request) => {
     const principal = await requirePrincipal(request);
     requireHumanPrincipal(principal);
-    const order = await fromRows(appContext, principal, customOrderBuilder, request.params);
+    const order = await fromRows(appContext, principal, customOrderBuilder, request.params, { mark: request.wbViewerMark });
     if (order === null) throw orderNotFound();
     return order;
   });

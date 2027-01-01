@@ -19,8 +19,8 @@ export const customOrderBuilder: WbBuilder<{ code: string }, WbCustomOrderDetail
   build(rows, query, viewer, now) {
     const id = parseCustomOrderCode(query.code);
     if (id === null) return null;
-    const board = customBoardOf(rows);
     const [row, detail] = [rows.one("custom", String(id)), rows.one("customDetail", String(id))];
+    const board = customBoardOf(rows);
     if (row === null || detail === null) return null;
     const me = customViewerOfRows(viewer, board);
     if (!seesOrder(me, { pageId: row.p ?? null })) return null;

@@ -123,6 +123,7 @@ export const contactBodySchema = z.strictObject({
   ]),
 });
 export type ContactBody = z.infer<typeof contactBodySchema>;
+const lineKind = z.enum(["fan", "us", "tip", "mass", "fundraiser", "deleted", "pending"]);
 const row = z.object({
   member: intId, ref: z.string(), conversation: z.string().nullable(), name: z.string(), handle: z.string().nullable(), rank: intId.nullable(),
   /** The team's name for the fan on this page only. */
@@ -132,6 +133,8 @@ const row = z.object({
   grossMills: mills, version: z.string(), subscribed: z.boolean(), seenAt: instant, hasChat: z.boolean(), partial: z.boolean(),
   /** Another one when a line at the chat's end came, changed or went, a broadcast too: `version` is what the decision goes by. */
   tail: z.string().optional(),
+  /** A change of mailing or post classification can leave the line and the decision unchanged. */
+  lastKind: lineKind.optional(),
   account: z.enum(["seen", "blocked", "deleted", "unchecked", "unknown", "legacy"]), checkedAt: instant,
   historyPaused: z.boolean().optional(),
   /** Timestamp only, of a fan line matching a possible stop request on this page. */
@@ -195,7 +198,7 @@ export const fanPulseListSchema = z.object({
   ...z.object(everyone).partial().shape,
 });
 const message = z.object({
-  id: z.string(), at: isoTimestamp, kind: z.enum(["fan", "us", "tip", "mass", "fundraiser", "deleted", "pending"]),
+  id: z.string(), at: isoTimestamp, kind: lineKind,
   sender: z.string().nullable(), text: z.string(), media: count, priceMills: mills.nullable(),
 });
 export const fanPulseHistorySchema = z.object({

@@ -6,8 +6,14 @@ export function isWbShiftSummary(row: WireRow | undefined): boolean {
   return row?.k === "shiftQuality" && typeof row.x === "object" && row.x !== null && "journal" in row.x;
 }
 
+export function isWbPulseRoster(row: WireRow | undefined): boolean {
+  return row?.k === "pulse" && (row as WireRow<"pulse">).x.reading === null;
+}
+
 /** Which rows of a kind: every condition given has to hold, none given — all of them. */
 export interface WbWhere {
+  /** A Pulse reader accepting rows without the conversation analysis. Coverage still concerns the same keys. */
+  roster?: true;
   keys?: readonly string[];
   pages?: readonly number[];
   /** A sale matches any user with a share, even when two of the person's logins share one sale. */
@@ -101,6 +107,11 @@ export class WbRowSet {
     return kept;
   }
 
+  /** A keyed read can know a later revision for one fan than the last complete page. */
+  pulseThrough(page: number): number | undefined {
+    return this.kinds.get("pulse")?.through?.get(page);
+  }
+
   /** Grows with every change of the kind: what was built of it before is old. */
   version(kind: WbKindName): number {
     return this.kinds.get(kind)?.version ?? 0;
@@ -124,9 +135,11 @@ export class WbRowSet {
         if (known === undefined) continue;
         this.forget(kept, known);
       } else {
-        if (change.p !== undefined && change.r <= (kept.through?.get(change.p) ?? -1)) continue;
-        // At the same revision a keyed answer can only upgrade a journal row, never downgrade it.
-        if (known !== undefined && known.r === change.r && !(isWbShiftSummary(known) && !isWbShiftSummary(change))) continue;
+        // An earlier snapshot cannot restore a missing key. It may supply the omitted
+        // reading of a key still present at exactly the same revision.
+        const enrich = known?.r === change.r && isWbPulseRoster(known) && !isWbPulseRoster(change);
+        if (!enrich && change.p !== undefined && change.r <= (kept.through?.get(change.p) ?? -1)) continue;
+        if (!enrich && known?.r === change.r && !(isWbShiftSummary(known) && !isWbShiftSummary(change))) continue;
         if (known !== undefined) this.forget(kept, known);
         kept.gone.delete(change.i);
         kept.rows.set(change.i, change);
@@ -294,7 +307,9 @@ export class WbRowSet {
         return null;
       }
     }
-    return this.candidates(kept, where).filter((row): row is WireRow<K> => wbMatches(row, where));
+    const selected = this.candidates(kept, where).filter((row): row is WireRow<K> => wbMatches(row, where));
+    // Whether a page is rich enough for Dialogues can change with any side read or live update.
+    return !inspect && kind === "pulse" && !where.roster && selected.some(isWbPulseRoster) ? null : selected;
   }
 
   /** The smallest list the conditions name. */

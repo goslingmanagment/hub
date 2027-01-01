@@ -8,6 +8,7 @@ import { Button, LinkButton, StatusDot } from "@agency_hub_core/ui";
 import { useOwnName } from "@/shared/identity";
 import { shiftPath, useBackState } from "@/shared/links";
 import { navWaiting, useWorkboardNav } from "@/shared/nav";
+import { reviewAhead } from "@/shared/reviewRead";
 import { useMe } from "@/shared/useMe";
 import { previewId } from "@/app/document";
 import { rowsOf, todayShiftsOf } from "@/shared/shifts/ownShifts";
@@ -62,7 +63,8 @@ export default function HomeHeader({ team: leadsTeam, both }: { team: boolean; b
             </LinkButton>
           </>
         ) : (
-          <LinkButton icon={ChartNoAxesCombined} to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"} state={{ back }}>
+          <LinkButton icon={ChartNoAxesCombined} to={current && who ? shiftPath(who, current.startedAt) : "/shifts/mine"} state={{ back }}
+            {...(current && who ? reviewAhead(who, current.startedAt, current.ongoing) : undefined)}>
             {current && who ? "Разбор смены" : "Мои смены"}
           </LinkButton>
         )}

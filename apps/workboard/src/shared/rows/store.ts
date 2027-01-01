@@ -57,7 +57,7 @@ export class RowStore {
     return this.at;
   }
 
-  get source(): Pick<WbRowSet, "read" | "missingDays" | "heldForTier"> {
+  get source(): Pick<WbRowSet, "read" | "missingDays" | "heldForTier" | "pulseThrough"> {
     return this.rows;
   }
 

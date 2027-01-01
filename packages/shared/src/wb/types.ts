@@ -67,6 +67,8 @@ export interface WbViewer {
   chatPages: ReadonlySet<number> | null;
   /** Null — every one, the orders of no page too. */
   customsPages: ReadonlySet<number> | null;
+  /** Present on new readers. A working page can stay while the login loses a phase on it. */
+  customPhases?: { check: number[]; shoot: number[] };
   /** The logins whose shift reports they read, their own too. */
   reportUsers: ReadonlySet<number>;
   /** The pages of the teams they lead. */

@@ -46,9 +46,9 @@ export const customRightsOf = ({ p, x }: WireRow<"custom">): CustomRightsOrder =
   pageId: p ?? null, state: x.state, acceptedByUserId: x.acceptedByUserId, holdReason: x.holdReason, issue: x.issue, fanAskedAt: x.fanAskedAt,
 });
 
-/** The orders of these days the reader sees; `days` ends with `WB_CUSTOM_LIVE_DAY` to have the ones not ended. */
-export const customRowsSeen = (rows: WbRowSource, viewer: CustomViewer, days: { from: string; to: string }): WireRow<"custom">[] =>
-  rows.of("custom", { days }).filter((row) => seesOrder(viewer, { pageId: row.p ?? null }));
+/** The orders of the selection that the reader sees. */
+export const customRowsSeen = (orders: readonly WireRow<"custom">[], viewer: CustomViewer): WireRow<"custom">[] =>
+  orders.filter((row) => seesOrder(viewer, { pageId: row.p ?? null }));
 
 /** An order on the board's lists: without its card, with the steps the reader may take from the list. */
 export function customBoardOrderOf(row: WireRow<"custom">, viewer: CustomViewer, now: Date): WbCustomBoardOrder {

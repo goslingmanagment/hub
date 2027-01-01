@@ -43,7 +43,7 @@ export interface WbPulseFan {
   alias?: string | undefined;
   /** The key of their avatar (`/api/v1/avatars/<key>`): only while the page sees the account. */
   avatar?: string | undefined;
-  grossMills: number; version: string; tail?: string | undefined; subscribed: boolean; seenAt: string | null; hasChat: boolean; partial: boolean;
+  grossMills: number; version: string; tail?: string | undefined; lastKind?: WbPulseLine["kind"] | undefined; subscribed: boolean; seenAt: string | null; hasChat: boolean; partial: boolean;
   account: "seen" | "blocked" | "deleted" | "unchecked" | "unknown" | "legacy"; checkedAt: string | null;
   historyPaused?: boolean | undefined;
   stopAt?: string | null | undefined;
@@ -99,11 +99,12 @@ export interface WbPulseLine {
  * by the builder: the place (`pulsePage`), when they were last seen (`presence`) and the time-sensitive priority
  * (`pulsePriority`). Deferred chats use the stored score.
  */
-export interface WbPulseDoc extends Omit<WbPulseFan, "rank" | "seenAt" | "priority" | "contact" | "otherContact"> {
+export interface WbPulseDoc extends Omit<WbPulseFan, "lastKind" | "rank" | "seenAt" | "priority" | "contact" | "otherContact"> {
   contact: WbPulseContact | null;
   otherContact: WbPulseOtherContact | null;
   score: number;
   last: WbPulseLine | null;
   /** Only the contact view reads this. Never part of the text-free roster. */
-  reading?: ContactReading | undefined;
+  // null means that a reading exists but this roster request omitted it.
+  reading?: ContactReading | null | undefined;
 }

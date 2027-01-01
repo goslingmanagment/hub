@@ -74,6 +74,12 @@ export function parseCustomOrderCode(text: string): number | null {
   return Number.isSafeInteger(id) ? id : null;
 }
 
+/** A direct Workboard link in the reader's waiting list. Leave filtered lists and external links alone. */
+export function linkedCustomOrder(link: string | null): number | null {
+  const prefix = "/workboard/customs/";
+  return link?.startsWith(prefix) ? parseCustomOrderCode(link.slice(prefix.length)) : null;
+}
+
 const OPEN: readonly CustomOrderState[] = ["recorded", "paid", "checked", "at_model", "partly", "shot", "revision", "refused"];
 export { OPEN as ACTIVE_CUSTOM_STATES };
 const NOT_ENDED: readonly CustomOrderState[] = [...OPEN, "given"];

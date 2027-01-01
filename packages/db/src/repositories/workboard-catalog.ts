@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { doubtWbKind } from "./workboard-rows.ts";
 
 /** Where what is tracked for Workboard's rows (`wb_tracked`, 0487) and the database itself say different things. */
 export interface WbTrackDrift {
@@ -55,5 +56,7 @@ export async function switchWbTracking(db: Database, table: string, on: boolean)
     await tx.execute(sql`set local lock_timeout = '5s'`);
     const action = sql.raw(on ? "enable" : "disable");
     await tx.execute(sql`alter table ${sql.identifier(table)} ${action} trigger wb_touch_row, ${action} trigger wb_touch_update, ${action} trigger wb_touch_all`);
+    // With no marks, an empty queue cannot prove that the classification of an open transcript is current.
+    if (!on && (table === "message_archive" || table === "dm_live_messages")) await doubtWbKind(tx, "burst", new Date());
   });
 }

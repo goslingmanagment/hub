@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
-import { isMatterInfoKind, waitingProductOf } from "@agency_hub_core/contracts";
+import { todayMatters, WB_CLAIM_KIND, WB_PERSONAL_LINKS } from "@agency_hub_core/shared";
 import { Button, toast } from "@agency_hub_core/ui";
 import { formatDateTime } from "@agency_hub_core/look/format";
 import { previewId } from "@/app/document";
@@ -21,10 +21,6 @@ import { rowLink, titleLink } from "./links";
 /**
  * A colleague wrote your sale to themself (or half): it counts as written at once, you are told (owner, 2026-11-21).
  * The notice stays a week unanswered; «Не согласен» has no deadline.
- */
-export const CLAIM_KIND = "sale.claim";
-
-/**
  * The answer to a colleague's take, in the line itself: the sale may be on none of the person's boards (it waits for
  * their next shift), and one press is all an answer is. «Понятно» closes it; «Не согласен» sends it to whoever decides.
  * The line's title opens their board at that row (`titleLink`), so what is answered about is one press away.
@@ -46,8 +42,8 @@ export function ClaimAnswer({ claimId }: { claimId: number }) {
 }
 
 function Row({ matter, now }: { matter: OpenMatter; now: number }) {
-  const since = waitingSince(matter);
-  const claim = matter.kind === CLAIM_KIND;
+  const since = waitingSince(matter, now);
+  const claim = matter.kind === WB_CLAIM_KIND;
   const claimId = claim && typeof matter.evidence.claimId === "number" ? matter.evidence.claimId : null;
   const why = claim && typeof matter.evidence.note === "string" && matter.evidence.note.trim() !== "" ? matter.evidence.note.trim() : null;
   const pages = matter.pageLabels.join(", ");
@@ -72,18 +68,13 @@ function Row({ matter, now }: { matter: OpenMatter; now: number }) {
 }
 
 /** How many lines «Сегодня» shows; the rest are in «Ждут вас». */
-const SHOWN = 3;
+const SHOWN = WB_PERSONAL_LINKS.matters;
 
 /** `workboardOnly`: the owner's, whose Workboard list is Workboard's cut (the rest waits in Hub's «Ждут вас»). */
 export function useMyMatters(workboardOnly: boolean) {
   const { leadsTeam } = useMe();
   const list = useMatters(leadsTeam ? "all" : "inbox");
-  const matters = useMemo(() => (list.data?.matters ?? [])
-    .filter((matter) => matter.mine && !isMatterInfoKind(matter.kind) && (!workboardOnly || waitingProductOf(matter.kind) === "workboard"))
-    .map((matter) => ({ matter, since: waitingSince(matter) }))
-    // A colleague's take comes first: the person's money moved by it. Then the longest waiting.
-    .sort((left, right) => Number(right.matter.kind === CLAIM_KIND) - Number(left.matter.kind === CLAIM_KIND)
-      || left.since.localeCompare(right.since) || left.matter.id - right.matter.id), [list.data?.matters, workboardOnly]);
+  const matters = useMemo(() => list.data ? todayMatters(list.data.matters, workboardOnly, Date.parse(list.data.serverNow)) : [], [list.data, workboardOnly]);
   const now = list.data ? Date.parse(list.data.serverNow) : Date.now();
   return { list, matters, now, personal: !leadsTeam };
 }

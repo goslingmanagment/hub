@@ -1,11 +1,12 @@
-import { readWbKeys, readWbRows, type Database } from "@agency_hub_core/db";
+import { readWbKeys, readWbScreenKeys, type Database, type WbRowKey } from "@agency_hub_core/db";
 import {
-  isWbShiftSummary, packViewer, parseWbCursor, parseWbNeed, visible, wbDaysOutside, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
+  isWbPulseRoster, isWbShiftSummary, packViewer, parseWbCursor, parseWbNeed, visible, wbDaysOutside, wbNeedText, wbPeriodRead, wbPulsePageRead, WB_NEEDS_TEXT_MAX, type WbCursor, type WbNeed, type WbRowsAnswer, type WbRowsState, type WireRow,
 } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { BadRequestError } from "../services/errors.ts";
 import { tierNeeds } from "./depths.ts";
+import { readDocuments } from "./documents.ts";
 import { readWbMoment, WB_SCHEMA, type WbMoment } from "./moment.ts";
 import { wbCutOf, wbRightsOf, type WbReader } from "./reader.ts";
 import { filled, inViewerSnapshot } from "./rows-read.ts";
@@ -41,7 +42,7 @@ interface Rest {
   after: string | null;
 }
 
-interface Portion extends Pick<WbRowsState, "rows" | "sets" | "absent"> {
+interface Portion extends Pick<WbRowsState, "rows" | "sets" | "absent">, Pick<WbRowsAnswer, "readings"> {
   rest: Rest | null;
   /** So many of the rows are of the parts that are here whole; the others are the beginning of the next one. */
   whole: number;
@@ -58,33 +59,58 @@ export const wholeOf = ({ rows, sets, whole }: Portion): Pick<Portion, "rows" | 
  */
 export async function readPortion(
   tx: Database, { viewer, journal }: WbReader, moment: WbMoment, asked: Rest, limits: WbLimits = PORTION,
-  { before = [], portion = emptyPortion(), detailsFor }: { before?: readonly WireRow[]; portion?: Portion; detailsFor?: (rows: readonly WireRow[]) => ReadonlySet<number> } = {},
+  { db, warm = false, before = [], portion = emptyPortion(), detailsFor, roster = false, pulseThrough }: {
+    db?: Database; warm?: boolean; before?: readonly WireRow[]; portion?: Portion;
+    detailsFor?: (rows: readonly WireRow[]) => ReadonlySet<number>;
+    roster?: boolean; pulseThrough?: number | undefined;
+  } = {},
 ): Promise<Portion> {
   // A range and a detail can ask for the same shift in either order. Send the richer answer once.
   let selected: ReadonlySet<number> | undefined;
   const detailed = new Set(asked.needs.flatMap((need) => need.kind === "shiftQuality" ? need.keys ?? [] : []));
-  const given = new Set(before.filter((row) => !isWbShiftSummary(row) || !detailed.has(row.i)).map((row) => `${row.k}:${row.i}`));
+  const given = new Set(before
+    .filter((row) => (!isWbShiftSummary(row) || !detailed.has(row.i)) && (roster || !isWbPulseRoster(row)))
+    .map((row) => `${row.k}:${row.i}`));
   let bytes = 0;
+  let lastTurn = Date.now();
+  let visited = 0;
   const late = () => limits.until !== undefined && Date.now() > limits.until;
 
+  // Only the two pieces of the page and the initial warm journal are planned by the server.
+  // Batch their small key lists. The documents themselves still come one slice at a time.
+  const parts = (limits.until !== undefined || warm) && asked.after === null && !late()
+    ? asked.needs.filter(({ kind }) => kind !== "sale" && kind !== "pulse" && filled(moment.kinds, kind))
+    : [];
+  const starts = parts.length >= 3 ? await readWbScreenKeys(tx, parts, LOOKED_AT_ONCE) : undefined;
+
   /** The rows of these keys, in their order. The last one that went in; null — all of them did. */
-  const give = async (need: WbNeed, keys: readonly string[]): Promise<{ stoppedAfter: string | null } | null> => {
+  const give = async (need: WbNeed, keys: readonly WbRowKey[]): Promise<{ stoppedAfter: string | null } | null> => {
     let last: string | null = null;
     const began = bytes;
     for (let from = 0, atOnce = READ_FIRST; from < keys.length;) {
       if (late()) return { stoppedAfter: last };
       const slice = keys.slice(from, from + atOnce);
-      const fresh = slice.filter((key) => !given.has(`${need.kind}:${key}`));
-      const stored = new Map((fresh.length ? await readWbRows(tx, [{ kind: need.kind, keys: fresh }]) : []).map((row) => [row.key, row]));
-      for (const key of slice) {
+      const fresh = slice.filter(({ key }) => !given.has(`${need.kind}:${key}`));
+      const stored = await readDocuments(db, tx, moment.epoch, need.kind, fresh);
+      for (const { key } of slice) {
+        // A hot journal can run through thousands of cached documents without giving the API another turn.
+        if (limits.until === undefined && visited++ % 64 === 0 && Date.now() - lastTurn >= 8) {
+          await new Promise<void>((resume) => { setImmediate(resume); });
+          lastTurn = Date.now();
+        }
         const row = stored.get(key);
         const detail = row?.kind === "shiftQuality" && (detailed.has(key) || (row.userId !== null && selected?.has(row.userId)));
-        const wire = row === undefined ? null : wireOf(row, viewer, journal && !detail);
+        const wire = row === undefined ? null : wireOf(row, viewer, journal && !detail, roster);
         if (wire !== null) {
-          const size = Buffer.byteLength(JSON.stringify(wire));
-          if (portion.rows.length > 0 && (portion.rows.length >= limits.rows || bytes + size > limits.bytes)) return { stoppedAfter: last };
+          // Count the bytes actually sent. A complete page may already be held in the tab.
+          const supplement = pulseThrough !== undefined && wire.k === "pulse" && wire.r <= pulseThrough
+            ? { i: wire.i, r: wire.r, reading: (wire as WireRow<"pulse">).x.reading ?? null } : null;
+          const size = Buffer.byteLength(JSON.stringify(supplement ?? wire));
+          const count = portion.rows.length + (portion.readings?.length ?? 0);
+          if (count > 0 && (count >= limits.rows || bytes + size > limits.bytes)) return { stoppedAfter: last };
           bytes += size;
-          portion.rows.push(wire);
+          if (supplement) (portion.readings ??= []).push(supplement);
+          else portion.rows.push(wire);
           given.add(`${need.kind}:${key}`);
         }
         last = key;
@@ -109,8 +135,9 @@ export async function readPortion(
     if (need.kind === "shiftQuality" && detailsFor) selected ??= detailsFor(portion.rows);
     if (need.keys !== undefined) {
       const keys = [...new Set(need.keys)].sort();
-      const seen = new Set((await readWbKeys(tx, { ...need, keys }, null, keys.length)).filter((row) => visible(row.audience, viewer)).map((row) => row.key));
-      const cut = await give(need, keys.filter((key) => seen.has(key)));
+      const looked = starts?.get(need)?.rows ?? await readWbKeys(tx, { ...need, keys }, null, keys.length);
+      const seen = new Map(looked.filter((row) => visible(row.audience, viewer)).map((row) => [row.key, row]));
+      const cut = await give(need, keys.flatMap((key) => seen.get(key) ?? []));
       const done = cut === null ? keys : keys.filter((key) => cut.stoppedAfter !== null && key <= cut.stoppedAfter);
       if (done.length > 0) portion.sets.push({ ...need, keys: done });
       portion.whole = portion.rows.length;
@@ -120,13 +147,14 @@ export async function readPortion(
     }
     let after = at === 0 ? asked.after : null;
     for (;;) {
-      const looked = await readWbKeys(tx, need, after, LOOKED_AT_ONCE);
-      const cut = await give(need, looked.filter((row) => visible(row.audience, viewer)).map((row) => row.key));
+      const start = after === null ? starts?.get(need) : undefined;
+      const looked = start?.rows ?? await readWbKeys(tx, need, after, LOOKED_AT_ONCE);
+      const cut = await give(need, looked.filter((row) => visible(row.audience, viewer)));
       if (cut !== null) {
         portion.rest = { needs: [need, ...later], after: cut.stoppedAfter ?? after };
         return portion;
       }
-      if (looked.length < LOOKED_AT_ONCE) break;
+      if (!start?.more && looked.length < LOOKED_AT_ONCE) break;
       after = looked.at(-1)!.key;
     }
     portion.sets.push(need);
@@ -155,6 +183,9 @@ interface More {
 
 export interface WbRowsAsk {
   tier?: "1" | undefined;
+  pulseRoster?: "1" | undefined;
+  pulseThrough?: number | undefined;
+  pulseBuild?: string | undefined;
   held?: string | readonly string[] | undefined;
   need?: string | readonly string[] | undefined;
   more?: string | undefined;
@@ -209,9 +240,13 @@ export function readRowsAnswer(app: Pick<AppContext, "db">, reader: WbReader, as
       && needs.some(({ kind }) => kind === "sale" || kind === "shiftQuality")
       && needs.every(wbPeriodRead);
     const limits = pulsePages ? PULSE : period ? PERIOD : warm ? WARM_JOURNAL : PORTION;
-    const { rest, ...portion } = await readPortion(tx, reader, moment, { needs, after }, limits);
+    // A projection hint changes no keys. Older servers ignore it and supply full rows.
+    const roster = reader.only === null && !tier && ask.pulseRoster === "1";
+    const pulseThrough = pulsePages && needs.length === 1 && !roster && ask.pulseBuild === build ? ask.pulseThrough : undefined;
+    const { rest, readings, ...portion } = await readPortion(tx, reader, moment, { needs, after }, limits, { db: app.db, warm, roster, pulseThrough });
     return {
       ...wbRowsState(moment, reader, build, now, portion),
+      ...(readings && { readings }),
       cursor: started,
       ...(started !== moment.cursor && { readAt: moment.cursor }),
       more: rest === null ? null : moreText({ ...(tier && { tier }), ...(pulsePages && { pulsePages }), needs: rest.needs.map(wbNeedText), after: rest.after, epoch: moment.epoch, cursor: started }),

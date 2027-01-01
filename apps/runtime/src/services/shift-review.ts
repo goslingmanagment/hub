@@ -106,8 +106,13 @@ export function everyoneSpan(start: number, end: number, now: Date): { from: Dat
 export const slotSpan = (start: number, end: number): { from: Date; to: Date } => ({ from: new Date(start - DAY_MS), to: new Date(end + DAY_MS) });
 
 /** The starts of the shifts beside the one found: the previous one only when it is whole in the work read (`neighbourSpan`). Pure. */
-export function neighboursOf(found: { previous: ComputedWork | null; next: ComputedWork | null }, at: number): Pick<TeamShiftReviewResponse, "previousAt" | "nextAt" | "nextOngoing"> {
-  const { previous, next } = found;
+export function neighboursOf(
+  found: { previous: ComputedWork | null; next: ComputedWork | null }, at: number, canOpen?: (shift: ComputedWork) => boolean,
+): Pick<TeamShiftReviewResponse, "previousAt" | "nextAt" | "nextOngoing"> {
+  // The actual neighbours still bound the calculation. Only navigation depends on who is looking.
+  const allowed = (one: ComputedWork | null) => one && canOpen && !canOpen(one) ? null : one;
+  const previous = allowed(found.previous);
+  const next = allowed(found.next);
   return {
     previousAt: previous === null || previous.startedAt < at - SHIFT_REVIEW_NEIGHBOUR_DAYS * DAY_MS ? null : new Date(previous.startedAt).toISOString(),
     nextAt: next === null ? null : new Date(next.startedAt).toISOString(),
@@ -438,7 +443,11 @@ export async function readTeamShiftReview(
   // Anyone else reads the review WHOLE (transcripts, «откуда текст») on the pages of their teams (answer 4):
   // `teamPagesFor`, services/teams.ts, as they are at the moment of the review itself. A shift with none of them is not
   // theirs to open.
-  const grantedPageIds = async (db: Database) => (await teamPagesFor({ db }, { ...principal })) ?? [];
+  const grantedPageIds = async (db: Database) => {
+    const current = (await teamPagesFor({ db }, { ...principal })) ?? [];
+    const ceiling = options.pageCeiling;
+    return ceiling === undefined ? current : current.filter((page) => ceiling.includes(page));
+  };
   const { review, pagesRead } = await computeShiftReview(app, query, { ...options, grantedPageIds, hideNobody: true });
   if (pagesRead === 0) throw new NotFoundError("The person has no shift at that time");
   return review;
@@ -485,6 +494,8 @@ export interface ShiftTalk {
 }
 
 export interface ShiftReviewRead {
+  /** A shared computation cannot grow beyond the pages under which it was requested. */
+  pageCeiling?: readonly number[] | undefined;
   /** A closed shift's talk may be the one of up to ten minutes ago (`heldTalk`): the parts of a review are asked one by one. */
   holdTalk?: boolean | undefined;
 }
@@ -951,7 +962,7 @@ async function reviewAtMoment(
       }),
       salesNetMills: byRule === null ? heldNetMills(visibleSales) : byRule.salesNetMills,
     },
-    ...neighboursOf(found, at),
+    ...neighboursOf(found, at, granted === null ? undefined : (one) => shiftPageLabels(one).some((label) => personPageIds.has(label))),
     activity: talk.activity,
     chats: out,
     sales: (byRule === null ? listed : listed.sort((a, b) => a.sale.occurredAt.getTime() - b.sale.occurredAt.getTime() || a.sale.transactionId - b.sale.transactionId)).map(rowOf),

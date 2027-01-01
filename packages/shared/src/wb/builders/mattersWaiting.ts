@@ -19,7 +19,7 @@ export const mattersWaitingBuilder: WbBuilder<WaitingQuery, WaitingAnswer> = {
   build(rows, query, viewer, now) {
     const checks = new Map(rows.of("matterCheck").map((row) => [row.i, row.x]));
     return waitingAnswer({
-      matters: mattersRead(rows, viewer).filter((one) => one.mine).filter(inWaitingView(query)).map(({ row }) => row.x),
+      matters: mattersRead(rows.of("matter"), viewer).filter((one) => one.mine).filter(inWaitingView(query)).map(({ row }) => row.x),
       kindState: (kind) => checks.get(kind) ?? { checked: true, applicable: true },
       trackedKinds: matterChecksOf(rows, viewer).map((row) => row.i).filter((kind) => !isMatterInfoKind(kind)),
       customOrders: waitingOrders(rows, viewer),

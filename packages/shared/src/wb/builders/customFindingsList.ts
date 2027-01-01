@@ -3,7 +3,7 @@ import type { WbBuilder } from "../builder.ts";
 import { byNewest, customBoardOf, customViewerOfRows } from "../customs.ts";
 import type { WbCustomBoardDoc } from "../kinds/custom.ts";
 import type { WbFindingDoc } from "../kinds/finding.ts";
-import type { WbRowSource } from "../rows.ts";
+import type { WireRow } from "../types.ts";
 
 /** How long a custom an agent dismissed may be brought back by a person. */
 export const CUSTOM_FINDING_DISMISSED_DAYS = 14;
@@ -18,9 +18,9 @@ export interface WbCustomFindingsList {
 }
 
 /** The findings the reader may resolve: the open ones, and those an agent dismissed lately; the newest first. */
-export function customFindingsShown(rows: WbRowSource, viewer: CustomViewer, board: WbCustomBoardDoc, now: Date) {
+export function customFindingsShown(rows: readonly WireRow<"finding">[], viewer: CustomViewer, board: WbCustomBoardDoc, now: Date) {
   const since = now.getTime() - CUSTOM_FINDING_DISMISSED_DAYS * 86_400_000;
-  const mine = rows.of("finding").filter((row) => mayResolveCustomFinding(viewer, { pageId: row.p ?? null })).map(({ i, x }): WbCustomFinding => {
+  const mine = rows.filter((row) => mayResolveCustomFinding(viewer, { pageId: row.p ?? null })).map(({ i, x }): WbCustomFinding => {
     const { resolvedByKeyId, ...finding } = x;
     return { ...finding, id: Number(i), resolvedByAgent: resolvedByKeyId === null ? null : board.agents[resolvedByKeyId] ?? "агент" };
   });
@@ -34,8 +34,9 @@ export function customFindingsShown(rows: WbRowSource, viewer: CustomViewer, boa
 export const customFindingsListBuilder: WbBuilder<Record<never, never>, WbCustomFindingsList> = {
   operation: "customFindingsList",
   build(rows, _query, viewer, now) {
+    const found = rows.of("finding");
     const board = customBoardOf(rows);
-    const { open, dismissed } = customFindingsShown(rows, customViewerOfRows(viewer, board), board, now);
+    const { open, dismissed } = customFindingsShown(found, customViewerOfRows(viewer, board), board, now);
     return { findings: open, dismissedByAgent: dismissed, serverNow: now.toISOString() };
   },
 };

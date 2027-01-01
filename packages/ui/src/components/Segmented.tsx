@@ -20,10 +20,12 @@ export interface SegmentedOption<V extends string | number> {
  * Two to five values of one filter of this list, all visible. Not for sections
  * (that is Tabs) and not for on/off. The picked one is raised on the track.
  */
-export function Segmented<V extends string | number>({ options, value, onChange, onAhead, label, size = "md", reselect, className }: {
+export function Segmented<V extends string | number>({ options, value, pending, onChange, onAhead, label, size = "md", reselect, className }: {
   options: readonly SegmentedOption<V>[];
   /** Null: none is picked (a range of one's own beside the ready ones). */
   value: V | null;
+  /** Announce the requested option while the selected one still describes the screen. */
+  pending?: V | null;
   onChange: (value: V) => void;
   /** The pointer or the focus is on a value: what it shows may be asked for before the press. */
   onAhead?: (value: V) => void;
@@ -44,6 +46,7 @@ export function Segmented<V extends string | number>({ options, value, onChange,
             key={option.value}
             type="button"
             className="ui-seg__item"
+            aria-busy={option.value === pending || undefined}
             aria-pressed={option.value === value}
             disabled={option.disabled}
             onMouseEnter={() => onAhead?.(option.value)}

@@ -1,11 +1,14 @@
 import { gzipSync } from "node:zlib";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import * as db from "@agency_hub_core/db";
 import type { Database, KeptShiftReview, ShiftToReview } from "@agency_hub_core/db";
 import type { ComputedWork, WbWorkDoc } from "@agency_hub_core/shared";
 
-import { giveReview, reviewToCheck, reviewToMake, salePagesOf, workAround, type RowWork } from "../apps/runtime/src/services/shift-review-ready.ts";
+import type { AuthPrincipal } from "../apps/runtime/src/services/auth.ts";
+import * as teams from "../apps/runtime/src/services/teams.ts";
+import { giveReview, readReadyReview, reviewToCheck, reviewToMake, salePagesOf, workAround, type RowWork } from "../apps/runtime/src/services/shift-review-ready.ts";
 
 // When a ready review of a closed shift stands (services/shift-review-ready.ts), as far as the work around it says so:
 // whatever moves its numbers moves the mark, and a colleague at work this minute does not, or nothing would ever stand.
@@ -57,6 +60,23 @@ describe("the work a ready review was made of", () => {
     expect(beside(400)).not.toBe(beside(170));
   });
 
+  it("shows a navigation arrow only for a shift with a readable page, leaving the facts alone", () => {
+    const before = row(ME, work(-240, -60));
+    const after = row(ME, work(300, 420, { ongoing: true }));
+    const rows = [before, row(ME, mine), after];
+    // Access to the current page alone cannot open either neighbour.
+    for (const [i, other] of [before, after].entries()) {
+      other.doc.pages = other.doc.pages.map((page) => ({ ...page, id: i + 2, label: "other" }));
+      other.work.pages = new Map([["other", 60]]);
+      other.work.messages = new Map([["other", 5]]);
+    }
+    const owner = around(rows);
+    expect(owner?.neighbours).toEqual({ previousAt: new Date(at(-240)).toISOString(), nextAt: new Date(at(300)).toISOString(), nextOngoing: true });
+    expect(around(rows, { reader: new Set([1]) })).toEqual({ mark: owner!.mark, neighbours: { previousAt: null, nextAt: null, nextOngoing: false } });
+    expect(around(rows, { reader: new Set([1, 2]) })?.neighbours).toEqual({ previousAt: new Date(at(-240)).toISOString(), nextAt: null, nextOngoing: false });
+    expect(around(rows, { reader: new Set([1, 2, 3]) })).toEqual(owner);
+  });
+
   it("is of no shift that is not there: joined, moved on, going again", () => {
     expect(around([row(ME, work(0, 181))])).toBeNull();
     expect(around([row(ME, work(-30, 180))])).toBeNull();
@@ -78,6 +98,29 @@ describe("whose a ready review is", () => {
     expect(salePagesOf([1], [read([1], [], [1, 2])])).toBeNull();
     expect(salePagesOf([1, 2], [read([1])])).toBeNull();
     expect(salePagesOf([], [read([])])).toBeNull();
+  });
+
+  it.each([1, 3])("rechecks the queued reader without adding new pages (%i)", async (id) => {
+    const principal = { authMethod: "session", user: { id: ME, role: "chatter" }, assignedPageIds: [] } as unknown as AuthPrincipal;
+    const warn = vi.fn();
+    const app = { db: {}, logger: { warn } } as never;
+    const kept = {
+      userId: ME, startedAt: new Date(start),
+      made: gzipSync(JSON.stringify({ making: 2, pages: [{ id }], salePageIds: [] })),
+    } as KeptShiftReview & { ruleHash: string };
+    // The request originally had 1 and 2. By the time the work starts the reader has 2 and 3.
+    const find = vi.spyOn(db, "findShiftReview").mockResolvedValue(kept);
+    const pages = vi.spyOn(teams, "teamPagesFor").mockImplementation(async (_, who) => who === principal ? [1, 2] : [2, 3]);
+    try {
+      expect(await readReadyReview(app, principal, { userId: ME, at: new Date(start).toISOString() }, [1, 2])).toBeNull();
+      expect(pages).toHaveBeenCalledOnce();
+      expect(pages.mock.calls[0]![1]).not.toBe(principal);
+      // The removed and the newly added page must both be rejected before unpacking a summary or reading its inputs.
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      pages.mockRestore();
+      find.mockRestore();
+    }
   });
 
   it("is nobody's but the owner's without a page, and nobody's at all when it was made in another way", async () => {

@@ -20,6 +20,7 @@ import { CalendarDays, FileCheck2, Flag, MessageCircle, Send } from "@agency_hub
 import {
   WAITING_GROUPS, waitingGroupOf, waitingToneOf, type CustomBoardOrder, type CustomOrderState, type WorkboardTodayResponse,
 } from "@agency_hub_core/contracts";
+import { WB_CLAIM_KIND, WB_TEAM_LINKS } from "@agency_hub_core/shared";
 import { Avatar, Badge, Button, Card, EmptyState, LinkButton, Modal, Segmented, Skeleton, Tabs } from "@agency_hub_core/ui";
 import { resolvePeriod } from "@agency_hub_core/ui/period";
 import { waitedFor } from "@agency_hub_core/ui/waiting/kinds";
@@ -31,9 +32,11 @@ import { useMe } from "@/shared/useMe";
 import { day, fmt, HMS, money, secs } from "@/shared/format";
 import { IconRow, IconTile, type Tone } from "@/shared/ui/IconRow";
 import { Spark } from "@/shared/ui/Spark";
+import { reviewAhead } from "@/shared/reviewRead";
+import { orderPath, prepareOrder } from "@/shared/rows/ahead";
 import { useCustomBoard } from "@/shared/customBoard";
 import { useNewcomers } from "@/shared/useNewcomers";
-import { CLAIM_KIND, ClaimAnswer, useMyMatters } from "@/shared/waiting/MyMatters";
+import { ClaimAnswer, useMyMatters } from "@/shared/waiting/MyMatters";
 import { titleLink } from "@/shared/waiting/links";
 import { useTeamShiftReports } from "@/shared/shifts/teamReports";
 import { journalOf, useShiftsPeriod, type JournalShift } from "@/shared/shifts/teamShifts";
@@ -286,7 +289,7 @@ function Overview({
           const row = current.get(s.userId),
             t = row?.quality;
           return (
-            <button className="rLiveRow" key={s.userId} onClick={() => go(shiftPath(s.userId, s.startedAt), { state })}>
+            <button className="rLiveRow" key={s.userId} {...reviewAhead(s.userId, s.startedAt, true)} onClick={() => go(shiftPath(s.userId, s.startedAt), { state })}>
               <div>
                 <b>{s.name}</b>
                 <small>
@@ -359,9 +362,9 @@ function Queue({ inbox }: { inbox: InboxData }) {
       {list.isError && !list.data && (
         <Button size="sm" variant="ghost" icon={RotateCw} onClick={() => void list.refetch()}>Загрузить задачи ещё раз</Button>
       )}
-      {rows.slice(0, 5).map(({ matter: t, since, group: key }) => {
+      {rows.slice(0, WB_TEAM_LINKS.matters).map(({ matter: t, since, group: key }) => {
         const [Icon, tone] = groupIcon[key] ?? [Inbox, "accent"];
-        const claim = t.kind === CLAIM_KIND && typeof t.evidence.claimId === "number" ? t.evidence.claimId : null;
+        const claim = t.kind === WB_CLAIM_KIND && typeof t.evidence.claimId === "number" ? t.evidence.claimId : null;
         const title = groups.find((g) => g.id === key)?.title;
         return (
           <div key={t.id} className="wb-row taskrow">
@@ -381,9 +384,9 @@ function Queue({ inbox }: { inbox: InboxData }) {
         );
       })}
       {list.data && !rows.length && <Nothing title="Здесь всё готово" />}
-      {rows.length > 5 && (
+      {rows.length > WB_TEAM_LINKS.matters && (
         <Link className="rQueueRest" to={all}>
-          Ещё {rows.length - 5}
+          Ещё {rows.length - WB_TEAM_LINKS.matters}
           <ArrowRight size={14} />
         </Link>
       )}
@@ -436,7 +439,10 @@ function OrderStats() {
                 title={order.code}
                 sub={order.pageLabel}
                 icon={Package}
-                onClick={() => go("/customs/" + order.code)}
+                onClick={() => {
+                  prepareOrder(order.code);
+                  void go(orderPath(order.code));
+                }}
               />
             ))}
             {!selected[1].length && <Nothing title="Таких заказов сейчас нет" />}
@@ -458,6 +464,7 @@ function ReviewQueue({ data, journal }: { data: Board; journal: Map<string, Jour
           <button
             className="wb-row rReviewRow"
             key={x.startedAt + x.userId}
+            {...reviewAhead(x.userId, x.startedAt, false)}
             onClick={() => go(shiftPath(x.userId, x.startedAt), { state })}
           >
             <Avatar name={x.name} tinted aria-hidden />
