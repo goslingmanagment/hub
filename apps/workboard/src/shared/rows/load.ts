@@ -143,6 +143,12 @@ export class RowLoader {
     const held = needs.map((need) => {
       const text = wbNeedText(need);
       let part = this.parts.get(text);
+      // Publishing the list wakes its readers before fetch() retires its part. A request
+      // for details at that moment is a new first read, even for a one-shot prefetch.
+      if (part?.need.roster && !need.roster && isWhole(this.options.store.source, part.need)) {
+        this.forget(part);
+        part = undefined;
+      }
       // A remount can share an active request, but must be able to leave a stalled one behind.
       if (part?.state === "asked" && part.holders === 0 && part.started !== undefined
           && wbPeriodRead(need) && performance.now() - part.started >= SHARE_MS) {

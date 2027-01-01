@@ -9,6 +9,7 @@ import {
 } from "@agency_hub_core/shared";
 
 import type { Built, Reading } from "../apps/workboard/src/shared/rows/answers.ts";
+import { askAhead } from "../apps/workboard/src/shared/rows/ahead.ts";
 import { takeSnapshot } from "../apps/workboard/src/shared/rows/boot.ts";
 import type { FeedAt, LinkState } from "../apps/workboard/src/shared/rows/feed.ts";
 import { eraseKeptRows, RowsKeeper } from "../apps/workboard/src/shared/rows/keep.ts";
@@ -607,6 +608,47 @@ describe("what is loaded beside the stream", () => {
     expect(hub.tab.store.source.read("pulse", { keys: ["11:1"] })).toHaveLength(1);
     hub.frame("c:6.w:1", "c:7.w:1", fan("10:2", 7));
     expect(people()).toEqual(["10:2", "10:3", "10:4", "10:5"]);
+  });
+
+  it.each([false, true])("starts the desk once when the roster is published mid-read (offline: %s)", async (offline) => {
+    const hub = start();
+    setRowsTab(hub.tab);
+    const page = { kind: "pulse", pages: [10] } as const;
+    const fan = { k: "pulse", p: 10, i: "10:1", r: 2, x: { reading: null } } as WireRow<"pulse">;
+    const desk: WbBuilder<object, boolean> = { operation: "desk", build: (rows) => rows.whole("pulse", page) };
+    const roster = { ...page, roster: true } as const;
+    const leave = hub.tab.loader.want([roster]);
+    await settle();
+    let listed = false;
+    const stop = hub.tab.store.watch({
+      kinds: () => new Set(["pulse"]),
+      wake: () => {
+        if (listed || !hub.tab.store.source.read("pulse", roster)) return;
+        listed = true;
+        leave();
+        askAhead(desk, {});
+      },
+    });
+    hub.rows[0]!.answer(answerOf({ cursor: "c:2.w:1", rows: [fan], sets: [page] }));
+    await settle();
+    expect(listed).toBe(true);
+    expect(hub.rows[1]?.args).toEqual({ need: ["pulse;pages=10"], pulseThrough: 2, pulseBuild: "a" });
+    const details = () => hub.rows.filter((request) => request.args.pulseThrough !== undefined);
+    if (offline) {
+      // A one-shot prefetch never owns a retry timer. Opening the desk must still work later.
+      hub.rows[1]!.fail(new Error("offline"));
+      await settle(20_000);
+      expect(details()).toHaveLength(1);
+    }
+    const read = hub.tab.loader.want([page]);
+    await settle();
+    expect(details()).toHaveLength(offline ? 2 : 1);
+    const reading = { work: {}, lines: [], latest: null, nuances: [], questions: 0, attempts: 0, starts: [] };
+    details().at(-1)!.answer(answerOf({ cursor: "c:2.w:1", sets: [page], readings: [{ i: fan.i, r: 2, reading }] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)?.[0]?.x.reading).toEqual(reading);
+    stop();
+    read();
   });
 
   it("shares one page across a switch to conversations and finishes the requested projection", async () => {
