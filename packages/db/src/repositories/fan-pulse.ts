@@ -1150,26 +1150,38 @@ export async function pulseHeldLines(db: Db, lines: readonly number[]): Promise<
 /** Whoever these posts of a page may say something new of: who tipped them, and whom the page sent a link to them. */
 export async function pulsePostFans(db: Db, posts: readonly { page: number; post: string; since: Date }[]): Promise<PulseTouched[]> {
   if (!posts.length) return [];
+  // Read only the page's time range before matching the post in each link. The cheap "://"
+  // prefilter admits every address matched by postRef, including mixed-case schemes.
   const result = await db.execute<{ page: number; ref: string | null; conversation: string | null }>(sql`
     with posts as materialized (select * from jsonb_to_recordset(${JSON.stringify(posts)}::jsonb) p(page bigint,post text,since timestamptz))
     select distinct p.page::int,t.tip_sender_platform_user_id as ref,null as conversation
       from posts p join creator_post_tips t on t.account_id=p.page and t.platform_post_id=p.post
-    union all select distinct p.page::int,null,m.conversation_ref
-      from (select page,min(since) as since from posts group by page) s join message_archive m on m.account_id=s.page and m.occurred_at>=s.since
-        join posts p on p.page=m.account_id and p.post=${postRef(sql`m.platform`, sql`m.text_plain`)}
-      where m.is_sent_by_me and m.text_plain ~* 'https?://'`);
+    union all select distinct s.page::int,null,m.conversation_ref
+      from (select page,min(since) as since from posts group by page) s
+      cross join lateral (
+        select distinct m.conversation_ref,${postRef(sql`m.platform`, sql`m.text_plain`)} as post from message_archive m
+          where m.account_id=s.page and m.occurred_at>=s.since and m.is_sent_by_me and m.text_plain like '%://%'
+      ) m
+      join posts p on p.page=s.page and p.post=m.post`);
   return result.rows.map(({ page, ref, conversation }) => (ref === null ? { page, conversation: conversation! } : { page, ref }));
 }
 
 /** The chats of a page's clock hours (unix seconds) the page wrote to. */
 export async function pulseChatsOfHours(db: Db, hours: readonly { page: number; hour: number }[]): Promise<PulseTouched[]> {
   if (!hours.length) return [];
+  // Keep the union inside each hour so both page/time indexes drive the read. A flat join
+  // estimates a hundred hours even for a single expiry and can scan the entire archive.
+  // The outer distinct folds a chat that also appears in another hour.
   const spans = sql`jsonb_to_recordset(${JSON.stringify(hours)}::jsonb) h(page bigint,hour float8)`;
   const within = (moment: SQL) => sql`${moment}>=to_timestamp(h.hour) and ${moment}<to_timestamp(h.hour+3600)`;
   const result = await db.execute<{ page: number; conversation: string }>(sql`
-    select distinct h.page::int,m.conversation_ref as conversation from ${spans} join message_archive m on m.account_id=h.page and ${within(sql`m.occurred_at`)}
-      where m.is_sent_by_me
-    union select distinct h.page::int,m.platform_conversation_id from ${spans} join dm_live_messages m on m.page_id=h.page and ${within(sql`m.created_at`)}
-      where m.is_sent_by_page and (m.confirmed_at is null or m.confirm_outcome='excluded')`);
+    select distinct h.page::int,t.conversation
+    from ${spans}
+    cross join lateral (
+      select m.conversation_ref as conversation from message_archive m
+        where m.account_id=h.page and ${within(sql`m.occurred_at`)} and m.is_sent_by_me
+      union select m.platform_conversation_id from dm_live_messages m
+        where m.page_id=h.page and ${within(sql`m.created_at`)} and m.is_sent_by_page and (m.confirmed_at is null or m.confirm_outcome='excluded')
+    ) t`);
   return result.rows;
 }

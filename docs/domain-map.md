@@ -30,6 +30,8 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
   `wb_projector`. A build that computes a kind otherwise (`scripts/wb-rule-hashes.mjs`) computes its rows anew by itself. What
   the browser shares with it (who sees a row, its next moment, the cursor) is `packages/shared/src/wb`. `wb_rows` is written
   by the lanes alone (ESLint); whatever writes money reads the source tables, never these.
+  - A full rebuild of `burst` finishes its own slices before any chat reads from the set. Source marks stay queued,
+    then the last slice asks for one full pass of `pulse` in the same commit. Ordinary changes still travel in one step.
   - The first stage of `work` is the days of sales: `day-inputs.ts` says which days a mark of each table leads to, the lane
     asks for them, and `day-loop.ts` computes them beside it, a day at a time, by `refreshSaleHomesForDay` into `sale_homes`.
     Nobody else asks for a day: the worker's hourly and nightly passes are the net, and

@@ -1,5 +1,5 @@
 import {
-  beatWbLane, deleteWbMarks, doubtWbKind, finishWbRebuilds, listDueWbKeys, listStoredWbKeys, markWbKeys,
+  beatWbLane, deleteWbMarks, doubtWbKind, finishWbRebuilds, firstWbRebuild, listDueWbKeys, listStoredWbKeys, markWbKeys,
   markWbRowFailed, publishWbRev, readWbKeyMarks, readWbKinds, readWbMarks, readWbState, recordWbAudit, retireWbKinds, startWbRebuild,
   sweepWbTombstones, writeWbRows,
   type WbAuditEntry, type WbMark, type WbRowChange,
@@ -157,11 +157,17 @@ export class WbLaneSteps {
     const { lane } = this;
     const now = this.now();
     const slice = SLICE[lane];
-    const marks = await readWbMarks(db, lane, BATCH, this.gathering(now));
+    // A membership set cannot be read in pieces. Take only its own keys until the set is
+    // complete. Source marks (including concurrent writes), timers and other rebuilds wait
+    // in the database, so restarting between slices needs no in-memory state.
+    const first = this.kinds.filter((kind) => kind.rebuildFirst);
+    const pending = await firstWbRebuild(db, first.map((kind) => kind.kind));
+    let filling = first.find((kind) => kind.kind === pending);
+    const marks = filling ? [] : await readWbMarks(db, lane, BATCH, this.gathering(now));
     const days = await this.options.days?.take(db, marks, now) ?? false;
     await this.options.beside?.(db, marks, now);
-    const asked = marks.length < BATCH ? await readWbKeyMarks(db, lane, now, slice) : [];
-    const due = marks.length < BATCH && asked.length < slice ? await listDueWbKeys(db, lane, now, slice) : [];
+    const asked = marks.length < BATCH ? await readWbKeyMarks(db, lane, now, Math.min(slice, filling?.atOnce ?? slice), filling?.kind) : [];
+    const due = !filling && marks.length < BATCH && asked.length < slice ? await listDueWbKeys(db, lane, now, slice) : [];
     if (marks.length + asked.length + due.length === 0) return { rev: null, more: false, tables: [], days };
 
     const rev = (await readWbState(db))[lane].rev + 1;
@@ -170,8 +176,11 @@ export class WbLaneSteps {
     const since = new Map<WbKindName, Date>();
     let left = false;
     for (const kind of this.kinds) {
+      if (filling && kind !== filling && kind.inputs.some((input) => input.rows === filling?.kind)) continue;
       const own = (list: readonly { kind: string; key: string }[]) => list.flatMap((one) => (one.kind === kind.kind ? [one.key] : []));
       const led = await this.keysOf(db, kind, marks, changes, since, own(due), now);
+      // A truncate or an unreadable mark can also start the fill inside this step.
+      if (led === null && kind.rebuildFirst && (await readWbKinds(db)).get(kind.kind)?.rebuilding) filling = kind;
       const oldest = oldestOf(led?.values() ?? []);
       if (oldest !== undefined) since.set(kind.kind, oldest);
       // What has just changed goes before what only stands in line: a kind computed anew holds up nobody's change.
@@ -185,6 +194,13 @@ export class WbLaneSteps {
     }
     await deleteWbMarks(db, [...marks, ...asked]);
     const whole = await finishWbRebuilds(db, lane, this.kinds.map(wholeWith).filter((kind) => asked.some((one) => one.kind === kind.kind || kind.below.includes(one.kind))), now);
+    if (filling && whole.includes(filling.kind)) {
+      // No fan-out per slice. The fresh pass includes rows already served before a manual
+      // rebuild and any that disappeared. Its keys and the end of the fill commit together.
+      for (const kind of this.kinds) {
+        if (kind.inputs.some((input) => input.rows === filling?.kind)) await this.rebuild(db, kind);
+      }
+    }
     await recordWbAudit(db, whole.map((kind) => ({ kind, what: "rebuild" })));
     if (changes.length > 0) await publishWbRev(db, { lane, rev, at: now });
     return {
