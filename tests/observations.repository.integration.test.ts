@@ -434,8 +434,9 @@ describe("observation partition management", () => {
       return;
     }
 
-    // The migration ships partitions for 2026-07..2026-12. From a November
-    // vantage the lead is 1 month (December only).
+    // Restore the migration's one-month lead from November in this empty test clone.
+    // The template now also includes months provisioned by the scheduler.
+    await testDb.pool.query("drop table if exists observations_2027_01, observations_2027_02, observations_2027_03");
     const november = new Date("2026-11-15T12:00:00.000Z");
     expect(await getObservationPartitionLeadMonths(testDb.db, november)).toBe(1);
 

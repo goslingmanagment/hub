@@ -75,11 +75,19 @@ export interface WbKeyMark {
   key: string;
 }
 
+/** The first input still being filled, in stage order. Only lanes with such an input ask. */
+export async function firstWbRebuild(db: Database, kinds: readonly string[]): Promise<string | undefined> {
+  if (kinds.length === 0) return undefined;
+  const result = await db.execute<{ kind: string }>(sql`select kind from wb_kinds where rebuilding and kind = any(${sql.param([...kinds])}::text[])`);
+  return kinds.find((kind) => result.rows.some((row) => row.kind === kind));
+}
+
 /** The rows the projector asked itself for, oldest first; one put off (a failure's next try) waits for its moment. */
-export async function readWbKeyMarks(db: Database, lane: WbLane, now: Date, limit: number): Promise<WbKeyMark[]> {
+export async function readWbKeyMarks(db: Database, lane: WbLane, now: Date, limit: number, only?: string): Promise<WbKeyMark[]> {
   const result = await db.execute<{ id: Num; kind: string; key: string }>(sql`
     select id, ref as kind, ref2 as key from wb_dirty
-     where lane = ${lane} and src = ${WB_KEY_MARK} and marked_at <= ${iso(now)}::timestamptz order by id limit ${limit}`);
+     where lane = ${lane} and src = ${WB_KEY_MARK} and marked_at <= ${iso(now)}::timestamptz
+       ${only === undefined ? sql`` : sql`and ref = ${only}`} order by id limit ${limit}`);
   return result.rows.map((row) => ({ id: BigInt(row.id), kind: row.kind, key: row.key }));
 }
 

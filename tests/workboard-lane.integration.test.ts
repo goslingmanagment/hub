@@ -133,6 +133,42 @@ describe("Workboard's projector", () => {
     expect(await anew()).toEqual([{ kind: "finding", rebuilding: true, filled: true }, { kind: "matter", rebuilding: false, filled: true }]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
+  it("finishes a membership set before its readers, even across a restart and an intervening write", async () => {
+    const seen: number[] = [];
+    const reader: WbKind = {
+      ...countKind,
+      async compute(db, keys, now) {
+        const result = await countKind.compute(db, keys, now);
+        seen.push((result[0]!.doc as { n: number }).n);
+        return result;
+      },
+    };
+    const kinds = [reader, nameKind({ rebuildFirst: true, atOnce: 1 })];
+    const work = lane(kinds);
+    await work.prepare();
+    await work.step();
+    expect((await rows()).map((row) => row.kind)).toEqual(["finding"]);
+    await q("insert into models (slug, name) values ('d', 'Dora')");
+    const resumed = lane(kinds);
+    await resumed.prepare();
+    await resumed.step();
+    await resumed.step();
+    expect(seen).toEqual([]);
+    expect(await q("select ref from wb_dirty where lane = 'work' and src = 'key'")).toEqual([{ ref: "matter" }]);
+    expect(await q("select 1 from wb_dirty where lane = 'work' and src = 'models'")).not.toEqual([]);
+    await resumed.all();
+    expect(seen.at(0)).toBeGreaterThanOrEqual(3);
+    expect(seen.at(-1)).toBe(4);
+    expect(await q("select 1 from wb_dirty where lane = 'work'")).toEqual([]);
+    expect(await q("select 1 from wb_kinds where rebuilding")).toEqual([]);
+
+    // A later refill without a single changed row also schedules one pass, never one per slice.
+    seen.length = 0;
+    await lane(kinds, { hash: "two" }).prepare();
+    await lane(kinds, { hash: "two" }).all();
+    expect(seen).toEqual([4]);
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
   it("leaves a failing row at its last document, says so once, tries it again in a minute, and computes the others", async () => {
     let now = new Date();
     const work = lane([nameKind()], { now: () => now });

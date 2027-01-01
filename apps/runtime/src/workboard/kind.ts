@@ -95,6 +95,9 @@ export interface WbKind<Doc = unknown, OwnerDoc = unknown> {
   /** The first Moscow day `allKeys` names keys of; not given — there is no such day. There is nothing of an older one. */
   since?: string;
   inputs: readonly WbInput[];
+  /** Rebuild this small first-stage input before computing its readers, then ask for each reader once in full.
+   * For membership in a set, a missing row can only mean "not in it" after the last slice. */
+  rebuildFirst?: true;
   /** How many of its rows a step computes: a row that costs tenths of a second leaves the lane to the others. Not given — two hundred. */
   atOnce?: number;
   /** The rows of these keys. One it does not answer for is deleted. */

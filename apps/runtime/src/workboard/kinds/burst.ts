@@ -21,6 +21,7 @@ export const burstKind: WbKind<BurstDoc, null> = {
   kind: "burst",
   lane: "chat",
   stage: 1,
+  rebuildFirst: true,
   schema: 1,
   inputs: ["message_archive", "dm_live_messages"].map((table) => ({
     table,

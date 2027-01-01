@@ -32,6 +32,8 @@ async function waitForDatabaseReady(pool: ReturnType<typeof createPool>) {
 const loadMigrator = () => Promise.all([
   import("../../packages/db/src/client.ts"),
   import("../../packages/db/src/migrate-runner.ts"),
+  import("../../packages/db/src/repositories/observations.ts"),
+  import("../../packages/db/src/repositories/domain-events.ts"),
 ]);
 
 /** Where the container sees the directory of `socketDirectory`. */
@@ -196,7 +198,7 @@ export default async function setup({ provide }: {
     : `${container.getHost()}:${container.getMappedPort(5432)}`;
   const base = `postgres://postgres:postgres@${address}`;
   const adminUrl = `${base}/postgres`;
-  const [{ createPool }, { runMigrations }] = await migrator;
+  const [{ createPool, createDb }, { runMigrations }, { ensureObservationPartitions }, { ensureDomainEventPartitions }] = await migrator;
   const adminPool = createPool(adminUrl);
 
   try {
@@ -207,14 +209,23 @@ export default async function setup({ provide }: {
     // A single session, not the pool: withMigrationLock holds a session-scoped
     // advisory lock, so a pool that spread the lock and the unlock across two
     // connections would never release it.
-    const templateClient = await templatePool.connect();
     try {
-      await runMigrations({
-        db: templateClient,
-        migrationsDir: path.resolve("packages/db/migrations"),
-      });
+      const templateClient = await templatePool.connect();
+      try {
+        await runMigrations({
+          db: templateClient,
+          migrationsDir: path.resolve("packages/db/migrations"),
+        });
+      } finally {
+        templateClient.release();
+      }
+      // The scheduler adds the current and upcoming months after the last month
+      // shipped in the migrations. No scheduler runs in a clone of this database.
+      const db = createDb(templatePool);
+      const now = new Date();
+      await ensureObservationPartitions(db, { now });
+      await ensureDomainEventPartitions(db, { now });
     } finally {
-      templateClient.release();
       await templatePool.end();
     }
 
