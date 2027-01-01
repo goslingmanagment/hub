@@ -11,7 +11,7 @@ export const fanPulsePreviewsBuilder: WbBuilder<{ pageLabel: string; members: re
     const found = pulseBoardOf(rows, pageLabel);
     if (found === null) return null;
     return {
-      messages: rows.of("pulse", { keys: members.map((member) => `${found.page.i}:${member}`) })
+      messages: rows.of("pulse", { roster: true, keys: members.map((member) => `${found.page.i}:${member}`) })
         .flatMap(({ x: { member, conversation, last } }) => (last === null || conversation === null ? [] : [{ member, conversation, ...last }]))
         .sort((left, right) => (left.at < right.at ? 1 : left.at > right.at ? -1 : left.member - right.member)),
     };

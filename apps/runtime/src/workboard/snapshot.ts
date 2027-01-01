@@ -1,6 +1,7 @@
 import type { WbKindState } from "@agency_hub_core/db";
 import {
-  CUSTOM_CLOSED_DAYS, liveOrdersOn, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ownDayPeriod, parseCustomOrderCode, salesCardLogins, TEAM_NOW_DAYS, WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, wbNeedText,
+  CUSTOM_CLOSED_DAYS, linkedCustomOrder, liveOrdersOn, matterLines, mattersRead, moscowDayOfMs, NEWCOMER_NORM_DAYS, opensOwnDay, opensOwnShifts, ordersToGive, ownDayPeriod, parseCustomOrderCode, salesCardLogins, TEAM_NOW_DAYS, todayMatters, WB_MATTERS_LIMIT,
+  WB_MONEY_RULE_KEY, WB_NEED_KEYS_MAX, WB_PERSONAL_LINKS, WB_PULSE_NAMED, WB_TEAM_LINKS, wbNeedText,
   type WbKindName, type WbNeed, type WbRowsState, type WbSnapshotRest, type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
@@ -114,13 +115,13 @@ const teamJournal = ({ window, compared }: Period): WbNeed[] => [
 ];
 
 /** The period of the address with the one it is compared with. */
-function period({ search, now }: Shown): Period {
+function period({ search, now }: Shown): Period & { days: number } {
   const today = moscowDayOfMs(now.getTime());
   const { to, days } = workboardPeriodOf(search, today);
   // Like shiftsWindow in the tab, clip a custom range at its last day.
   const from = before(to, days - 1);
   const window = { from, to: to < today ? to : WB_LAST_DAY };
-  return { window, compared: { from: before(from, days), to: window.to } };
+  return { days, window, compared: { from: before(from, days), to: window.to } };
 }
 
 /** «Смены» of a chatter: the period beside the one before it, and the shift going on whatever the period. */
@@ -134,6 +135,15 @@ function mine(at: Shown): WbNeed[] {
 
 /** Whether the window has the last `days` before today, and today. */
 const holds = ({ window }: Period, now: Date, days: number) => window.from <= dayBefore(now, days) && window.to === WB_LAST_DAY;
+
+/** Send the week for the next tab behind «Мои». The personal journal can already be read.
+ * For a longer or past range keep just the team's averages until asked for the journal itself. */
+function mineBehind(at: Shown): WbNeed[] {
+  if (!opensOwnShifts(at.viewer)) return [];
+  const { days, window, compared } = period(at);
+  if (days !== 7 || window.to !== WB_LAST_DAY) return comparison(at.viewer, window);
+  return [...teamMoney(compared), ...byDays([around(window)], ["shiftQuality"])];
+}
 
 /** The journal of the teams: «Сейчас на смене» is of yesterday and today, whatever the period. */
 function shifts(at: Shown): WbNeed[] {
@@ -154,7 +164,8 @@ function people(at: Shown): WbNeed[] {
 const teamNumbers = (window: { from: string; to: string }) => byDays([around(window)], ["work", "shiftQuality"]);
 const comparison = (viewer: WbViewer, window: { from: string; to: string }) => viewer.teamPages.size ? teamNumbers(window) : [];
 
-const ownDay = ({ viewer, search }: Shown) => opensOwnDay({ role: viewer.role, leads: leads(viewer) }, search);
+type Addressed = Pick<Shown, "viewer" | "search" | "now">;
+const ownDay = ({ viewer, search }: Pick<Addressed, "viewer" | "search">) => opensOwnDay({ role: viewer.role, leads: leads(viewer) }, search);
 
 /** Personal «Сегодня» draws both periods. Streaks need one more period of work. */
 function personalToday({ viewer, search, now }: Shown): WbNeed[] {
@@ -177,9 +188,11 @@ function teamToday(at: Shown): WbNeed[] {
 }
 
 /** The boards under it, and the own weeks of whoever leads a team and works in it. */
+const ordersBoard = (now: Date) => [...all("customBoard", "finding"), ...byDays([since(now, CUSTOM_CLOSED_DAYS)], ["custom"])];
+
 function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
   return [
-    ...all("customBoard", "finding"), ...byDays([since(now, CUSTOM_CLOSED_DAYS)], ["custom"]), ...all("pot"),
+    ...ordersBoard(now), ...all("pot"),
     ...(viewer.owner ? [] : [...ownWork(viewer, now, since(now, 20)), ...ownJournal(viewer, since(now, 13)).flat()]),
     // How many of the week's reports are handed in.
     ...byDays([since(now, 6)], ["reportCard"]),
@@ -192,8 +205,27 @@ function belowTeamToday({ viewer, now }: Shown): WbNeed[] {
 const handedOver = (viewer: WbViewer, now: Date): WbNeed[] =>
   (viewer.assignedPages === null ? [] : [{ kind: "custom", ...liveOrdersOn(viewer.assignedPages) }, ...byDays([since(now, 2)], ["reportCard"])]);
 
+/** Only the orders linked from the first lines of «Сегодня», in the same order as in the tab.
+ * Their contents stay in the second part of the page and take the same access checks as a click. */
+function todayOrders(rows: readonly WireRow[], { viewer, now, search }: Addressed): WbNeed[] {
+  const personal = ownDay({ viewer, search });
+  const links = personal ? WB_PERSONAL_LINKS : WB_TEAM_LINKS;
+  const waiting = rows.filter((row): row is WireRow<"matter"> => row.k === "matter");
+  const orders = rows.filter((row): row is WireRow<"custom"> => row.k === "custom");
+  const inbox = matterLines(mattersRead(waiting, viewer), { view: leads(viewer) ? undefined : "inbox", limit: WB_MATTERS_LIMIT });
+  const keys = new Set<string>();
+  for (const { matter } of todayMatters(inbox, viewer.owner, now.getTime()).slice(0, links.matters)) {
+    const id = linkedCustomOrder(matter.link);
+    if (id !== null) keys.add(String(id));
+  }
+  for (const order of ordersToGive(orders).slice(0, links.orders)) keys.add(String(order.id));
+  if (!keys.size) return [];
+  // On the team's day the board comes below the fold anyway.
+  return [...(personal ? ordersBoard(now) : []), { kind: "customDetail", keys: [...keys] }];
+}
+
 /** The linked short queue, or «На смену» of each page in the directory. All keys come from this reader's own figures. */
-function pulseQueues(rows: readonly WireRow[], search: URLSearchParams): WbNeed[] {
+function pulseQueues(rows: readonly WireRow[], { search }: Addressed): WbNeed[] {
   if (search.has("source") || search.has("mode") || search.has("pulseModel")) return [];
   const label = search.get("pulsePage");
   const queue = WB_PULSE_NAMED.find((name) => name === (search.get("queue") ?? "shift"));
@@ -215,7 +247,7 @@ interface Screen {
   /** What it needs a moment later: it stands below the window, or comes into its place and moves nothing. */
   rest?: (shown: Shown) => WbNeed[];
   /** And what of that only the rows of the first screen can name. */
-  named?: (rows: readonly WireRow[], search: URLSearchParams) => WbNeed[];
+  named?: (rows: readonly WireRow[], at: Addressed) => WbNeed[];
   limits?: WbLimits;
 }
 
@@ -223,13 +255,14 @@ interface Screen {
 const SCREENS: readonly Screen[] = [
   {
     at: /^\/(?:today)?$/, limits: WEEKS,
+    named: todayOrders,
     needs: (at) => (ownDay(at) ? personalToday(at) : teamToday(at)),
     rest: (at) => (ownDay(at) ? comparison(at.viewer, since(at.now, ownDayPeriod(at.search) - 1)) : belowTeamToday(at)),
   },
   {
     at: /^\/shifts(?:\/mine)?$/, limits: WEEKS,
     needs: (at) => (opensOwnShifts(at.viewer) ? mine(at) : shifts(at)),
-    rest: (at) => (opensOwnShifts(at.viewer) ? comparison(at.viewer, period(at).window) : []),
+    rest: mineBehind,
   },
   { at: /^\/shifts\/team$/, limits: WEEKS, needs: shifts },
   {
@@ -300,15 +333,16 @@ export function readSnapshotRows(
       const moment = await readWbMoment(tx);
       const needs = snapshotNeeds(address, reader.viewer, moment.kinds, now);
       const read = await readPortion(tx, reader, moment, { needs: needs.first, after: null }, { ...(screenOf(address.path)?.limits ?? LIMITS), until: until.first }, {
-        detailsFor: (rows) => salesCardLogins(address.path, rows),
+        db: app.db, detailsFor: (rows) => salesCardLogins(address.path, rows),
       });
       const { rows, sets } = wholeOf(read);
       const first = wbRowsState(moment, reader, build, now, { rows, sets, absent: read.absent });
-      const behind = [...screenOf(address.path)?.named?.(rows, address.search) ?? [], ...needs.rest];
+      const named = screenOf(address.path)?.named?.(rows, { viewer: reader.viewer, search: address.search, now }) ?? [];
+      const behind = [...named.filter((part) => moment.kinds.has(part.kind)), ...needs.rest];
       if (read.rest !== null || behind.length === 0) return ready({ first, rest: null });
       const portion = emptyPortion();
       ready({ first: { ...first, rest: behind }, rest: { over, soFar: () => wholeOf(portion) } });
-      await readPortion(tx, reader, moment, { needs: behind, after: null }, { ...WEEKS, until: until.rest }, { before: rows, portion });
+      await readPortion(tx, reader, moment, { needs: behind, after: null }, { ...WEEKS, until: until.rest }, { db: app.db, before: rows, portion });
     });
     // Heard here whoever else listens: the page may be gone by the time it fails.
     over.catch(failed);

@@ -78,7 +78,7 @@ export const fanPulseAheadBuilder: WbBuilder<{ pageLabel: string; queue?: WbPuls
     const members = new Set(named.map(([member]) => member));
     if (members.size !== named.length) return null;
     // A side read can be newer than the directory. Resident rows may disprove a queue, never certify it.
-    const resident = rows.resident("pulse", { pages: [Number(page.i)] });
+    const resident = rows.resident("pulse", { roster: true, pages: [Number(page.i)] });
     const through = Math.max(found.revision, resident.through);
     const belongs = PULSE_QUEUES[queue];
     const at = now.getTime();

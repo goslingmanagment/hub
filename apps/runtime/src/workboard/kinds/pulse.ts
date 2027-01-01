@@ -17,7 +17,7 @@ import type { WbComputed, WbKind, WbTableInput } from "../kind.ts";
 import { byPage } from "../page-keys.ts";
 import { answersFor, forReader, mapReaders, type PulseReaders } from "../pulse-readers.ts";
 import type { WbRead } from "../read.ts";
-import { modelBursts } from "./burst.ts";
+import { modelBursts, otherMessageMarks } from "./burst.ts";
 
 /** What the page's figures are made of (pulsePage.ts). It never goes out with the fan. */
 export interface PulseTally {
@@ -38,7 +38,7 @@ export interface PulseTally {
 }
 
 type Fan = Omit<WbPulseDoc, "last" | "tail">;
-interface PulseStored {
+export interface PulseStored {
   /** The fan for whoever nothing of it is about; null — no fan of the list, only a place in the standings. */
   fan: WbPulseDoc | null;
   /** What is different for the reader. */
@@ -73,7 +73,16 @@ export const pulseKind: WbKind<PulseStored, null> = {
   stage: 2,
   schema: 9,
   inputs: [
-    byChat("message_archive"), byChat("dm_live_messages"),
+    byChat("message_archive"),
+    {
+      table: "dm_live_messages",
+      keysOf: async (marks, db) => {
+        const unknown = marks.filter((mark) => mark.ref === null || mark.at === null);
+        const affected = [...marks, ...await otherMessageMarks(db, unknown)];
+        return pulseKeysOf(db, affected.flatMap(({ pageId, ref }) =>
+          pageId === null || ref === null ? [] : [{ page: pageId, conversation: ref }]));
+      },
+    },
     byFan("page_dm_threads"), byFan("transactions"), byFan("page_fans"), byFan("online_attempts"),
     byFan("fan_contact_entries"), byFan("fan_pulse_dates"), byFan("fan_pulse_reviews"), byFan("fan_queue_items"), byFan("custom_orders"), byFan("payment_reversals"),
     byRef("client_send_attributions"), byRef("client_send_custody"), byRef("client_fan_leases"), byRef("client_outreach_fans"),
@@ -112,12 +121,10 @@ export const pulseKind: WbKind<PulseStored, null> = {
     },
     touching("creator_post_tips", ({ ref2 }) => (ref2 === null ? null : { ref: ref2 })),
     {
+      // Only a goal affects the fan. Changing or removing one marks the old scope as well as the new one.
       table: "creator_posts",
-      keysOf: async (marks, db, now) => {
-        const oldest = now.getTime() - PULSE_TALK_DAYS * DAY;
-        return pulseKeysOf(db, await pulsePostFans(db, marks.flatMap(({ pageId, ref, at }) =>
-          (pageId === null || ref === null ? [] : [{ page: pageId, post: ref, since: new Date(Math.max(at?.getTime() ?? 0, oldest)) }]))));
-      },
+      keysOf: async (marks, db) => pulseKeysOf(db, await pulsePostFans(db, marks.flatMap(({ pageId, ref, ref2 }) =>
+        pageId === null || ref === null || ref2 === null ? [] : [{ page: pageId, post: ref }]))),
     },
     { table: "people", keysOf: async (marks, db) => pulseKeysOf(db, [
       ...await pulseWrittenBy(db, { persons: idsOf(marks), logins: [] }), ...await contactAuthors(db, { persons: idsOf(marks) }),
@@ -157,9 +164,10 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
   const members = await pulseMembers(db, page, read, fans);
   const spenders = members.filter(isPulseFan);
   const mailings = spenders.length === 0 ? [] : await modelBursts(db, page);
+  const peers = mailings.filter((one) => one.page !== page && one.hour * 1000 + HOUR > now.getTime() - PULSE_TALK_DAYS * DAY);
   const facts = new Map((await pulseFacts(db, page, read, {
     weeks: peerWeekBounds(midnightOf(now.getTime())), members: spenders.map((m) => m.member),
-    bursts: mailings.filter((one) => one.page !== page),
+    bursts: peers,
   })).map((one) => [one.member, one]));
   const chats = spenders.flatMap(({ member, ref, legacy }) => {
     const conversation = facts.get(member)?.conversation ?? null;
@@ -177,7 +185,7 @@ async function rowsOfPage(db: WbRead, page: number, fans: readonly number[], now
     lookback.set(conversation, [...lookback.get(conversation) ?? [], fragment]);
   }
   const branches = new Map<number, ContactPeer[]>();
-  for (const b of await dialogueBranches(db, page, chats.map((c) => c.member), mailings.filter((one) => one.page !== page), read)) {
+  for (const b of await dialogueBranches(db, page, chats.map((c) => c.member), peers, read)) {
     branches.set(b.member, [...branches.get(b.member) ?? [], branchOf(b)]);
   }
   const tasks = new Map((await pulseTasks(db, page, spenders.map(({ member }) => ({ member, conversation: facts.get(member)?.conversation ?? null })), read))

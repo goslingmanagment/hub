@@ -6,7 +6,7 @@ import {
 } from "@agency_hub_core/contracts";
 import {
   contactRestriction, findFanQueuePerson, findLeasedFanQueueItem, getFanQueue, listOnlineCandidates,
-  listRecentPageAuthors, pulseConversation, pulseTails, readDmLiveAhead,
+  listRecentPageAuthors, pulseFanReplies, pulseTails, readDmLiveAhead,
   type Database, type FanQueueItemRow, type FanQueueRow, type OnlineCandidateRow,
 } from "@agency_hub_core/db";
 
@@ -67,10 +67,10 @@ export async function assignmentChecks(
     const chat = chats.find((one) => one.member === item.fanId);
     const evidence: Check["evidence"] = [];
     if (chat && (condition === "on_return" || condition === "on_request")) {
-      const { rows } = await pulseConversation(db, pageId, platform, chat, read, { showDeleted: false });
+      const rows = await pulseFanReplies(db, pageId, platform, chat, read);
       for (const line of rows.reverse()) {
         // Tips, purchases, deleted or still hidden messages never unlock a task.
-        if (line.kind !== "fan" || new Date(line.at) <= item.createdAt || (!line.text.trim() && (condition === "on_request" || !line.media))) continue;
+        if (new Date(line.at) <= item.createdAt || (!line.text.trim() && (condition === "on_request" || !line.media))) continue;
         evidence.push({ ref: line.ref, at: new Date(line.at).toISOString(), text: line.text.slice(0, 1000) });
         if (condition === "on_return" || evidence.length === 12) break;
       }

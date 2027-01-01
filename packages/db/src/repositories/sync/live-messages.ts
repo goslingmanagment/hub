@@ -1160,21 +1160,21 @@ export interface DmLiveAhead {
 const TIP_CONTENT_TYPE = 7;
 
 /**
- * The overlay of a Fansly page ahead of the message archive: of these chats, or all the page sent within these spans.
+ * The overlay of a Fansly page ahead of the message archive: of these chats, or the page's candidates for text-based mailings.
  * The rule is readDmLiveUnion's (a REST row wins, a socket deletion hides it), for readers that take the archive in their
  * own SQL. A row parity settled is in the archive, whatever store it was settled by; `excluded` was settled by none. What the
  * page sent needs no chat of a known fan, as in the archive: a mailing is counted by it.
  */
-export async function readDmLiveAhead(
+export async function readDmLiveLines(
   db: Pick<Database, "execute">, pageId: number,
-  of: { conversations: readonly string[]; showDeleted?: boolean } | { sentWithin: readonly { from: Date; to: Date }[] },
-): Promise<DmLiveAhead> {
+  of: { conversations: readonly string[]; showDeleted?: boolean } | { burstSpans: readonly { from: Date; to: Date }[] },
+): Promise<DmLiveLine[]> {
   const chats = "conversations" in of;
-  if ((chats ? of.conversations : of.sentWithin).length === 0) return { lines: [], gone: [] };
+  if ((chats ? of.conversations : of.burstSpans).length === 0) return [];
   const theirs = (m: SQL) => (chats
     ? sql`${m}.platform_conversation_id = any(${sql.param([...of.conversations])}::text[])`
     : sql`${m}.is_sent_by_page and exists (
-        select from unnest(${sql.param(of.sentWithin.map(({ from }) => from.toISOString()))}::timestamptz[], ${sql.param(of.sentWithin.map(({ to }) => to.toISOString()))}::timestamptz[]) s(from_at, to_at)
+        select from unnest(${sql.param(of.burstSpans.map(({ from }) => from.toISOString()))}::timestamptz[], ${sql.param(of.burstSpans.map(({ to }) => to.toISOString()))}::timestamptz[]) s(from_at, to_at)
         where ${m}.created_at >= s.from_at and ${m}.created_at < s.to_at)`);
   // A fast deletion can leave the socket as the only copy. The transcript can request it, still marked by `gone`.
   const visible = unsettledLive(sql`m`);
@@ -1188,20 +1188,33 @@ export async function readDmLiveAhead(
       m.message_type as type, m.content, m.attachments
     from dm_live_messages m
     ${chats ? sql`join page_dm_threads t on t.platform_account_id = m.page_id and t.platform_conversation_id = m.platform_conversation_id` : sql``}
-    where m.page_id = ${pageId} and ${theirs(sql`m`)} and ${include} and not ${heldByArchive(sql`m`)}`);
+    where m.page_id = ${pageId} and ${theirs(sql`m`)} and ${include} and not ${heldByArchive(sql`m`)}
+      ${chats ? sql`` : sql`and m.message_type is distinct from 2`}`);
+  return lines.rows.map(({ conversation, ref, at, sent, role, type, content, attachments }) => {
+    const files = liveAttachments(attachments);
+    return {
+      conversation, ref, sent, role, type, at: new Date(Math.floor(new Date(at).getTime() / 1000) * 1000).toISOString(),
+      text: normalizeDmMessageText(content), tip: files.some((file) => file.contentType === TIP_CONTENT_TYPE), media: files.length,
+    };
+  });
+}
+
+/** Transcripts also need the ids already deleted on the socket. A deletion can arrive before
+ * the create, with neither a chat nor a timestamp. Resolve those stubs by their archive id. */
+export async function readDmLiveAhead(
+  db: Pick<Database, "execute">, pageId: number, of: { conversations: readonly string[]; showDeleted?: boolean },
+): Promise<DmLiveAhead> {
+  if (!of.conversations.length) return { lines: [], gone: [] };
+  const lines = await readDmLiveLines(db, pageId, of);
+  const chats = sql`${sql.param([...of.conversations])}::text[]`;
   const gone = await db.execute<{ ref: string }>(sql`
     select m.platform_message_id as ref from dm_live_messages m
-    where m.page_id = ${pageId} and m.deleted_at is not null and ${theirs(sql`m`)}`);
-  return {
-    lines: lines.rows.map(({ conversation, ref, at, sent, role, type, content, attachments }) => {
-      const files = liveAttachments(attachments);
-      return {
-        conversation, ref, sent, role, type, at: new Date(Math.floor(new Date(at).getTime() / 1000) * 1000).toISOString(),
-        text: normalizeDmMessageText(content), tip: files.some((file) => file.contentType === TIP_CONTENT_TYPE), media: files.length,
-      };
-    }),
-    gone: gone.rows.map((row) => row.ref),
-  };
+    where m.page_id=${pageId} and m.deleted_at is not null and m.platform_conversation_id=any(${chats})
+    union all select m.platform_message_id from dm_live_messages m
+      where m.page_id=${pageId} and m.deleted_at is not null and m.platform_conversation_id is null and exists (
+        select from message_archive a where a.account_id=m.page_id and a.platform='fansly'
+          and a.message_ref=m.platform_message_id and a.conversation_ref=any(${chats}))`);
+  return { lines, gone: gone.rows.map((row) => row.ref) };
 }
 
 /** The stored attachments as the live decoder wrote them (`{contentType,

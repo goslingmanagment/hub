@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, replaceEqualDeep, type InfiniteData } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { FanPulseHistory, FanPulsePages, FanPulsePreview } from "@agency_hub_core/contracts";
 import { fanPulseAheadBuilder, fanPulseListBuilder, fanPulsePreviewsBuilder, WB_NEED_KEYS_MAX, WB_PULSE_NAMED, type WbBuilder, type WbPulseNamedQueue } from "@agency_hub_core/shared";
 import { kernel } from "@/shared/hub";
@@ -7,6 +7,7 @@ import { askAhead } from "@/shared/rows/ahead";
 import { useAnswer, useSummary } from "@/shared/rows/useBuilt";
 import { accessLost } from "../sources/model.js";
 import { marksBeside } from "./bookmarks.js";
+import { contactDesk } from "./contact/data.js";
 import { conversationEnd } from "./conversationEnd.js";
 import { figuresOf } from "./figures.js";
 import { collections, type Collection, type PulseBoard, type Row } from "./model.js";
@@ -23,9 +24,9 @@ export const historiesKey = (user: number, pageLabel: string) => ["fanPulseHisto
  * One fan's conversation, from its end. Kept a minute, for the step back. Read again, it is all read again, page by page, and
  * each page begins where it did.
  */
-export function historyQuery(user: number, pageLabel: string, { member, version, tail }: Row) {
+export function historyQuery(user: number, pageLabel: string, { member, version, tail, lastKind }: Row) {
   return infiniteQueryOptions({
-    queryKey: [...historiesKey(user, pageLabel), member, version, tail] as const,
+    queryKey: [...historiesKey(user, pageLabel), member, version, tail, lastKind] as const,
     queryFn: ({ pageParam, signal, client, queryKey }) => {
       const ask = (before: string | null) => kernel.fanPulseHistory({
         params: { pageLabel, member: String(member) }, query: before ? { before } : {},
@@ -52,28 +53,29 @@ export function useLastLines(pageLabel: string, members: number[]) {
   return { lines, failed: read.isError, loading: read.isPending };
 }
 
-/** Let somebody passing through empty shifts move on without downloading those pages. */
-const EMPTY_SHIFT_MS = 350;
+/** Only the roster of the page the reader is about to open, never the whole directory. */
+export function pulseAhead(pageLabel: string) {
+  askAhead(everyone, { pageLabel });
+}
 
 /** Search, filters and the other queues use the whole list. Until it is here the board has counts and one complete short queue. */
-export function usePulseDesk(pageLabel: string, user: number, view: Collection = "shift", linked = false) {
+export function usePulseDesk(pageLabel: string, user: number, view: Collection = "shift") {
   const queue = WB_PULSE_NAMED.find((name) => name === view);
   const people = useSummary("pulsePage", first, queue ? { pageLabel, queue } : null);
-  const [stayed, stay] = useState<string>();
-  const passing = view === "shift" && !linked && stayed !== pageLabel
-    && people?.rows.length === 0 && !marksBeside(user, pageLabel, people.rows);
+  // An empty shift asks too: the queue opened next is made of this list.
+  const { data: whole, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, { pageLabel });
+  // A complete list is useful before the conversation readings arrive. Bring the latter
+  // for this page only, sharing the request with a move to «Диалоги» or «Сравнить».
+  const listed = !!whole;
   useEffect(() => {
-    if (!passing) return;
-    const timer = setTimeout(() => stay(pageLabel), EMPTY_SHIFT_MS);
-    return () => clearTimeout(timer);
-  }, [passing, pageLabel]);
-  const { data: whole, error, isPending: pending, isFetching: fetching, refetch } = useAnswer(everyone, passing ? null : { pageLabel });
+    if (listed) askAhead(contactDesk, { labels: [pageLabel] });
+  }, [listed, pageLabel]);
   const { data: figuresAlone } = useAnswer(first, whole === undefined ? { pageLabel } : null);
   const ahead = accessLost(error) ? undefined : people ?? figuresAlone;
   const board = whole ?? (ahead && !marksBeside(user, pageLabel, ahead.rows) ? ahead : undefined);
   const groups = useMemo(() => (board ? collections(board.rows, board.asOf) : undefined), [board]);
   const figures = useMemo(() => (board && !board.counts && groups ? figuresOf(board, groups) : undefined), [board, groups]);
-  return { view, board, groups, figures, error, pending, fetching, refetch, onSearch: passing ? () => stay(pageLabel) : undefined };
+  return { view, board, groups, figures, error, pending, fetching, refetch };
 }
 
 /** «На смену» of every page of the directory: a few people each, in one request, and most often what is opened next. */

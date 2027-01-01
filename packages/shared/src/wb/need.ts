@@ -4,6 +4,7 @@ import type { WbNeed } from "./rows.ts";
 /**
  * A part of the rows as an address names it: `sale;days=2026-10-01..2026-10-31;pages=3,7`, `report;keys=812`. The tab
  * asks for the parts its builders miss (`WbBuilt.needs`), a repeated `need` for each.
+ * `roster` affects the fields this reader needs. The address and coverage of the rows stay the same.
  */
 export function wbNeedText({ kind, keys, pages, users, days }: WbNeed): string {
   return [

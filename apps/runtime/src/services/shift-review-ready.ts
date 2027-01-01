@@ -11,7 +11,7 @@ import {
   readReviewedSalesMark, readShiftReviewChats, readShiftReviewHash, readWbRows, readWbState, saveShiftReview,
   type Database, type KeptShiftReview, type ShiftReviewFanRow, type ShiftToReview,
 } from "@agency_hub_core/db";
-import { WORK_LONGEST_MS, moscowDayOfMs, shiftReportDay, workOfRow, type ComputedWork, type SlotOccurrence, type WbWorkDoc, type WorkOfRows } from "@agency_hub_core/shared";
+import { WORK_LONGEST_MS, moscowDayOfMs, shiftPageLabels, shiftReportDay, workOfRow, type ComputedWork, type SlotOccurrence, type WbWorkDoc, type WorkOfRows } from "@agency_hub_core/shared";
 
 import type { AppContext } from "../bootstrap.ts";
 import { wbRuleHash } from "../workboard/rule-hashes.ts";
@@ -157,9 +157,9 @@ const during = ({ work }: RowWork, { from, to }: { from: Date; to: Date }) => wo
  * nothing of that is here. Null — the rows have another shift there, or none. Pure.
  */
 export function workAround(rows: readonly RowWork[], input: ShiftOfReview & {
-  at: number; slots: readonly SlotOccurrence[]; logins: readonly number[]; now: Date;
+  at: number; slots: readonly SlotOccurrence[]; logins: readonly number[]; now: Date; reader?: ReviewReader;
 }): { mark: string; neighbours: ReturnType<typeof neighboursOf> } | null {
-  const { userId, startedAt: start, endedAt: end, at, now } = input;
+  const { userId, startedAt: start, endedAt: end, at, now, reader = "owner" } = input;
   const own = rows.filter((row) => row.userId === userId && during(row, neighbourSpan(at, now)));
   const found = shiftAround(own.map((row) => row.work), at);
   if (found === null || found.shift.kind !== "shift" || found.shift.ongoing || found.shift.startedAt !== start || found.shift.endedAt !== end) return null;
@@ -187,7 +187,10 @@ export function workAround(rows: readonly RowWork[], input: ShiftOfReview & {
     mark: hashOf([
       facts, Math.max(found.previous?.endedAt ?? 0, start - DAY_MS), input.slots.filter((slot) => slot.start < end && slot.end > start), [...allFans].sort(), pageWatches, colleagueSpans, holding,
     ]),
-    neighbours: neighboursOf(found, at),
+    neighbours: neighboursOf(found, at, reader === "owner" ? undefined : (one) => {
+      const labels = shiftPageLabels(one);
+      return own.find((row) => row.work === one)!.doc.pages.some((page) => reader.has(page.id) && labels.includes(page.label));
+    }),
   };
 }
 
@@ -290,7 +293,7 @@ export async function makeReview(app: Pick<AppContext, "db">, shift: Pick<ShiftT
 const fanKey = (fan: { pageId: number; conv: string }) => `${fan.pageId}:${fan.conv}`;
 
 /** What of the made is not so any more; null — it stands, with what is of the moment. */
-async function standOf(db: Database, made: ReviewMade, shift: ShiftOfReview, at: number, now: Date): Promise<
+async function standOf(db: Database, made: ReviewMade, shift: ShiftOfReview, at: number, now: Date, reader: ReviewReader): Promise<
   { moved: ReviewMoved } | { moved: null; fans: ReadonlyMap<string, ShiftReviewFanRow>; neighbours: ReturnType<typeof neighboursOf> }
 > {
   const pageIds = made.pages.map((page) => page.id);
@@ -302,7 +305,7 @@ async function standOf(db: Database, made: ReviewMade, shift: ShiftOfReview, at:
     () => purchasesAfterShift(plainReads(db, isTransactionHandle(db)), { end: shift.endedAt, ppvFans: made.ppvFans, now }),
     () => isAnyPpvBought(db, made.unbought),
   ]);
-  const work = workAround(rows, { ...shift, at, slots: beside.slots, logins: beside.logins, now });
+  const work = workAround(rows, { ...shift, at, slots: beside.slots, logins: beside.logins, now, reader });
   const marks: ReviewMarks = { ...beside.marks, work: work?.mark ?? "", sales: sales.mark };
   for (const name of Object.keys(marks) as Array<keyof ReviewMarks>) if (marks[name] !== made.marks[name]) return { moved: name };
   if (work === null) return { moved: "work" };
@@ -328,7 +331,7 @@ export async function giveReview(
   if (made.making !== MAKING) return { moved: "making" };
   if (reader !== "owner" && (made.pages.length === 0 || ![...made.pages.map((page) => page.id), ...made.salePageIds].every((id) => reader.has(id)))) return { moved: "pages" };
   const [stand, kind] = await Promise.all([
-    standOf(db, made, { userId: kept.userId, startedAt: kept.startedAt.getTime(), endedAt: Date.parse(made.endedAt) }, at, now),
+    standOf(db, made, { userId: kept.userId, startedAt: kept.startedAt.getTime(), endedAt: Date.parse(made.endedAt) }, at, now, reader),
     unpacked<Summary>(reader === "owner" ? kept.summary : kept.team ?? kept.summary),
   ]);
   if (stand.moved !== null) return { moved: stand.moved };
@@ -363,16 +366,20 @@ export interface ReadyReview {
  * The ready review for this reader, not a conversation of it read; `settling` — asked again in a moment it may be there;
  * null — there is none, or it does not stand: it is to be computed. It is a copy, so whatever fails here fails nobody's screen.
  */
-export async function readReadyReview(app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery): Promise<ReadyReview | "settling" | null> {
+export async function readReadyReview(
+  app: AppContext, principal: AuthPrincipal, { userId, at }: TeamShiftReviewQuery, pageCeiling?: readonly number[],
+): Promise<ReadyReview | "settling" | null> {
   requireTeamReader(principal);
   try {
     const now = new Date();
     const [kept, pages] = await Promise.all([
       findShiftReview(app.db, { userId, at: new Date(at), now }),
-      principal.user.role === "owner" ? undefined : teamPagesFor(app, principal),
+      // The facts used to enter the analytics queue can be stale by the time this read starts.
+      principal.user.role === "owner" ? undefined : teamPagesFor(app, { ...principal }),
     ]);
     if (kept === null || kept === "settling") return kept;
-    const given = await giveReview(app.db, kept, { reader: pages === undefined ? "owner" : new Set(pages), at: Date.parse(at), now });
+    const granted = pageCeiling ? pages?.filter((page) => pageCeiling.includes(page)) : pages;
+    const given = await giveReview(app.db, kept, { reader: granted === undefined ? "owner" : new Set(granted), at: Date.parse(at), now });
     if (!("moved" in given)) {
       const before = kept.ruleHash !== wbRuleHash("review");
       return before && !teamShiftReviewSummaryResponseSchema.safeParse(given.summary).success ? null : { ...given, kept, before };

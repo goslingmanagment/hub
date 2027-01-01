@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { WbChangedRow } from "@agency_hub_core/db";
 import {
-  accountShiftJournalBuilder, accountShiftNumbersBuilder, customOrdersBoardBuilder, ownStatsFromRows, parseWbNeed, teamJournalNumbersBuilder, teamShiftSalesBuilder, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
+  accountShiftJournalBuilder, accountShiftNumbersBuilder, customOrderBuilder, customOrdersBoardBuilder, ownStatsFromRows, parseWbNeed, teamJournalNumbersBuilder, teamShiftSalesBuilder, shiftReportCurrentBuilder, wbBuild, wbLostBetween, WbRowSet, wbNeedQueries, wbNeedText, WB_KIND_LANES, WB_NEEDS_TEXT_MAX, type WbKindName, type WbNeed,
   type WbViewer, type WireRow,
 } from "@agency_hub_core/shared";
 
 import { narrowNeeds, tierNeeds } from "../apps/runtime/src/workboard/depths.ts";
+import { pulseKind } from "../apps/runtime/src/workboard/kinds/pulse.ts";
+import { saleKind } from "../apps/runtime/src/workboard/kinds/sale.ts";
+import type { WbMoment } from "../apps/runtime/src/workboard/moment.ts";
+import { readPortion } from "../apps/runtime/src/workboard/portions.ts";
 import { wbRightsOf } from "../apps/runtime/src/workboard/reader.ts";
 import { changeFor } from "../apps/runtime/src/workboard/stream.ts";
 
@@ -48,6 +52,86 @@ describe("what a changed row is to a reader", () => {
       expect(read(viewer())).toMatchObject({ x: { reversal: { fanName: fan.displayName } } });
     }
     expect(read(viewer({ pages: new Set(), assignedPages: new Set(), ownLogins: new Set([5]) }))).toBeNull();
+  });
+
+  it("uses the same versioned Pulse source for a roster and its details, cutting it again for each viewer", async () => {
+    const fan = {
+      key: "10:1", stamp: "7:a", kind: "pulse", rev: "7", page_id: "10", user_id: null, day: null,
+      audience: { pages: [10] }, owner_doc: null,
+      doc: {
+        fan: { member: 1 },
+        patch: { base: { mine: false }, own: [{ logins: [2], value: { mine: true } }], beside: null },
+        reading: {
+          signal: { lines: [] }, entries: [],
+          branches: [{ page: 11, pageLabel: "other", at: "2026-12-01T00:00:00Z", side: "fan" }],
+        },
+      },
+    };
+    let reads = 0;
+    const db = { execute: async () => { reads++; return { rows: [structuredClone(fan)] }; } } as never;
+    const read = async (one: WbViewer, roster = false, pulseThrough?: number) => {
+      reads = 0;
+      const kinds = new Map([["pulse", { schema: pulseKind.schema, filledFrom: "2026-01-01" }]]);
+      return readPortion(db, { viewer: one, only: null }, { kinds, epoch: "1.1" } as unknown as WbMoment,
+        { needs: [{ kind: "pulse", pages: [10] }], after: null }, undefined, { db, roster, pulseThrough });
+    };
+    expect((await read(viewer(), true)).rows[0]?.x).toEqual({ member: 1, mine: true, reading: null });
+    expect(reads).toBe(2);
+    expect((await read(OWNER)).rows[0]?.x).toMatchObject({ mine: false, reading: { branches: [{ pageLabel: "other" }] } });
+    expect(reads).toBe(1);
+    expect((await read(viewer(), false, 7)).readings).toMatchObject([{ i: "10:1", r: 7, reading: { branches: [] } }]);
+    expect(reads).toBe(1);
+    expect((await read(viewer({ pages: new Set(), assignedPages: new Set(), chatPages: new Set() }))).rows).toEqual([]);
+    fan.doc.reading.branches = [];
+    fan.stamp = "7:refresh";
+    expect((await read(OWNER)).rows[0]?.x).toMatchObject({ reading: { branches: [] } });
+    expect(reads).toBe(2);
+  });
+
+  it("uses a sale document again only at its recorded version and cuts it for every new reader", async () => {
+    const sale = {
+      key: "9", stamp: "7:a" as string | null, kind: "sale", rev: "7", page_id: "10", user_id: null, day: null,
+      audience: { pages: [10], logins: [3] }, owner_doc: { pot: { held: true } },
+      doc: { fan: { ref: "42" }, netMills: 42, home: { kind: "shift", shares: [{ userId: 3, mills: 42 }] },
+        reports: [], claims: [], decision: null, reversal: null },
+    };
+    let exists = true;
+    let reads = 0;
+    const db = { execute: async () => { reads++; return { rows: exists ? [structuredClone(sale)] : [] }; } } as never;
+    const read = async (one: WbViewer, epoch = "1.1", journal = false) => {
+      reads = 0;
+      const kinds = new Map([["sale", { schema: saleKind.schema, filledFrom: "2026-01-01" }]]);
+      const { rows } = await readPortion(db, { viewer: one, only: null, journal }, { kinds, epoch } as unknown as WbMoment,
+        { needs: [{ kind: "sale" }], after: null }, undefined, { db });
+      return rows[0];
+    };
+    expect(await read(OWNER)).toMatchObject({ x: { fan: { ref: "42" }, pot: { held: true } } });
+    expect(reads).toBe(2);
+    const former = viewer({ pages: new Set(), assignedPages: new Set() });
+    expect(await read(former)).toMatchObject({ x: { fan: null, pot: null } });
+    expect(reads).toBe(1);
+    expect(await read({ ...former, ownLogins: new Set() })).toBeUndefined();
+    expect(await read(viewer(), "1.1", true)).toMatchObject({ x: { fan: { ref: "42" } } });
+    expect(reads).toBe(1);
+    expect(await read(former, "1.1", true)).toMatchObject({ x: { fan: null } });
+    expect(reads).toBe(1);
+    sale.doc.netMills = 51;
+    sale.stamp = "8:b";
+    sale.rev = "8";
+    expect(await read(OWNER)).toMatchObject({ r: 8, x: { netMills: 51 } });
+    expect(reads).toBe(2);
+    await read(OWNER, "1.2");
+    expect(reads).toBe(2);
+    sale.stamp = "9:new";
+    await read(OWNER, "1.2");
+    await read(OWNER, "1.2");
+    expect(reads).toBe(2); // A document whose revision does not match the key never enters the cache.
+    sale.stamp = null;
+    await read(OWNER, "1.2");
+    await read(OWNER, "1.2");
+    expect(reads).toBe(2);
+    exists = false;
+    expect(await read(OWNER)).toBeUndefined();
   });
 
   const told = (changed: WbChangedRow, one: WbViewer, only: readonly WbNeed[] | null = null, kinds = all) => changeFor(changed, { viewer: one, only }, kinds);
@@ -303,6 +387,28 @@ describe("the parts", () => {
     const quality = of("shiftQuality", viewer());
     expect([quality("2026-12-10"), quality("2026-12-09"), quality("2026-11-22", [2, 3])]).toEqual([true, false, true]);
     expect(of("shiftQuality", viewer({ ledPages: new Set([10]) }))("2026-10-17")).toBe(true);
+  });
+
+  it("can request the board, lists and one linked order together before the first board row arrives", () => {
+    const rows = new WbRowSet();
+    const board = wbBuild(customOrdersBoardBuilder, rows, {}, viewer(), NOW);
+    const order = wbBuild(customOrderBuilder, rows, { code: "K-42" }, viewer(), NOW);
+    if (board.ok || order.ok) throw new Error("Cannot answer from an empty tab");
+    expect(board.needs).toEqual(expect.arrayContaining([
+      { kind: "customBoard", keys: ["board"] }, { kind: "custom", days: expect.any(Object) }, { kind: "finding" },
+    ]));
+    expect(order.needs).toEqual(expect.arrayContaining([
+      { kind: "customBoard", keys: ["board"] }, { kind: "custom", keys: ["42"] }, { kind: "customDetail", keys: ["42"] },
+    ]));
+    const cold = wbBuild(customOrdersBoardBuilder, rows, { pageLabel: "unknown" }, viewer(), NOW);
+    expect(cold).toMatchObject({ ok: false, needs: [{ kind: "customBoard", keys: ["board"] }] });
+    rows.load([{ kind: "customBoard", keys: ["board"] }], [
+      { k: "customBoard", i: "board", r: 1, x: { readerAt: null, nightlyAt: null, name: null, pages: [], leads: { check: [], shoot: [] }, agents: {} } } as WireRow,
+    ]);
+    expect(wbBuild(customOrdersBoardBuilder, rows, { pageLabel: "unknown" }, viewer(), NOW)).toMatchObject({ ok: true, value: null });
+    rows.load([...board.needs, ...order.needs], []);
+    expect(wbBuild(customOrdersBoardBuilder, rows, {}, viewer(), NOW)).toMatchObject({ ok: true, value: { orders: [] } });
+    expect(wbBuild(customOrderBuilder, rows, { code: "K-42" }, viewer(), NOW)).toMatchObject({ ok: true, value: null });
   });
 
   it("beside a chat are what the frame's screens are made of, and no other kind", () => {

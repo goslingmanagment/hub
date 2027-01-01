@@ -137,7 +137,10 @@ export class RowAnswers {
     const needs = new Map<string, WbNeed>();
     for (const { builder, query } of this.open()) {
       const made = make(builder, rows, query, viewer, this.clock.now());
-      if (made?.ok === false) for (const need of made.needs) needs.set(wbNeedText(need), need);
+      if (made?.ok === false) for (const need of made.needs) {
+        const text = wbNeedText(need);
+        if (!need.roster || !needs.has(text)) needs.set(text, need);
+      }
     }
     return [...needs.values()];
   }

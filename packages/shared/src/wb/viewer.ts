@@ -42,7 +42,14 @@ export function wbLostBetween(before: WbViewer, after: WbViewer | null): WbRevok
   const every: WbRevoked[] = [{ kinds: Object.keys(WB_KIND_LANES) as WbKindName[] }];
   if (after === null || before.userId !== after.userId || before.role !== after.role || before.personId !== after.personId) return every;
   if ((before.owner && !after.owner) || (before.ledPages.size > 0 && after.ledPages.size === 0) || (before.cardLogins.size > 0 && after.cardLogins.size === 0)) return every;
+  // Older viewers do not say which phases they held.
+  if (!before.customPhases && after.customPhases) return every;
   const pages = new Set<number>();
+  for (const phase of ["check", "shoot"] as const) {
+    for (const page of before.customPhases?.[phase] ?? []) {
+      if (!after.customPhases?.[phase].includes(page)) pages.add(page);
+    }
+  }
   for (const field of ["pages", "assignedPages", "chatPages", "customsPages", "ledPages"] as const) {
     const lost = lostOf(before[field], after[field]);
     if (lost === null) return every;

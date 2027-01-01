@@ -4,7 +4,7 @@ import { wbBuild, WbRowSet, type WbBuilder, type WbKindName, type WbNeed, type W
 import type { AppContext } from "../bootstrap.ts";
 import type { HumanAuthPrincipal } from "../services/auth.ts";
 import { ConflictError, RowsNotReadyError, UnauthorizedError } from "../services/errors.ts";
-import type { WbReader } from "./reader.ts";
+import { wbSignInOf, type WbReader } from "./reader.ts";
 import { wbViewerOf } from "./viewer.ts";
 import { wbKindOf, wireOf } from "./wire.ts";
 
@@ -54,10 +54,13 @@ export async function buildFromRows<Query, Answer>(
 
 /** What the rows say to this reader; null — a kind it takes is not computed yet by this release's shape. */
 export async function askRows<Query, Answer>(
-  app: AppContext, principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer>, query: Query,
+  app: AppContext, principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer>, query: Query, access?: { mark: string | undefined },
 ): Promise<{ value: Answer } | null> {
   const viewer = await wbViewerOf(app, principal);
-  return inWbSnapshot(app.db, (tx) => buildFromRows(tx, builder, query, viewer, new Date()));
+  const build = (tx: Database) => buildFromRows(tx, builder, query, viewer, new Date());
+  if (!access) return inWbSnapshot(app.db, build);
+  if (access.mark === undefined) throw new ConflictError("Missing Workboard access mark");
+  return inViewerSnapshot(app.db, { mark: access.mark, signIn: wbSignInOf(principal), viewer, only: null }, build);
 }
 
 /** The same with a plain count behind it: of the days before the sale rule, and of what the rows do not hold yet. */
@@ -69,9 +72,9 @@ export async function fromRowsOr<Query, Answer>(
 
 /** A GET made of rows. While they are not computed it has no answer («Считаем, минуту», 503), never an empty one. */
 export async function fromRows<Query, Answer>(
-  app: AppContext, principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer>, query: Query,
+  app: AppContext, principal: HumanAuthPrincipal, builder: WbBuilder<Query, Answer>, query: Query, access?: { mark: string | undefined },
 ): Promise<Answer> {
-  const built = await askRows(app, principal, builder, query);
+  const built = await askRows(app, principal, builder, query, access);
   if (built === null) throw new RowsNotReadyError();
   return built.value;
 }

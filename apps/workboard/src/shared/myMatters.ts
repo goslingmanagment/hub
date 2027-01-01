@@ -1,4 +1,4 @@
-import { mattersListBuilder, type WbMatterLine } from "@agency_hub_core/shared";
+import { mattersListBuilder, WB_MATTERS_LIMIT, type WbMatterLine } from "@agency_hub_core/shared";
 import { useAnswer } from "./rows/useBuilt.js";
 
 /**
@@ -9,8 +9,7 @@ import { useAnswer } from "./rows/useBuilt.js";
 
 export type OpenMatter = WbMatterLine;
 
-const LIMIT = 500;
 /** Every one the viewer reads, or their own list: without the possible customs nobody confirmed. */
-const ASKED = { all: { limit: LIMIT }, inbox: { view: "inbox", limit: LIMIT } } as const;
+const ASKED = { all: { limit: WB_MATTERS_LIMIT }, inbox: { view: "inbox", limit: WB_MATTERS_LIMIT } } as const;
 
 export const useMatters = (view: keyof typeof ASKED) => useAnswer(mattersListBuilder, ASKED[view]);

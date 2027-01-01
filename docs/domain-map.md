@@ -86,15 +86,24 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     The SQL gives moments (`pulseFacts`, `pulseMembers`, `pulseTasks`, `pulseTalks`), the pure `pulse…At(t)` beside it say what
     they mean at `t`: a new «not older than» goes there, or the row will not turn by itself. No row outlives the Moscow midnight.
   - `burst` — a page's texts sent to five chats within a clock hour, a row an hour: the fifth moves the rows of the four before
-    it. `pulsePage` — a page's figures, added up of what each fan's row left for it, the calibration as of the last Moscow
+    it. Keep the hour even outside the 175-day tail. It can still describe the last message of a quiet chat or a previous
+    personal turn. A transcript uses the verified hours in its own snapshot only when the rule matches and no inputs
+    are waiting. Otherwise it counts from the archive and the unconfirmed socket. A post marks its previous and current
+    goal in `ref2`. Look up only posts that had or have one, including links in old conversations.
+    `pulsePage` — a page's figures, added up of what each fan's row left for it, the calibration as of the last Moscow
     midnight, the owner's «Контакт с базой» of thirty days with it (`contacts`: absent until every fan's row left its tries).
     For short shift, risk and answer queues, `named` gives this reader's members and ranks by the same masks as the count.
     A fixed row cannot join any of these queues by the clock alone (`shift` already passed `pulseOnShift` at scoring).
     The tab leaves this directory out of its persistent copy and receives it with the menu. It can show a complete short
     queue by key while the selected page loads for search, other groups and dialogues. A warning inherited from the input
     rows (`health.unverified[].inherited`) applies to both readings. A warning about the figures themselves, a rebuild or
-    a stream that fell behind makes the tab wait for the full reading. On an empty shift it gives the reader
-    a moment to move on. A completed page settles which earlier keys still belong, up to the cursor its read started from.
+    a stream that fell behind makes the tab wait for the full reading. A completed page settles which earlier keys
+    still belong, up to the cursor its read started from. A tab may ask for queue rows first (`pulseRoster=1`).
+    A null reading marks deferred details. An absent reading means there were none. For one complete page,
+    `pulseThrough` names its cursor and `pulseBuild` the build of the actual rows, even in a tab kept across a
+    compatible release. The server sends newer rows whole and may send just the reading for older
+    rows. The tab joins only the same key and revision within the same reader, epoch, cut and build. A missing
+    or incompatible row requires a full answer. Older tabs and the live stream still receive complete rows.
     `presence` — when the fans were last seen, every five minutes (`wb_v_presence`).
   - A Fansly message is in these rows from the socket on (`readDmLiveAhead`), an OnlyFans one from the archive; whether an
     OnlyFans chat is proven whole is `ofapi_message_coverage` against `wb_v_message_watermark`. A chat's
@@ -213,6 +222,15 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     by `wireOf` alone. An explicit period read can take up to 4,000 rows or 4 MB on its first answer. A background
     `tier` can skip ranges, complete kinds and the exact money rule already received by the tab (`held`). Only the server's
     completed sets count, for their original users and pages. A holder's period never covers the team.
+    `workboard/portions.ts` groups small key lookups for the document and the first warm journal. Ordered pages
+    continue after the last key. `workboard/documents.ts` reuses immutable database rows within a pool only when
+    the current snapshot selects the same key, epoch, revision and content digest. Visibility and `wireOf` run
+    for each reader. Pulse contacts have their own bounded pool so a directory scan cannot evict the journal.
+    Full reports stay outside both pools. A click on a custom order asks
+    for the board and card together. On «Сегодня» the tab and the page use the same ordering and line counts
+    for the inbox and orders to give. The second part of the page can prepare the cards linked from those lines.
+    On a chatter's current week, «Мои смены» gives the personal journal first. Its second part brings the
+    team week for the adjacent tab, reusing those rows in the subsequent background read.
     A journal with complete periods may take 4,000 rows or 2.4 MB in its first background answer. The first
     screen and continuations keep their own budgets. A sale is found on its purchase day and on every day a share
     was credited. The row has one key and is kept through its latest day. A change to the meaning of completed
@@ -239,7 +257,9 @@ A path that does not start with `apps/`, `packages/`, `docs/`, `scripts/`, `test
     of one snapshot, so a lost notification or connection costs time and no frame. The same snapshot reads the revision
     of the grants and the latest time boundary crossed (`readWbAccess`, 0556). Count committed grant changes
     once per transaction, independently of commit order. A page or rows request checks the mark from before
-    sign-in against that snapshot. A stream rechecks grants after a change in either lane or a minute passing.
+    sign-in against that snapshot. The legacy order reads check the same mark and sign-in. The viewer carries
+    current check and shoot assignments so a change can revoke access before the board catches up.
+    A stream rechecks grants after a change in either lane or a minute passing.
     Each frame checks the sessions and devices of its readers together, even after losing a login's wakeup
     (`wb_viewer`, 0506). Ending one session leaves the other readers alone.
     Only the viewer under check waits. Each holds at most one frame, then catches up from its cursor.

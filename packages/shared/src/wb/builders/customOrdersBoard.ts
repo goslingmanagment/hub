@@ -44,12 +44,16 @@ export interface WbCustomOrdersBoard {
 export const customOrdersBoardBuilder: WbBuilder<{ pageLabel?: string | undefined }, WbCustomOrdersBoard | null> = {
   operation: "customOrdersBoard",
   build(rows, query, viewer, now) {
-    const board = customBoardOf(rows);
-    const page = query.pageLabel === undefined ? null : board.pages.find((one) => one.active && one.label === query.pageLabel);
+    // A named page can be refused from the header alone. Only an unfiltered board always needs the lists.
+    const header = query.pageLabel === undefined ? null : customBoardOf(rows);
+    const page = header === null ? null : header.pages.find((one) => one.active && one.label === query.pageLabel);
     if (page === undefined) return null;
-    const me = customViewerOfRows(viewer, board);
     const closedSince = now.getTime() - CUSTOM_CLOSED_DAYS * DAY_MS;
-    const seen = customRowsSeen(rows, me, { from: moscowDay(new Date(closedSince)), to: WB_CUSTOM_LIVE_DAY });
+    const listed = rows.of("custom", { days: { from: moscowDay(new Date(closedSince)), to: WB_CUSTOM_LIVE_DAY } });
+    const found = rows.of("finding");
+    const board = header ?? customBoardOf(rows);
+    const me = customViewerOfRows(viewer, board);
+    const seen = customRowsSeen(listed, me);
     // An order of no known page shows on every page.
     const orders = seen.filter((row) => page === null || row.p === undefined || row.p === page.id).map((row) => customBoardOrderOf(row, me, now));
     // A given order that burns (its payment taken back) stays among the live ones.
@@ -59,7 +63,7 @@ export const customOrdersBoardBuilder: WbBuilder<{ pageLabel?: string | undefine
     const changedSince = now.getTime() - CUSTOM_CHANGES_HOURS * 3_600_000;
     const changes = seen.flatMap((row) => row.x.changes.filter((change) => Date.parse(change.at) >= changedSince).map((change) => ({ id: change.id, change, row })))
       .sort((left, right) => right.id - left.id).slice(0, CUSTOM_BOARD_LIMIT);
-    const findings = customFindingsShown(rows, me, board, now);
+    const findings = customFindingsShown(found, me, board, now);
     const fans = new Set(findings.open.flatMap((finding) => finding.fan?.displayName ?? finding.fan?.username ?? []));
     return {
       viewer: { lead: leadsSteps(me), owner: me.role === "owner", name: board.name, userId: viewer.userId },

@@ -60,6 +60,12 @@ export const workboardRowsQuerySchema = z.object({
   tier: z.literal("1").optional(),
   /** Parts by name (`wbNeedText`). */
   need: z.union([needText, z.array(needText).max(40)]).optional(),
+  /** This reader accepts Pulse rows with the conversation analysis deferred. Applies to every Pulse part in this request. */
+  pulseRoster: z.literal("1").optional(),
+  /** One full Pulse page. For rows up to this revision the tab can join just the reading to its roster. */
+  pulseThrough: z.coerce.number().int().nonnegative().optional(),
+  /** If the server changed since this roster, send the complete rows in the same response. */
+  pulseBuild: z.string().max(64).optional(),
   /** Complete date intervals the tab already holds. A hint only for tier and its continuations. */
   held: z.union([needText, z.array(needText).max(40)]).optional(),
   /** The rest of an answer, by its own word (`more`). */
@@ -87,6 +93,7 @@ export const workboardRowsResponseSchema = z.object({
   viewer: z.unknown(),
   rights: z.string(),
   rows: z.array(rowSchema),
+  readings: z.array(z.object({ i: z.string(), r: z.number().int(), reading: z.unknown() })).optional(),
   sets: z.array(partSchema),
   absent: z.array(partSchema),
   health: healthSchema,

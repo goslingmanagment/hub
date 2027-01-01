@@ -1,3 +1,4 @@
+import { WB_PERSONAL_LINKS, WB_TEAM_LINKS } from "@agency_hub_core/shared";
 import { PackageCheck } from "@agency_hub_core/ui/icons";
 import { Link } from "react-router";
 import { Badge, Disclosure, Duration, EmptyState, Facts, LinkButton, Money, Skeleton, Tooltip, type FactItem } from "@agency_hub_core/ui";
@@ -7,7 +8,7 @@ import { ruPlural } from "@agency_hub_core/look/plural";
 import { shiftPauseText } from "@/shared/shifts/live";
 import type { KernelOperationResponse } from "@agency_hub_core/contracts";
 import { perHourMills } from "@/shared/metrics";
-import { orderAhead, reportAhead } from "@/shared/rows/ahead";
+import { orderLink, reportAhead } from "@/shared/rows/ahead";
 import { ShiftLive } from "@/shared/ShiftLive";
 import { useWorkboardNav } from "@/shared/nav";
 import { MyMoneyBlock } from "@/shared/money/MyMoney";
@@ -159,12 +160,12 @@ function ShiftNotes() {
       {today.isError && <p className="ui-muted">{today.data ? "Кастомы и заметки не обновились." : "Не удалось загрузить кастомы и заметки."}</p>}
       {orders.length > 0 && <div className="today-ready">
         <PackageCheck size={16} aria-hidden /> Отдать фану
-        {orders.slice(0, 3).map((order) => (
-          <Link className="wt-link" key={order.code} to={`/customs/${order.code}`} {...orderAhead(order.code)}>
+        {orders.slice(0, WB_PERSONAL_LINKS.orders).map((order) => (
+          <Link className="wt-link" key={order.code} {...orderLink(order.code)}>
             {[order.code, order.fanName, order.pageLabel].filter(Boolean).join(" · ")}
           </Link>
         ))}
-        {orders.length > 3 && <Link className="wt-link" to="/customs">Ещё {orders.length - 3}</Link>}
+        {orders.length > WB_PERSONAL_LINKS.orders && <Link className="wt-link" to="/customs">Ещё {orders.length - WB_PERSONAL_LINKS.orders}</Link>}
       </div>}
       {notes.length > 0 && (
         <Disclosure className="today-notes" summary={<>
@@ -220,10 +221,10 @@ function FromLastShift({ today }: { today: Today | undefined }) {
                 {customs.length} {ruPlural(customs.length, "кастом снят", "кастома сняты", "кастомов сняты")}: отдайте фану
               </span>
               <span className="today-list__links">
-                {customs.slice(0, 4).map((order) => (
-                  <Link key={order.code} className="wt-link" to={`/customs/${order.code}`} {...orderAhead(order.code)}>{order.code}{order.fanName ? `, ${order.fanName}` : ""}</Link>
+                {customs.slice(0, WB_TEAM_LINKS.orders).map((order) => (
+                  <Link key={order.code} className="wt-link" {...orderLink(order.code)}>{order.code}{order.fanName ? `, ${order.fanName}` : ""}</Link>
                 ))}
-                {customs.length > 4 && <Link className="wt-link" to="/customs">ещё {customs.length - 4}</Link>}
+                {customs.length > WB_TEAM_LINKS.orders && <Link className="wt-link" to="/customs">ещё {customs.length - WB_TEAM_LINKS.orders}</Link>}
               </span>
             </li>
           )}

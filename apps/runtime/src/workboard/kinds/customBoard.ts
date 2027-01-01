@@ -3,7 +3,7 @@ import { WB_CUSTOM_BOARD_KEY, type WbCustomBoardDoc, type WbCustomPage } from "@
 import { sql } from "drizzle-orm";
 
 import { customsPassedOf } from "../../services/custom-orders/docs.ts";
-import { customPagesOf, ledPagesOf } from "../../services/custom-orders/leaders.ts";
+import { customPagesOf } from "../../services/custom-orders/leaders.ts";
 import type { WbKind } from "../kind.ts";
 import type { WbRead } from "../read.ts";
 
@@ -69,7 +69,7 @@ export const customBoardKind: WbKind<CustomBoardStored, null> = {
       ...doc,
       name: names[viewer.userId] ?? null,
       pages: pages.filter((page) => seen === null || seen.has(page.id)).map(({ checkUserId: _check, shootUserIds: _shoot, ...page }): WbCustomPage => page),
-      leads: ledPagesOf(pages, viewer.userId),
+      leads: viewer.customPhases ?? { check: [], shoot: [] },
     };
   },
 };

@@ -10,7 +10,7 @@ import { useMe } from "@/shared/useMe";
 import { when } from "../sources/model.js";
 import type { Collection } from "./model.js";
 import { directoryFigures, type Figures } from "./figures.js";
-import { useShiftsAhead } from "./pageData.js";
+import { pulseAhead, useShiftsAhead } from "./pageData.js";
 import "./selector.css";
 
 function Ranking({ stats, label, close }: { stats: Figures; label: string; close: () => void }) {
@@ -186,6 +186,9 @@ export function PageSelector({ controls, reload, busy, ...directory }: Directory
     document.title = "Страницы — Реактивация — Workboard";
   }, []);
   useShiftsAhead(directory.pages, directory.queue);
+  // There is no guess to make when the directory has a single page.
+  const only = directory.pages.length === 1 ? directory.pages[0]!.pageLabel : null;
+  useEffect(() => { if (only) pulseAhead(only); }, [only]);
   return (
     <div className="wb-content fp-content fp-directory">
       <header className="fp-heading">
@@ -262,11 +265,24 @@ function PageSummary({ page, queue, mask, recent, target, columns }: {
 }) {
   const [params] = useSearchParams();
   const { pageLabel } = page;
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), [pageLabel]);
+  // Passing over several rows must not fetch a whole directory. A press never waits.
+  const leave = () => window.clearTimeout(timer.current);
+  const hover = () => {
+    leave();
+    timer.current = window.setTimeout(() => pulseAhead(pageLabel), 120);
+  };
+  const follow = () => {
+    leave();
+    pulseAhead(pageLabel);
+  };
   const data = directoryFigures(page);
   const title = page.model + " · " + network(page) + " · @" + page.account + " · " + pageLabel;
   return (
     <div className="fp-roster-row fp-roster-grid" data-target={target || undefined}>
-      <Link className="fp-open" to={{ search: pulseParams(params, pageLabel, queue).toString() }} aria-label={title} title={title}>
+      <Link className="fp-open" to={{ search: pulseParams(params, pageLabel, queue).toString() }} aria-label={title} title={title}
+        onMouseEnter={hover} onMouseLeave={leave} onFocus={hover} onBlur={leave} onClickCapture={follow}>
         <Network page={page} mask={mask} />
         <span><b>{pageLabel}</b><small>@{page.account}</small></span>
         {recent && <History size={15} aria-label="Последняя открытая страница" />}

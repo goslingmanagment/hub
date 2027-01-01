@@ -609,6 +609,126 @@ describe("what is loaded beside the stream", () => {
     expect(people()).toEqual(["10:2", "10:3", "10:4", "10:5"]);
   });
 
+  it("shares one page across a switch to conversations and finishes the requested projection", async () => {
+    const page = { kind: "pulse", pages: [10] } as const;
+    const roster = { ...page, roster: true } as const;
+    const fan = { k: "pulse", p: 10, i: "10:1", r: 2, x: { reading: null } } as WireRow<"pulse">;
+    const reading = { work: {}, lines: [], latest: null, nuances: [], questions: 0, attempts: 0, starts: [] };
+    const hub = start();
+    const leave = hub.tab.loader.want([roster]);
+    await settle();
+    const release = hub.tab.loader.want([page]);
+    leave();
+    await settle();
+    expect(hub.rows.map((r) => r.args)).toEqual([{ need: ["pulse;pages=10"], pulseRoster: "1" }]);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:2.w:1", rows: [fan], more: "last" }));
+    await settle();
+    expect(hub.rows[1]!.args).toEqual({ more: "last", pulseRoster: "1" });
+    hub.rows[1]!.answer(answerOf({ cursor: "c:2.w:1", sets: [page] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+    expect(hub.rows[2]!.args).toEqual({ need: ["pulse;pages=10"], pulseThrough: 2, pulseBuild: "a" });
+    hub.rows[2]!.answer(answerOf({ cursor: "c:2.w:1", sets: [page], readings: [{ i: fan.i, r: 2, reading }] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)?.[0]?.x.reading).toEqual(reading);
+    release();
+
+    // Two consumers in the same render can request the complete answer directly.
+    const together = start();
+    together.tab.loader.want([roster, page])();
+    await settle();
+    expect(together.rows.map((r) => r.args)).toEqual([{ need: ["pulse;pages=10"] }]);
+  });
+
+  it.each(["b", "a"])("uses the actual roster build after a compatible deployment, with details from %s", async (build) => {
+    const page = { kind: "pulse", pages: [10] } as const;
+    const fan = { k: "pulse", p: 10, i: "10:1", r: 2, x: { reading: null } } as WireRow<"pulse">;
+    const reading = { work: {}, lines: [], latest: null, nuances: [], questions: 0, attempts: 0, starts: [] };
+    const hub = start();
+    hub.tab.loader.want([{ ...page, roster: true }])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ build: "b", cursor: "c:2.w:1", rows: [fan], sets: [page] }));
+    await settle();
+    hub.tab.loader.want([page])();
+    await settle();
+    // A compatible upgrade leaves the tab's base on a. The server should send complete rows on rollback.
+    expect(hub.tab.store.base?.build).toBe("a");
+    expect(hub.rows[1]!.args).toMatchObject({ pulseThrough: 2, pulseBuild: "b" });
+    hub.rows[1]!.answer(answerOf({ build, cursor: "c:2.w:1", sets: [page], readings: [{ i: fan.i, r: 2, reading }] }));
+    await settle();
+    if (build === "b") {
+      expect(hub.rows).toHaveLength(2);
+      expect(hub.tab.store.source.read("pulse", page)?.[0]?.x.reading).toEqual(reading);
+    } else {
+      expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+      expect(hub.rows[2]!.args).toEqual({ need: ["pulse;pages=10"] });
+    }
+  });
+
+  it("requests complete rows if different builds supplied parts of the roster", async () => {
+    const page = { kind: "pulse", pages: [10] } as const;
+    const fan = (i: string) => ({ k: "pulse", p: 10, i, r: 2, x: { reading: null } } as WireRow<"pulse">);
+    const hub = start();
+    hub.tab.loader.want([{ ...page, roster: true }])();
+    await settle();
+    hub.rows[0]!.answer(answerOf({ cursor: "c:2.w:1", rows: [fan("10:1")], more: "last" }));
+    await settle();
+    hub.rows[1]!.answer(answerOf({ build: "b", cursor: "c:2.w:1", rows: [fan("10:2")], sets: [page] }));
+    await settle();
+    hub.tab.loader.want([page])();
+    await settle();
+    expect(hub.rows[2]!.args).toEqual({ need: ["pulse;pages=10"] });
+  });
+
+  it("uses the last complete page even when one side read is newer, and never splices a different build", async () => {
+    const page = { kind: "pulse", pages: [10] } as const;
+    const fan = (i: string, r: number) => ({ k: "pulse", p: 10, i, r, x: { reading: null } } as WireRow<"pulse">);
+    const hub = start();
+    hub.tab.store.add([page], [fan("10:1", 2), fan("10:2", 2)], { kind: "pulse", through: 10, seen: new Set(["10:1", "10:2"]) });
+    hub.tab.store.add([{ kind: "pulse", keys: ["10:2"] }], [fan("10:2", 15)]);
+    const release = hub.tab.loader.want([page]);
+    await settle();
+    expect(hub.rows[0]!.args).toEqual({ need: ["pulse;pages=10"], pulseThrough: 10, pulseBuild: "a" });
+    const reading = { work: {}, lines: [], latest: null, nuances: [], questions: 0, attempts: 0, starts: [] };
+    const held = fan("10:2", 15);
+    const rich = { ...held, x: { ...held.x, reading } } as WireRow<"pulse">;
+    hub.rows[0]!.answer(answerOf({
+      build: "b", cursor: "c:15.w:1", sets: [page], rows: [rich], readings: [{ i: "10:1", r: 2, reading }],
+    }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+    expect(hub.rows[1]!.args).toEqual({ need: ["pulse;pages=10"] });
+    hub.rows[1]!.answer(answerOf({ build: "b", cursor: "c:15.w:1", sets: [page], rows: [rich] }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)).toEqual([rich]);
+    release();
+  });
+
+  it("joins readings only to the roster revision requested, preserving newer fans and deletions", async () => {
+    const page = { kind: "pulse", pages: [10] } as const;
+    const fan = (i: string) => ({ k: "pulse", p: 10, i, r: 2, x: { reading: null } } as WireRow<"pulse">);
+    const hub = start();
+    hub.tab.loader.want([{ ...page, roster: true }])();
+    await settle();
+    const rows = ["10:1", "10:2", "10:3"].map(fan);
+    hub.rows[0]!.answer(answerOf({ cursor: "c:2.w:1", sets: [page], rows }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)).toBeNull();
+    const release = hub.tab.loader.want([page]);
+    await settle();
+    expect(hub.rows[1]!.args).toEqual({ need: ["pulse;pages=10"], pulseThrough: 2, pulseBuild: "a" });
+    const newer = { ...fan("10:2"), r: 3, x: { member: 2 } } as WireRow<"pulse">;
+    hub.frame("c:1.w:1", "c:3.w:1", newer, { k: "pulse", i: "10:3", r: 3, del: 1 });
+    const reading = { work: {}, lines: [], latest: null, nuances: [], questions: 0, attempts: 0, starts: [] };
+    const readings = rows.map(({ i, r }) => ({ i, r, reading }));
+    hub.rows[1]!.answer(answerOf({ cursor: "c:2.w:1", sets: [page], readings }));
+    await settle();
+    expect(hub.tab.store.source.read("pulse", page)?.map((row) => row.i).sort()).toEqual(["10:1", "10:2"]);
+    expect(hub.tab.store.source.read("pulse", { keys: ["10:1"] })?.[0]?.x.reading).toEqual(reading);
+    expect(hub.tab.store.source.read("pulse", { keys: ["10:2"] })).toEqual([newer]);
+    release();
+  });
+
   it("keeps a compatible tab visible through a change in the wire cut without mixing cuts", async () => {
     const hub = start();
     const page = { kind: "pulse", pages: [10] } as const;

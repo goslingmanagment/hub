@@ -15,9 +15,10 @@ export interface WbCustomOrdersDone {
 export const customOrdersDoneBuilder: WbBuilder<{ days: number }, WbCustomOrdersDone> = {
   operation: "customOrdersDone",
   build(rows, query, viewer, now) {
-    const me = customViewerOfRows(viewer, customBoardOf(rows));
     const since = now.getTime() - query.days * 86_400_000;
-    const done = customRowsSeen(rows, me, { from: moscowDay(new Date(since)), to: WB_CUSTOM_LIVE_DAY })
+    const listed = rows.of("custom", { days: { from: moscowDay(new Date(since)), to: WB_CUSTOM_LIVE_DAY } });
+    const me = customViewerOfRows(viewer, customBoardOf(rows));
+    const done = customRowsSeen(listed, me)
       .map((row) => customBoardOrderOf(row, me, now))
       .filter((order) => (order.state === "given" && !order.burning) || (order.state === "closed" && Date.parse(order.stateAt) >= since))
       .sort(byNewest((order) => order.stateAt));

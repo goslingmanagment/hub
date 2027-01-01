@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { FanPulseHistory, FanPulseList } from "@agency_hub_core/contracts";
+import { pulseConversation, pulseOlderIncoming, pulseOlderOutgoing, PULSE_TALK_DAYS, readDmLiveAhead } from "@agency_hub_core/db";
 import { FAN_PULSE_QUEUES, PULSE_QUEUES, WB_PULSE_NAMED, type WireRow } from "@agency_hub_core/shared";
 
 import { buildApiServer } from "../apps/runtime/src/api/server.ts";
@@ -256,7 +257,27 @@ describe("the rows of «Пульс»", () => {
       created_at: new Date(hour + 300_000), content: "A letter to you", message_type: 1, source_received_at: NOW, decoder_version: 1,
     });
     expect(await lastOfFive()).toEqual(["mass", "mass", "mass", "mass", "mass"]);
+    const chat = { member: fans.fans.alex, ref: fans.refOf("alex"), conversation: fans.chat("mia-1", "alex") };
+    const history = async (burstRule = "bench") => {
+      const live = await readDmLiveAhead(app.db, fans.pages["mia-1"], { conversations: [chat.conversation] });
+      const { rows } = await pulseConversation(app.db, fans.pages["mia-1"], "fansly", chat, { asOf: NOW, live }, { showDeleted: false, burstRule });
+      return rows.find((line) => line.ref === four[0])?.kind;
+    };
+    await teams.query("update wb_kinds set verified=true where kind='burst'");
+    expect(await history()).toBe("mass");
+    expect(await history("other")).toBe("mass");
+    // REST has the same id but puts it in a different hour. Both hours change.
+    await fans.say("mia-1", "eve", new Date(hour - 1000), { text: "A letter to you", ref: "600200" }, true);
+    expect(await history()).toBe("us");
+    expect((await lastOfFive()).slice(0, 4)).toEqual(["us", "us", "us", "us"]);
+    expect(await history()).toBe("us");
+    await take(["600200"]);
+    expect(await lastOfFive()).toEqual(["mass", "mass", "mass", "mass", "mass"]);
+    expect(await history()).toBe("mass");
     await teams.query("delete from dm_live_messages where platform_message_id='600200'");
+    // The projected hour still says five. Its pending source mark must force a fresh count.
+    expect(await history()).toBe("us");
+    await teams.query("update wb_kinds set verified=false where kind='burst'");
     await take(four);
     await bench.settle();
     expect(await bench.stale("pulse")).toEqual([]);
@@ -329,5 +350,80 @@ describe("the rows of «Пульс»", () => {
     } finally {
       await server.close();
     }
+  }, INTEGRATION_TEST_TIMEOUT_MS);
+
+  it("keeps the mailing of a silent chat and hears about a goal on both sides of the archive boundary", async (context) => {
+    if (!testDb) return context.skip();
+    const page = fans.pages["mia-1"];
+    const hour = (Math.floor(Math.max(bench.now.getTime(), NOW.getTime()) / HOUR) + 1) * HOUR;
+    bench.now = new Date(hour + 4 * 60_000 - 1);
+    const sent: string[] = [];
+    for (const [i, name] of FIVE.entries()) {
+      sent.push(await fans.say("mia-1", name, new Date(hour + i * 60_000), { text: "Across the year" }, true));
+    }
+    // Even an hour with no mailing yet has to wake up at the platform's fifth timestamp.
+    expect((await lastOfFive()).slice(0, 4)).toEqual(["us", "us", "us", "us"]);
+    const scheduled = await teams.query("select due_at from wb_rows where kind='burst' and key=$1 and not deleted", [`${page}:${hour / 1000}`]);
+    expect(new Date(scheduled.rows[0]!.due_at as string).getTime()).toBe(hour + 4 * 60_000);
+    bench.now = new Date(hour + 4 * 60_000);
+    const mail = ["mass", "mass", "mass", "mass", "mass"];
+    expect(await lastOfFive()).toEqual(mail);
+    bench.now = new Date(hour + (PULSE_TALK_DAYS * 24 + 1) * HOUR + 1);
+    expect(await lastOfFive()).toEqual(mail);
+    // A socket deletion with no create must hide even an archived message older than the tail,
+    // before picking the latest reply on each side. The other four chats lose their mailing too.
+    const chat = fans.chat("mia-1", "eve");
+    const prior = (await fansOf("lena")).eve.lastOut;
+    const incoming = await fans.say("mia-1", "eve", new Date(hour - 1000), { text: "Did you get it?" });
+    const read = { asOf: bench.now };
+    const [out] = await pulseOlderOutgoing(app.db, page, [chat], [], read);
+    const [reply] = await pulseOlderIncoming(app.db, page, [chat], read);
+    expect(out?.fragments.map(([ref]) => ref)).toContain(sent[4]);
+    expect(reply?.fragment?.[0]).toBe(incoming);
+    for (const ref of [sent[4], incoming]) {
+      await fans.insert("dm_live_messages", { page_id: page, platform_message_id: ref, deleted_at: bench.now, decoder_version: 1 });
+    }
+    const live = await readDmLiveAhead(app.db, page, { conversations: [chat] });
+    expect(live.gone).toEqual(expect.arrayContaining([sent[4], incoming]));
+    const [earlier] = await pulseOlderOutgoing(app.db, page, [chat], [], { ...read, live });
+    const [before] = await pulseOlderIncoming(app.db, page, [chat], { ...read, live });
+    expect(earlier?.fragments.map(([ref]) => ref) ?? []).not.toContain(sent[4]);
+    expect(before?.fragment?.[0]).not.toBe(incoming);
+    expect(await lastOfFive()).toEqual(["us", "us", "us", "us", "deleted"]);
+    expect((await fansOf("lena")).eve.lastOut).toBe(prior);
+    await teams.query("delete from dm_live_messages where page_id=$1 and platform_message_id=any($2::text[])", [page, [sent[4], incoming]]);
+    expect(await lastOfFive()).toEqual(mail);
+    await teams.query("update message_archive set deleted_at=$2 where message_ref=$1", [sent[4], bench.now]);
+    expect(await lastOfFive()).toEqual(["us", "us", "us", "us", "deleted"]);
+    await teams.query("update message_archive set deleted_at=null where message_ref=$1", [sent[4]]);
+    expect(await lastOfFive()).toEqual(mail);
+
+    const post = await fans.insert("creator_posts", {
+      account_id: page, platform: "fansly", platform_post_id: "81234", published_at: new Date(hour),
+      first_observed_at: new Date(hour), last_observed_at: new Date(hour), source_event_id: 1, source_observation_id: 1, source_account_seq: 1,
+      content_hash: "b".repeat(64),
+    });
+    const text = "HTTPS://fansly.com/post/81234";
+    await fans.say("mia-1", "alex", new Date(hour + 10 * 60_000), { text }, true);
+    await fans.say("mia-1", "cole", new Date(hour + 10 * 60_000), { text, type: 2 }, true);
+    await fans.insert("dm_live_messages", {
+      page_id: page, platform_message_id: "600201", platform_conversation_id: fans.chat("mia-1", "ben"),
+      sender_platform_user_id: "9001", is_sent_by_page: true, message_type: 1, decoder_version: 1,
+      created_at: bench.now, source_received_at: bench.now, content: text.replace(":", "&#58;"),
+    });
+    const preview = async () => (await lastOfFive()).slice(0, 3);
+    const goal = (ref: string | null) => teams.query(
+      "update creator_posts set tip_goal_ref=$2::text, tip_goal_linked=($2::text is not null) where id=$1", [post, ref]);
+    expect(await preview()).toEqual(["us", "us", "mass"]);
+    await goal("81235");
+    expect(await preview()).toEqual(["fundraiser", "fundraiser", "mass"]);
+    await goal(null);
+    expect(await preview()).toEqual(["us", "us", "mass"]);
+    await goal("81236");
+    expect(await preview()).toEqual(["fundraiser", "fundraiser", "mass"]);
+    await teams.query("delete from creator_posts where id=$1", [post]);
+    expect(await preview()).toEqual(["us", "us", "mass"]);
+    expect(await bench.stale("burst")).toEqual([]);
+    expect(await bench.stale("pulse")).toEqual([]);
   }, INTEGRATION_TEST_TIMEOUT_MS);
 });

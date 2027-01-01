@@ -23,8 +23,8 @@ function useConversation({ board, row, user, mask }: Context, ahead: Row | undef
   const [opened] = useState(row);
   const history = useInfiniteQuery({ ...historyQuery(user, pageLabel, opened), enabled: row.hasChat && !mask });
   const { refetch } = history;
-  // The version is of the decision: a broadcast, or a line edited or deleted further up, changes the tail alone.
-  const said = `${row.version}:${row.tail}`;
+  // A fifth chat or a linked goal can reclassify the last line without changing the decision or the messages.
+  const said = `${row.version}:${row.tail}:${row.lastKind}`;
   const read = useRef(said);
   useEffect(() => {
     if (read.current === said) return;
@@ -35,7 +35,7 @@ function useConversation({ board, row, user, mask }: Context, ahead: Row | undef
   const next = !mask && (history.isSuccess || !row.hasChat) && ahead?.hasChat ? ahead : undefined;
   useEffect(() => {
     if (next) void client.prefetchInfiniteQuery(historyQuery(user, pageLabel, next));
-  }, [client, user, pageLabel, next?.member]);
+  }, [client, user, pageLabel, next?.member, next?.version, next?.tail, next?.lastKind]);
   const pages = !mask && row.hasChat && !history.isError && !history.isPaused ? history.data?.pages : undefined;
   const messages = useMemo(() => pages?.slice().reverse().flatMap((p) => p.messages), [pages]);
   const newer = !!pages?.[0]?.messages.some((m) => m.kind !== "mass" && m.at > board.asOf);

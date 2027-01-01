@@ -564,7 +564,7 @@ export async function buildApiServer(appContext: AppContext) {
       throw crossOrigin;
     }
     // A grant can change between resolving this sign-in (including a preview) and taking the rows' snapshot.
-    if ((entry.key === "workboardRows" || entry.key === "workboardStream")
+    if (["workboardRows", "workboardStream", "customOrdersBoard", "customOrdersDone", "customFindingsList", "customOrder"].includes(entry.key)
       && (request.cookies[SESSION_COOKIE_NAME] || request.headers.authorization)) {
       request.wbViewerMark = (await readWbAccess(appContext.db)).mark;
     }

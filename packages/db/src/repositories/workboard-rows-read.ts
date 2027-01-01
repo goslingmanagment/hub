@@ -2,6 +2,7 @@ import type { WbAudience, WbKindName, WbLane, WbNeed } from "@agency_hub_core/sh
 import { sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.ts";
+import { readKeySlice, readKeySlices } from "./workboard-row-keys.ts";
 import { WB_GONE_KIND } from "./workboard-rows.ts";
 
 // Workboard's rows as their readers take them: the parts a screen names, whole. Who may see a row and what of it is not
@@ -56,13 +57,14 @@ const storedOf = (row: Row): WbStoredRow => ({
   doc: row.doc, ownerDoc: row.owner_doc, audience: row.audience,
 });
 
-/** The next living rows of the part after a key, in one order: who may see each. The documents are read for those who may. */
-export async function readWbKeys(db: Database, need: WbNeed, after: string | null, limit: number): Promise<{ key: string; audience: WbAudience }[]> {
-  const result = await db.execute<{ key: string; audience: WbAudience }>(sql`
-    select key, audience from wb_rows
-     where not deleted and ${whereOf(need)}${after === null ? sql`` : sql` and key > ${after}`}
-     order by key limit ${limit}`);
-  return result.rows;
+export type { WbRowKey } from "./workboard-row-keys.ts";
+
+export function readWbKeys(db: Database, need: WbNeed, after: string | null, limit: number) {
+  return readKeySlice(db, need, after, limit, whereOf);
+}
+
+export function readWbScreenKeys(db: Database, needs: readonly WbNeed[], budget: number) {
+  return readKeySlices(db, needs, budget, whereOf);
 }
 
 /** A sign-in belongs to the original login, including in an owner's preview. A narrow

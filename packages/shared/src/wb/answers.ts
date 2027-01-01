@@ -1,3 +1,4 @@
+import type { ContactReading } from "./kinds/contact.ts";
 import type { WbNeed } from "./rows.ts";
 import type { WbCursor, WbHealth, WireChange, WireRow } from "./types.ts";
 import type { WbViewerWire } from "./viewer.ts";
@@ -41,6 +42,8 @@ export interface WbRowsState {
 }
 
 export interface WbRowsAnswer extends WbRowsState {
+  /** With pulseThrough, these rows stand in the tab's roster. Complete them by key and exact revision before loading sets. */
+  readings?: { i: string; r: number; reading: ContactReading | null }[];
   /** There is more of what was asked: ask with `more` and, on a tier walk, any `held` hints. `cursor` stays the first portion's. */
   more: string | null;
   /** A continuation can come from a newer snapshot. This is its actual cursor, never a stream acknowledgement. */

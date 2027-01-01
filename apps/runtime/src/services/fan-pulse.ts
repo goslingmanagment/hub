@@ -8,6 +8,7 @@ import {
   type WbPulsePosition,
 } from "@agency_hub_core/shared";
 import type { AppContext } from "../bootstrap.ts";
+import { wbRuleHash } from "../workboard/rule-hashes.ts";
 import type { AuthPrincipal } from "./auth.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import { requireSessionUser } from "./auth.ts";
@@ -113,7 +114,7 @@ export async function pulseHistory(app: AppContext, page: PulsePage, member: num
     if (!fan) throw new NotFoundError("No such conversation");
     // On every page: a deletion may be of any line, and OnlyFans has no socket's messages of its own.
     const live = page.platform === "fansly" ? await readDmLiveAhead(tx, page.id, { conversations: [fan.conversation], showDeleted }) : undefined;
-    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, { before, showDeleted: !contact && showDeleted, contact, focus });
+    return pulseConversation(tx, page.id, page.platform, fan, { asOf: now, live }, { before, burstRule: wbRuleHash("burst"), showDeleted: !contact && showDeleted, contact, focus });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   if (focus !== undefined && !result.rows.some((line) => line.ref === focus && !line.deleted && line.kind !== "pending")) {
     throw new NotFoundError("No current message here");

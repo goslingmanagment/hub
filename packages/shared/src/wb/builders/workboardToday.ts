@@ -5,7 +5,7 @@ import { liveOrdersOn } from "../kinds/custom.ts";
 import { ownWorkDay } from "../own-window.ts";
 import type { WbRowSource } from "../rows.ts";
 import { HANDOVER_MS, HANDOVERS, isFirstDay, todayTeams, type WbTodayTeam } from "../today.ts";
-import type { WbViewer } from "../types.ts";
+import type { WbViewer, WireRow } from "../types.ts";
 import { parseWorkKey, WORK_LONGEST_MS, workOfDoc } from "../work.ts";
 import { ownPerson } from "./accountStart.ts";
 
@@ -54,13 +54,21 @@ function handoverOf(rows: WbRowSource, viewer: WbViewer, now: number): WbWorkboa
     }));
 }
 
+/** Numbers of direct links on each home, also used to prepare the orders behind them. */
+export const WB_PERSONAL_LINKS = { matters: 3, orders: 3 };
+export const WB_TEAM_LINKS = { matters: 5, orders: 4 };
+
 /** The orders shot and not given yet, the longest waiting first. */
-function customsToGive(rows: WbRowSource, viewer: WbViewer): WbWorkboardToday["customsToGive"] {
-  if (viewer.assignedPages === null || viewer.assignedPages.size === 0) return [];
-  return rows.of("custom", liveOrdersOn(viewer.assignedPages))
+export function ordersToGive(rows: readonly WireRow<"custom">[]) {
+  return rows
     .filter((row) => row.x.state === "shot")
     .map((row) => ({ id: Number(row.i), order: row.x, since: row.x.firstPaidAt ?? row.x.stateAt }))
-    .sort((a, b) => a.since.localeCompare(b.since) || a.id - b.id)
+    .sort((a, b) => a.since.localeCompare(b.since) || a.id - b.id);
+}
+
+function customsToGive(rows: WbRowSource, viewer: WbViewer): WbWorkboardToday["customsToGive"] {
+  if (viewer.assignedPages === null || viewer.assignedPages.size === 0) return [];
+  return ordersToGive(rows.of("custom", liveOrdersOn(viewer.assignedPages)))
     .map(({ id, order, since }) => ({
       code: customOrderCode(id), pageLabel: order.pageLabel, fanName: order.fan?.displayName ?? order.fan?.username ?? order.buyer, since,
     }));
