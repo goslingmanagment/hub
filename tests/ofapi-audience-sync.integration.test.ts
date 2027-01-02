@@ -33,6 +33,7 @@ import { buildApiServer } from "../apps/runtime/src/api/server.ts";
 import type { AppContext } from "../apps/runtime/src/bootstrap.ts";
 import { processOfapiWebhookEvent } from "../apps/runtime/src/services/ofapi-events.ts";
 import { OFAPI_WEBHOOK_EVENTS } from "../apps/runtime/src/services/ofapi-webhooks.ts";
+import { getPageSubscribersReport } from "../apps/runtime/src/services/reporting.ts";
 import type { OfapiClient, OfapiListPage } from "../apps/runtime/src/services/ofapi.ts";
 import { SyncChunkBudget } from "../apps/runtime/src/services/sync/chunk-budget.ts";
 import { executeOfapiAudienceChunk } from "../apps/runtime/src/services/sync/ofapi-audience-sync.ts";
@@ -330,6 +331,7 @@ describe("OFAPI audience sweep", () => {
       incidentKey: key, kind: "stream_failed_threshold", platformAccountId: page.id, stream: "subscribers",
       occurredAt: new Date("2026-07-17T14:26:00Z"),
     });
+    const list = () => getPageSubscribersReport(appContext, page.label, { limit: 1, offset: 0 });
     async function assertHold() {
       const state = await getPageSyncState(appContext.db, page.id, "subscribers");
       expect(state).toMatchObject({ status: "idle", leasedSeq: null, leaseToken: null,
@@ -343,6 +345,7 @@ describe("OFAPI audience sweep", () => {
         .toMatchObject({ state: "attention", label: "Unverified", requiresAction: false });
       const summary = await getSyncStatusSummarySnapshot(appContext, { pageIds: [page.id] });
       expect(summary.pages[0]?.syncUx).toMatchObject({ state: "attention", label: "Unverified", requiresAction: false });
+      expect((await list()).syncDelayed).toBe(true);
       expect((await listSubscriptions(page.id))[0]?.is_current).toBe(true);
       expect((await getCheckpoint(appContext.db, page.id, "subscribers"))?.cursorLastSucceededRunId).toBeNull();
     }
@@ -384,6 +387,7 @@ describe("OFAPI audience sweep", () => {
     expect(monitor.pages[0]?.streams.find((row) => row.stream === "subscribers")?.syncUx.state).toBe("healthy");
     const summary = await getSyncStatusSummarySnapshot(appContext, { pageIds: [page.id] });
     expect(summary.pages[0]?.syncUx.state).toBe("healthy");
+    expect((await list()).syncDelayed).toBeUndefined();
   }, INTEGRATION_TEST_TIMEOUT_MS);
 
   it("sweeps fans/active into page_subscriptions with the Fansly generational expiry", async (context) => {

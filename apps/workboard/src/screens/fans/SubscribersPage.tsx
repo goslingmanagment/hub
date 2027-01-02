@@ -83,6 +83,11 @@ export function SubscribersPage() {
             Полного обхода подписок нет: список — на 1 ноября плюс те, кого Hub заметил в ленте ChatSpace. Даты окончания могли устареть.
           </Notice>
         )}
+        {!frozen && list.data?.syncDelayed && (
+          <Notice tone="warning" role="status" title="Список подписчиков обновляется с задержкой.">
+            Не удалось сверить подписки с OnlyFans. Новые подписки и продления могут ещё не отображаться.
+          </Notice>
+        )}
         <div className="fan-filters">
           <Segmented
             label="Подписчики"
