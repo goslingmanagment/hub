@@ -5,7 +5,7 @@ import { hubErrorStatus } from "@agency_hub_core/ui/hubClient";
 import { EmptyState, ErrorState, LinkButton, Skeleton, cx } from "@agency_hub_core/ui";
 import { formatDay, formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { shiftWhen } from "@/shared/shifts/when";
-import { BackLink, carryParams, parseShiftKey, personPath, shiftPath, useBackTarget, useSectionPath, type BackTarget } from "@/shared/links";
+import { BackLink, carryParams, parseShiftKey, shiftPath, useBackTarget, usePersonCardPath, useSectionPath, type BackTarget } from "@/shared/links";
 import { part, PartPlace } from "@/shared/part";
 import { ScreenHeader } from "@/shared/ScreenHeader";
 import { prepareReview } from "@/shared/reviewRead";
@@ -56,6 +56,7 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
   at: string;
 }) {
   const location = useLocation();
+  const card = usePersonCardPath(userId);
   const around = useShiftsAround(at, kind !== "error");
   const people = usePeopleIndex();
   const own = (around.data?.shifts ?? []).filter((one) => one.userId === userId);
@@ -74,7 +75,7 @@ function Problem({ back, kind, retry, retrying, userId, at }: {
       title="Смены нет"
       action={nearest
         ? <LinkButton to={shiftPath(userId, nearest.startedAt, location.search)} state={location.state}>Ближайшая смена: {shiftWhen(nearest).label}</LinkButton>
-        : <LinkButton to={personPath(userId, location.search)}>Смены {name ?? "этого человека"}</LinkButton>}
+        : card === null ? null : <LinkButton to={card}>Смены {name ?? "этого человека"}</LinkButton>}
     >
       {`В ${when} у ${name ?? "этого человека"} не было смены в расширении.`}
     </EmptyState>

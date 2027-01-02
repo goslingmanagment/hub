@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useLocation } from "react-router";
 import { Button, Disclosure, Drawer, EmptyState, Hint, LinkButton, Mark, Money, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatMills, formatOf, formatPercent } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { personPath, useBackState } from "@/shared/links";
+import { useBackState, usePersonCardPath } from "@/shared/links";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { share } from "./data";
@@ -218,7 +217,7 @@ function lineColumns(lines: readonly PpvLine[], all: PpvLine, by: "pages" | "cha
 
 /** One page's or chatter's prices against everyone together: the same answer, the same rule as the table above. */
 function LineDrawer({ line, all, onClose, windowLabel }: { line: PpvLine; all: PpvLine; onClose: () => void; windowLabel: string }) {
-  const location = useLocation();
+  const card = usePersonCardPath(line.userId, "sales");
   const back = useBackState(BACK_LABEL);
   const together = line.kind === "chatter" ? "вся команда" : "все страницы";
   const columns = panelColumns(priceColumns(line.byPrice, { compare: all.byPrice, compareLabel: together }), { price: "19%", sent: "14%", bought: "27%", per: "40%" }, { nowrapFirst: true });
@@ -230,8 +229,8 @@ function LineDrawer({ line, all, onClose, windowLabel }: { line: PpvLine; all: P
       size="lg"
       title={line.name}
       subtitle={`Платные сообщения по цене · ${windowLabel}`}
-      {...(line.userId !== null
-        ? { footer: <LinkButton to={personPath(line.userId, location.search, "sales")} state={back}>Открыть карточку {line.name}</LinkButton> }
+      {...(card !== null
+        ? { footer: <LinkButton to={card} state={back}>Открыть карточку {line.name}</LinkButton> }
         : {})}
     >
       <div className="sales-drawer">

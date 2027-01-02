@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { Menu, Tooltip, type MenuEntry } from "@agency_hub_core/ui";
 import { formatTimeOfDay, formatWeekdayDay } from "@agency_hub_core/look/format";
 import { shiftWhen } from "@/shared/shifts/when";
-import { personPath, shiftPath, useBackState } from "@/shared/links";
+import { shiftPath, useBackState } from "@/shared/links";
 import { reviewAhead } from "@/shared/reviewRead";
 import { useShiftsAround, type ReviewShift } from "./data.js";
 import { usePeopleIndex } from "@/shared/people";
@@ -16,13 +16,13 @@ import { usePeopleIndex } from "@/shared/people";
  * is whole (index.tsx). «Смены» lists the chatter's shifts of the week around this
  * one and the others' that overlapped it, each with its one label (D12: «вс,
  * 1–2 нояб. 21:00–05:49») and the time worked; it reads them once opened or
- * hovered. Its last item opens the chatter's card, with «← Разбор» back here.
+ * hovered. For a team reader the last item opens the chatter's card, with «← Разбор» back here.
  */
 
 /** A menu line longer than this leaves no room for the time worked beside it (the menu is 360 px at most). */
 const LONG_LABEL = 28;
 
-export function ShiftStepper({ shift }: { shift: ReviewShift }) {
+export function ShiftStepper({ shift, card }: { shift: ReviewShift; card: string | null }) {
   const people = usePeopleIndex();
   const location = useLocation();
   const navigate = useNavigate();
@@ -101,13 +101,19 @@ export function ShiftStepper({ shift }: { shift: ReviewShift }) {
             }),
           ]
           : []),
-        { separator: true },
-        {
-          label: `Карточка ${shift.username}`,
-          hint: "все смены недели",
-          onSelect: () => navigate(personPath(shift.userId, location.search), { state: backHere }),
-        },
+        ...(card === null ? [] : [
+          { separator: true } as const,
+          {
+            label: `Карточка ${shift.username}`,
+            hint: "все смены недели",
+            onSelect: () => navigate(card, { state: backHere }),
+          },
+        ]),
       ];
+
+  if (!items.some((item) => "onSelect" in item)) {
+    items.push({ label: "Других смен за неделю нет", disabled: true, onSelect: () => undefined });
+  }
 
   return (
     <div className="review-stepper" role="group" aria-label="Смены" onMouseEnter={() => setWanted(true)}>

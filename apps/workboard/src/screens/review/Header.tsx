@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import { ChevronRight, FileText } from "lucide-react";
 import { PenLine } from "@agency_hub_core/ui/icons";
 import { Button, Card, Modal } from "@agency_hub_core/ui";
 import { shiftSettling } from "@/shared/shifts/live";
 import { formatDuration, formatTimeOfDay } from "@agency_hub_core/look/format";
-import { BackLink, personPath, useBackState, type BackTarget } from "@/shared/links";
+import { BackLink, useBackState, usePersonCardPath, type BackTarget } from "@/shared/links";
 import { Mix } from "@/shared/ui/Mix";
 import { day } from "@/shared/format";
 import type { ReviewShift } from "./data";
@@ -26,7 +26,7 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
   report: () => void;
   children?: ReactNode;
 }) {
-  const location = useLocation();
+  const card = usePersonCardPath(shift.userId);
   const backHere = useBackState("Разбор смены");
   const status = [
     shift.kind === "visit" && "Короткий заход",
@@ -43,13 +43,7 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
           <BackLink back={back} className="ui-btn ui-btn--icon rBack" />
           <div>
             <h1>
-              {own ? (
-                "Моя смена"
-              ) : (
-                <Link to={personPath(shift.userId, location.search)} state={backHere}>
-                  {s.personName}
-                </Link>
-              )}
+              {own ? "Моя смена" : card === null ? s.personName : <Link to={card} state={backHere}>{s.personName}</Link>}
               <span> · </span>
               {day(s.reportDate, false, true)}
             </h1>
@@ -72,7 +66,7 @@ export function ReviewHeader({ shift, s, own, back, notes, setNotes, report, chi
           </div>
         </div>
         <div className="rReviewActions">
-          <ShiftStepper shift={shift} />
+          <ShiftStepper shift={shift} card={card} />
           {children}
           <Button icon={PenLine} onClick={() => setNotes(true)}>Заметки</Button>
           <Button variant="primary" icon={FileText} onClick={report}>Отчёт</Button>

@@ -50,6 +50,13 @@ export function personPath(userId: number, search: URLSearchParams | string = ""
   return withSearch(`/team/${userId}${tab === "work" ? "" : `/${tab}`}`, carryParams(search));
 }
 
+/** A shared screen may show a colleague's work even when TeamGate won't open their card. */
+export function usePersonCardPath(userId: number | null, tab: PersonTab = "work"): string | null {
+  const { leadsTeam } = useMe();
+  const { search } = useLocation();
+  return leadsTeam && userId !== null ? personPath(userId, search, tab) : null;
+}
+
 /** A person's card by the registry's code, `/team/<code>[/tab]`, with the period and page carried. */
 export function personCodePath(code: string, search: URLSearchParams | string = "", tab: PersonTab = "work"): string {
   return withSearch(`/team/${encodeURIComponent(code)}${tab === "work" ? "" : `/${tab}`}`, carryParams(search));
