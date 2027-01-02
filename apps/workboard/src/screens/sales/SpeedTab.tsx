@@ -1,10 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useLocation } from "react-router";
 import { Button, Drawer, EmptyState, LinkButton, Mark, RateBar, Section, Table, Tooltip, type Column } from "@agency_hub_core/ui";
 import { formatCount, formatOf, formatPercent } from "@agency_hub_core/look/format";
 import { ruPlural } from "@agency_hub_core/look/plural";
-import { personPath, useBackState } from "@/shared/links";
+import { useBackState, usePersonCardPath } from "@/shared/links";
 import { usePageFilter } from "@/shared/usePageFilter";
 import { usePeriod } from "@/shared/usePeriod";
 import { share } from "./data";
@@ -153,7 +152,7 @@ function lineColumns(all: ReplyLine, by: "pages" | "chatters"): Column<ReplyLine
 }
 
 function LineDrawer({ line, all, onClose, windowLabel }: { line: ReplyLine; all: ReplyLine; onClose: () => void; windowLabel: string }) {
-  const location = useLocation();
+  const card = usePersonCardPath(line.userId, "sales");
   const back = useBackState(BACK_LABEL);
   const contrast = contrastOf(line);
   const together = line.kind === "chatter" ? "вся команда" : "все страницы";
@@ -164,8 +163,8 @@ function LineDrawer({ line, all, onClose, windowLabel }: { line: ReplyLine; all:
       size="lg"
       title={line.name}
       subtitle={`Скорость ответа · ${windowLabel}`}
-      {...(line.userId !== null
-        ? { footer: <LinkButton to={personPath(line.userId, location.search, "sales")} state={back}>Открыть карточку {line.name}</LinkButton> }
+      {...(card !== null
+        ? { footer: <LinkButton to={card} state={back}>Открыть карточку {line.name}</LinkButton> }
         : {})}
     >
       <div className="sales-drawer">
