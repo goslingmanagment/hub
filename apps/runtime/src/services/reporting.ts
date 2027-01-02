@@ -764,7 +764,7 @@ export async function getPageSubscribersReport(
   input: SubscriberListQuery,
 ): Promise<SubscriberListResponse> {
   const page = await getPageSummary(app, pageLabel);
-  const [rows, counts] = await Promise.all([
+  const [rows, { syncDelayed, ...counts }] = await Promise.all([
     listSubscribersForPage(app.db, {
       pageId: page.id,
       limit: input.limit,
@@ -798,6 +798,7 @@ export async function getPageSubscribersReport(
     offset: input.offset,
     total: rows.total,
     counts,
+    ...(page.platform === "onlyfans" && syncDelayed ? { syncDelayed } : {}),
   };
 }
 

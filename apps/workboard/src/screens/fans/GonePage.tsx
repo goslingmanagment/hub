@@ -36,8 +36,9 @@ export function GonePage() {
   const { search, update } = useListParams();
   const reason: Reason = search.get("reason") === "hidden" ? "hidden" : "deleted";
   const offset = listOffset(search.get("offset"));
-  const deleted = usePageDeletedFans(pageLabel, { limit: LIST_LIMIT, offset }, { enabled: pageLabel.length > 0 && reason === "deleted" });
-  const deletedCount = usePageDeletedFans(pageLabel, { limit: 1 }, { enabled: pageLabel.length > 0 });
+  const deleted = usePageDeletedFans(pageLabel, reason === "deleted" ? { limit: LIST_LIMIT, offset } : { limit: 1 }, {
+    enabled: pageLabel.length > 0,
+  });
   const hidden = useSpenders({
     scope: "page", pageLabel, period: "lifetime", limit: LIST_LIMIT, offset, sortBy: "lifetimeCreatorNetAmountMills", sortDir: "desc", accountLookupMissed: true,
   }, { enabled: pageLabel.length > 0 && reason === "hidden" });
@@ -54,7 +55,7 @@ export function GonePage() {
             value={reason}
             onChange={(next) => update({ reason: next === "deleted" ? null : next })}
             options={[
-              { value: "deleted", label: "Удалили аккаунт", count: deletedCount.data?.total },
+              { value: "deleted", label: "Удалили аккаунт", count: deleted.data?.total },
               { value: "hidden", label: "Не видны странице", count: hidden.data?.total },
             ]}
           />

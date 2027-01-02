@@ -23,6 +23,7 @@ import {
   pageDmConversations,
   pageFollows,
   pageSubscriptions,
+  pageSyncStates,
   pages,
   pageCredentials,
   egressEndpoints,
@@ -425,6 +426,13 @@ const paidFor = (paid: boolean) => paid ? gt(pageSubscriptions.priceMills, 0n) :
 export async function countSubscribersForPage(db: Database, pageId: number) {
   const where = (condition: SQL) => sql<number>`(count(*) filter (where ${condition}))::int`;
   const [row] = await db.select({
+    // One lookup by (page, stream) even for an empty list. A fan's last update
+    // from another source says nothing about the last subscriber sweep.
+    syncDelayed: sql<boolean>`exists (
+      select 1 from ${pageSyncStates}
+      where ${pageSyncStates.pageId} = ${pageId} and ${pageSyncStates.stream} = 'subscribers'
+        and ${pageSyncStates.status} <> 'paused' and ${pageSyncStates.consecutiveFailures} > 0
+    )`,
     all: sql<number>`count(*)::int`,
     paid: where(paidFor(true)),
     free: where(paidFor(false)),

@@ -627,6 +627,7 @@ export const pageFanHandlers: DemoHandlers = {
     const slice = paginate(request, rows, SUBSCRIBERS_LIMIT_FALLBACK);
     return {
       page: assignedPage(page, request.now),
+      ...(page.platform === "onlyfans" ? { syncDelayed: true } : {}),
       ...slice,
       items: slice.items.map((item) => subscriberItem(page, item, request.now)),
       counts: {

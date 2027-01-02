@@ -1052,6 +1052,8 @@ export const subscriberItemSchema = z.object({
 
 export const subscriberListResponseSchema = z.object({
   page: assignedPageSchema,
+  /** The page's subscriber sync is delayed. No provider or billing details go to the list's reader. */
+  syncDelayed: z.boolean().optional(),
   items: z.array(subscriberItemSchema),
   limit: z.number().int(),
   offset: z.number().int(),
